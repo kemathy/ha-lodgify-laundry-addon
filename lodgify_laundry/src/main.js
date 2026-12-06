@@ -1,0 +1,46 @@
+// Point d'entrée du module : lit les options Home Assistant, ouvre le magasin
+// de données et démarre les serveurs et le passage horaire.
+
+import { readFileSync } from 'node:fs';
+import { hostname } from 'node:os';
+import { calendarServer, ingressServer, startScheduler } from './server.js';
+import { FileStore } from './store.js';
+
+const OPTIONS = process.env.OPTIONS_PATH || '/data/options.json';
+const DATA = process.env.DATA_PATH || '/data/state.json';
+const DEV = process.env.DEV === '1';
+
+let options = {};
+try {
+  options = JSON.parse(readFileSync(OPTIONS, 'utf8'));
+} catch (err) {
+  console.error(`Options illisibles (${OPTIONS}) :`, err.message);
+}
+
+const store = new FileStore(DATA);
+const env = {
+  STATE: store,
+  TZ: process.env.TZ || 'Europe/Paris',
+  LODGIFY_API_KEY: options.lodgify_api_key || '',
+  BREVO_API_KEY: options.brevo_api_key || '',
+  HC_PING_URL: (options.healthchecks_url || '').replace(/\/$/, ''),
+};
+
+if (!env.LODGIFY_API_KEY) console.error('Clé API Lodgify absente : la renseigner dans l\'onglet Configuration du module.');
+if (!env.BREVO_API_KEY) console.error('Clé API Brevo absente : aucun mail ne pourra partir.');
+
+const calendarUrl = (options.calendar_url || '').replace(/\/$/, '');
+const calendarBase = calendarUrl || `http://${hostname()}:8100`;
+
+ingressServer(env, { calendarBase, calendarLan: Boolean(calendarUrl), allowAnyPeer: DEV })
+  .listen(8099, () => console.log('Interface (Ingress) sur le port 8099'));
+calendarServer(env).listen(8100, () => console.log(`Calendrier sur le port 8100 (${calendarBase})`));
+const stop = startScheduler(env);
+
+for (const sig of ['SIGTERM', 'SIGINT']) {
+  process.on(sig, () => {
+    stop();
+    store.flush();
+    process.exit(0);
+  });
+}

@@ -1,0 +1,15 @@
+configuration:
+  lodgify_api_key:
+    name: Clé API Lodgify
+    description: Lodgify → Paramètres → Public API.
+  brevo_api_key:
+    name: Clé API Brevo
+    description: Brevo → SMTP & API → Clés API. Sert à envoyer les mails (et SMS facultatifs).
+  healthchecks_url:
+    name: URL healthchecks.io
+    description: URL de ping (https://hc-ping.com/…) pour être alerté si les passages horaires s'arrêtent. Facultatif, recommandé.
+  calendar_url:
+    name: Adresse du calendrier
+    description: Facultatif. Si le port du calendrier est activé (onglet Réseau), adresse locale du module, par exemple http://192.168.1.10:8100, pour s'abonner depuis un téléphone sur le réseau local.
+network:
+  8100/tcp: Calendrier par abonnement (réseau local uniquement)

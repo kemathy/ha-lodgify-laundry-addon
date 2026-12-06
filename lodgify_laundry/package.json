@@ -1,0 +1,16 @@
+{
+  "name": "lodgify-laundry",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Module Home Assistant : avis automatique à la blanchisserie à chaque départ Lodgify",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node src/main.js",
+    "dev": "DEV=1 OPTIONS_PATH=./dev/options.json DATA_PATH=./dev/state.json node src/main.js",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "vitest": "^3.2.0"
+  }
+}
