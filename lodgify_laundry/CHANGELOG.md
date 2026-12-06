@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.2.0
+
+- Règles de calcul : « un adulte seul dort en priorité dans un lit double
+  libre » (désactivée par défaut) et « les enfants dorment en priorité dans les
+  lits simples » (activée par défaut, prioritaire sur l'ordre de remplissage).
+- Simulation : exemples 1 adulte + 2 enfants et 3 adultes + 2 enfants.
+
 ## 2.1.0
 
 - Réglages : « Tester Brevo » — vérification de la clé sans envoi (compte,

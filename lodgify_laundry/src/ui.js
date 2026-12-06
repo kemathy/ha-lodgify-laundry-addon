@@ -516,7 +516,7 @@ async function postItems(env, ctx, form) {
 // --- Calculs ------------------------------------------------------------------------------
 
 const EXAMPLES = [
-  [1, 0, 0], [2, 0, 0], [2, 1, 0], [2, 2, 0], [2, 0, 1], [3, 0, 0], [4, 0, 0], [4, 2, 0], [6, 0, 0],
+  [1, 0, 0], [1, 2, 0], [2, 0, 0], [2, 1, 0], [2, 2, 0], [2, 0, 1], [3, 0, 0], [3, 2, 0], [4, 0, 0], [4, 2, 0], [6, 0, 0],
 ];
 
 function beds(setup) {
@@ -561,8 +561,10 @@ async function pageCalc(env, ctx) {
     <form method="post" action="/calculs" class="card"><h3>Règles de répartition</h3>
       <label class="inline" style="margin-top:12px"><input type="checkbox" name="pairAdults" ${c.pairAdults ? 'checked' : ''}> Les adultes dorment par deux dans les lits doubles</label><br>
       <label class="inline"><input type="checkbox" name="smallGroupOneDouble" ${c.smallGroupOneDouble ? 'checked' : ''}> Une ou deux personnes n’occupent qu’un lit double (même un adulte et un enfant)</label>
-      <label>Personnes restantes (enfants, adulte seul, surplus) : d’abord les…</label>${radio('fillOrder', FILL_ORDERS, c.fillOrder)}
+      <label>Personnes restantes après ces règles (surplus) : d’abord les…</label>${radio('fillOrder', FILL_ORDERS, c.fillOrder)}
       <p class="mut" style="margin:6px 0 0">S’il manque encore des lits : canapé-lit (article « par canapé-lit utilisé » dans Articles pour en compter le linge).</p>
+      <label class="inline"><input type="checkbox" name="soloAdultDouble" ${c.soloAdultDouble ? 'checked' : ''}> Un adulte seul dort en priorité dans un lit double libre</label><br>
+      <label class="inline"><input type="checkbox" name="childrenSingles" ${c.childrenSingles ? 'checked' : ''}> Les enfants dorment en priorité dans les lits simples</label><br>
       <label class="inline"><input type="checkbox" name="mixedSharing" ${c.mixedSharing ? 'checked' : ''}> Un adulte et un enfant peuvent partager un lit double</label>
       <label>Bébés</label>${radio('infants', INFANT_MODES, c.infants)}
       <label>Nombre de voyageurs inconnu (blocage, canal qui ne le transmet pas)</label>
@@ -589,6 +591,8 @@ async function postCalc(env, ctx, form) {
     infants: form.get('infants'),
     unknownGuests: form.get('unknownGuests'),
     mixedSharing: form.get('mixedSharing') === 'on',
+    soloAdultDouble: form.get('soloAdultDouble') === 'on',
+    childrenSingles: form.get('childrenSingles') === 'on',
   };
   await saveConfig(env, config, { by: ctx.user, what: 'Règles de calcul', details: config.calc });
   return redirect('/calculs', form.get('reset') ? 'Règles par défaut rétablies' : 'Règles enregistrées');

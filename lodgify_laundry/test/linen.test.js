@@ -93,7 +93,7 @@ describe('lits', () => {
   it('suit les règles paramétrées', () => {
     expect(bedAllocation(4, 0, 2, 4, { pairAdults: false })).toEqual([0, 4, 0]);
     expect(bedAllocation(1, 1, 2, 4, { smallGroupOneDouble: false })).toEqual([0, 2, 0]);
-    expect(bedAllocation(2, 2, 2, 4, { fillOrder: 'doubles' })).toEqual([2, 0, 0]);
+    expect(bedAllocation(2, 2, 2, 4, { fillOrder: 'doubles', childrenSingles: false })).toEqual([2, 0, 0]);
     expect(bedAllocation(2, 2, 2, 4)).toEqual([1, 2, 0]);
   });
 
@@ -134,5 +134,23 @@ describe('périodes d’indisponibilité', () => {
     expect(isLaundryDay('2026-07-20', rules)).toBe(false);
     expect(isLaundryDay('2026-08-17', rules)).toBe(true);
     expect(nextLaundryDay('2026-07-13', rules)).toBe('2026-08-17');
+  });
+});
+
+describe('adulte seul en lit double, enfants en lits simples', () => {
+  it('place l’adulte seul dans un double libre quand l’option est active', () => {
+    const solo = { soloAdultDouble: true };
+    expect(bedAllocation(3, 0, 2, 4)).toEqual([1, 1, 0]);
+    expect(bedAllocation(3, 0, 2, 4, solo)).toEqual([2, 0, 0]);
+    expect(bedAllocation(1, 2, 2, 4, solo)).toEqual([1, 2, 0]);
+    expect(bedAllocation(1, 2, 2, 4)).toEqual([0, 3, 0]);
+    expect(bedAllocation(3, 0, 1, 4, solo)).toEqual([1, 1, 0]); // plus de double libre : simple
+    expect(bedAllocation(2, 0, 2, 4, { soloAdultDouble: true, pairAdults: false, smallGroupOneDouble: false })).toEqual([2, 0, 0]);
+  });
+
+  it('met les enfants dans les simples par défaut, même si les doubles sont remplis d’abord', () => {
+    expect(bedAllocation(2, 2, 2, 4, { fillOrder: 'doubles' })).toEqual([1, 2, 0]);
+    expect(bedAllocation(2, 2, 2, 4, { fillOrder: 'doubles', childrenSingles: false })).toEqual([2, 0, 0]);
+    expect(bedAllocation(2, 5, 2, 4)).toEqual([2, 4, 0]); // un enfant de plus que de simples : double libre
   });
 });

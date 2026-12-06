@@ -372,8 +372,10 @@ montre le résultat avant de l'appliquer aux vraies réservations.
 |---|---|---|
 | Les adultes dorment par deux dans les lits doubles | oui | Décoché : les adultes sont traités comme les enfants (lits simples d'abord). |
 | Une ou deux personnes n'occupent qu'un lit double | oui | Décoché : un adulte et un enfant prennent un double et un simple, par exemple. |
+| Un adulte seul dort en priorité dans un lit double libre | non | Coché : l'adulte qui reste seul (nombre impair d'adultes, ou adulte seul avec des enfants) prend un lit double libre avant les simples. Exemple : 3 adultes avec 2 doubles et 4 simples occupent 2 doubles au lieu d'1 double + 1 simple. |
+| Les enfants dorment en priorité dans les lits simples | oui | Les enfants vont d'abord dans les simples, quel que soit l'ordre de remplissage ci-dessous ; ils ne passent dans un double que s'il ne reste plus de simple. Décoché : ils suivent l'ordre de remplissage. |
 | Un adulte et un enfant peuvent partager un lit double | oui | Décoché : un lit double accueille deux adultes ou deux enfants, jamais un de chaque. Exemple : 3 adultes + 1 enfant avec 2 lits doubles et aucun simple occupent les 2 doubles et le canapé. |
-| Personnes restantes : d'abord les… | lits simples, puis lits doubles libres | « lits doubles libres, puis lits simples » : 2 adultes + 2 enfants occupent 2 doubles au lieu de 1 double + 2 simples. |
+| Personnes restantes après ces règles : d'abord les… | lits simples, puis lits doubles libres | « lits doubles libres, puis lits simples » : 2 adultes + 2 enfants occupent 2 doubles au lieu de 1 double + 2 simples. |
 | Bébés | ne comptent pas | « serviettes seulement » : une grande et une petite serviette en plus par bébé. « comptés comme des enfants » : un lit et des serviettes. |
 | Nombre de voyageurs inconnu | 0 = logement plein | Un nombre N : on prévoit le linge de N adultes. Le logement plein est plus prudent. |
 

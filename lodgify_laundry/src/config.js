@@ -132,6 +132,8 @@ export function normalizeConfig(raw) {
     infants: INFANT_MODES[k.infants] ? k.infants : DEFAULT_CALC.infants,
     unknownGuests: int(k.unknownGuests, 0, 0, 40),
     mixedSharing: k.mixedSharing !== false,
+    soloAdultDouble: k.soloAdultDouble === true,
+    childrenSingles: k.childrenSingles !== false,
   };
 
   const seen = new Set();

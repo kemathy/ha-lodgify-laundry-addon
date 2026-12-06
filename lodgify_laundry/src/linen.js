@@ -233,6 +233,8 @@ export const DEFAULT_CALC = {
   fillOrder: 'singles', // après les couples : 'singles' (simples puis doubles libres) ou 'doubles'
   infants: 'ignore', // bébés : 'ignore', 'towels' (serviettes seulement) ou 'bed' (comptés comme enfants)
   mixedSharing: true, // un adulte et un enfant peuvent partager un lit double
+  soloAdultDouble: false, // un adulte seul dort en priorité dans un lit double libre
+  childrenSingles: true, // les enfants dorment en priorité dans les lits simples
   unknownGuests: 0, // voyageurs inconnus : 0 = capacité du logement, sinon N adultes
 };
 
@@ -247,37 +249,36 @@ export function bedAllocation(adults, children, bedsDouble, bedsSingle, calc = D
   if (people === 0) return [0, 0, 0];
   const sameKind = adults === 0 || children === 0;
   if (people <= 2 && bedsDouble && c.smallGroupOneDouble && (c.mixedSharing || sameKind || people === 1)) return [1, 0, 0];
-  let doubles = c.pairAdults ? Math.min(bedsDouble, Math.floor(adults / 2)) : 0;
+  let a = adults;
+  let k = children;
+  let freeD = bedsDouble;
+  let freeS = bedsSingle;
+  let doubles = 0;
   let singles = 0;
+  const takeD = (n) => { doubles += n; freeD -= n; return n; };
+  const takeS = (n) => { singles += n; freeS -= n; return n; };
+  // 1. Couples d'adultes dans les doubles
+  if (c.pairAdults) a -= 2 * takeD(Math.min(freeD, Math.floor(a / 2)));
+  // 2. Adulte seul : un double libre en priorité
+  if (c.soloAdultDouble) a -= takeD(Math.min(freeD, a));
+  // 3. Enfants : les simples en priorité
+  if (c.childrenSingles) k -= takeS(Math.min(freeS, k));
+  // 4. Reste : selon l'ordre de remplissage, avec ou sans partage adulte/enfant
   if (c.mixedSharing) {
-    let rest = people - 2 * doubles;
-    const toSingles = () => { singles = Math.min(bedsSingle, rest); rest -= singles; };
-    const toDoubles = () => {
-      const extra = Math.min(bedsDouble - doubles, Math.ceil(rest / 2));
-      doubles += extra;
-      rest = Math.max(0, rest - 2 * extra);
-    };
+    let rest = a + k;
+    const toSingles = () => { rest -= takeS(Math.min(freeS, rest)); };
+    const toDoubles = () => { rest = Math.max(0, rest - 2 * takeD(Math.min(freeD, Math.ceil(rest / 2)))); };
     if (c.fillOrder === 'doubles') { toDoubles(); toSingles(); } else { toSingles(); toDoubles(); }
     return [doubles, singles, rest > 0 ? 1 : 0];
   }
-  // Adultes et enfants ne partagent pas un lit : les doubles restants accueillent
-  // deux adultes ou deux enfants, jamais un de chaque.
-  let a = adults - 2 * doubles;
-  let k = children;
+  // Adultes et enfants ne partagent pas un lit : un double accueille deux adultes ou deux enfants
   const toSingles = () => {
-    const sa = Math.min(bedsSingle - singles, a);
-    a -= sa;
-    const sk = Math.min(bedsSingle - singles - sa, k);
-    k -= sk;
-    singles += sa + sk;
+    a -= takeS(Math.min(freeS, a));
+    k -= takeS(Math.min(freeS, k));
   };
   const toDoubles = () => {
-    const useA = Math.min(bedsDouble - doubles, Math.ceil(a / 2));
-    doubles += useA;
-    a = Math.max(0, a - 2 * useA);
-    const useK = Math.min(bedsDouble - doubles, Math.ceil(k / 2));
-    doubles += useK;
-    k = Math.max(0, k - 2 * useK);
+    a = Math.max(0, a - 2 * takeD(Math.min(freeD, Math.ceil(a / 2))));
+    k = Math.max(0, k - 2 * takeD(Math.min(freeD, Math.ceil(k / 2))));
   };
   if (c.fillOrder === 'doubles') { toDoubles(); toSingles(); } else { toSingles(); toDoubles(); }
   return [doubles, singles, a + k > 0 ? 1 : 0];
