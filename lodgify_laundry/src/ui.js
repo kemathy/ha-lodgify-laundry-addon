@@ -14,6 +14,7 @@ import {
   emails,
   loadConfig,
   loadConfigLog,
+  normalizeClosures,
   saveConfig,
   slug,
 } from './config.js';
@@ -31,7 +32,7 @@ import {
   tracked,
 } from './app.js';
 import { clearCalendarCache, createToken, listTokens, revokeToken } from './calendar.js';
-import { addDays, esc, formatDay, isLaundryDay } from './linen.js';
+import { addDays, closureOn, esc, formatDay, isLaundryDay } from './linen.js';
 import { TEMPLATE_VARS, dailyProjection, itemLines, renderPickups, stayItems, staySetup } from './planning.js';
 
 // --- Gabarit ---------------------------------------------------------------------
@@ -169,6 +170,11 @@ function pickupCard(plan, p, state, next = null) {
   </div>`;
 }
 
+function closureNotice(site, today) {
+  const soon = (site.closures ?? []).filter((c) => c.to >= today && c.from <= addDays(today, 30));
+  return soon.map((c) => `<div class="card warn">${c.from <= today ? 'Blanchisserie indisponible' : 'Indisponibilité prévue'} du ${esc(formatDay(c.from))} au ${esc(formatDay(c.to))}${c.label ? ` (${esc(c.label)})` : ''} : les ramassages et retours sont décalés en conséquence.</div>`).join('');
+}
+
 async function pageState(env, ctx) {
   const [stateOrErr, lastRun] = await Promise.all([
     loadState(env).catch((err) => ({ error: err })),
@@ -205,7 +211,7 @@ async function pageState(env, ctx) {
     <span class="mut">Envoie ce qui est dû, même hors de la plage horaire.</span></form>
   <h2>Alertes</h2>${alerts.length ? `<div class="card"><ul>${alerts.map((a) => `<li>${esc(a)}</li>`).join('')}</ul></div>` : '<div class="card mut">Aucune alerte.</div>'}
   ${plans.map((plan) => `<h2>${esc(plan.site.name)} <span class="mut">· ${plan.properties.map((p) => esc(p.name)).join(', ') || 'aucun logement actif'}</span></h2>
-    ${plan.pickups.length ? plan.pickups.map((p, i) => pickupCard(plan, p, state, plan.pickups.slice(i + 1).find((x) => x.anchor))).join('') : '<div class="card mut">Aucun départ connu.</div>'}`).join('')}`;
+    ${closureNotice(plan.site, state.today)}${plan.pickups.length ? plan.pickups.map((p, i) => pickupCard(plan, p, state, plan.pickups.slice(i + 1).find((x) => x.anchor))).join('') : '<div class="card mut">Aucun départ connu.</div>'}`).join('')}`;
   return page(ctx, 'État', body);
 }
 
@@ -345,7 +351,46 @@ function siteForm(site, config) {
     </details>
     <div class="actions"><button class="primary">Enregistrer</button>
       <button class="danger" formaction="/lieux/supprimer?id=${encodeURIComponent(site.id)}" ${props.length ? 'disabled title="Détache d’abord ses logements"' : ''}>Supprimer</button></div>
-  </form>`;
+  </form>
+  ${closuresCard(site)}`;
+}
+
+function closuresCard(site, today = new Date().toISOString().slice(0, 10)) {
+  const id = encodeURIComponent(site.id);
+  const rows = site.closures.map((c, i) => `<tr${c.to < today ? ' class="mut"' : ''}><td>${esc(formatDay(c.from))}</td><td>${esc(formatDay(c.to))}</td><td>${esc(c.label || '—')}</td>
+    <td>${c.to < today ? '<span class="mut">passée</span>' : c.from <= today ? badge('warn', 'en cours') : ''}</td>
+    <td><form method="post" action="/lieux/fermeture/supprimer?id=${id}&i=${i}"><button class="danger">Supprimer</button></form></td></tr>`).join('');
+  return `<div class="card" style="margin-top:-6px"><h3>${esc(site.name)} : indisponibilités de la blanchisserie</h3>
+    <p class="mut" style="margin:4px 0 8px">Vacances, fermeture exceptionnelle… Ces jours comptent comme non ouvrés dans tous les calculs : pas de ramassage ni de retour, dates limites, préavis, délai convenu et stock projeté.</p>
+    ${rows ? `<div class="scroll"><table><tr><th>Du</th><th>Au (inclus)</th><th>Motif</th><th></th><th></th></tr>${rows}</table></div>` : '<p class="mut">Aucune période.</p>'}
+    <form method="post" action="/lieux/fermeture/ajouter?id=${id}"><div class="fields">
+      <div><label>Du</label><input type="date" name="from" required></div>
+      <div><label>Au (inclus)</label><input type="date" name="to" required></div>
+      <div><label>Motif (facultatif)</label><input name="label" placeholder="Congés d’été"></div>
+    </div><div class="actions"><button class="primary">Ajouter la période</button></div></form></div>`;
+}
+
+async function postAddClosure(env, ctx, form) {
+  const config = await loadConfig(env);
+  const site = config.sites.find((s) => s.id === ctx.url.searchParams.get('id'));
+  if (!site) return redirect('/lieux', 'Lieu inconnu', 'err');
+  const added = normalizeClosures([{ from: form.get('from'), to: form.get('to'), label: form.get('label') }]);
+  if (!added.length) return redirect('/lieux', 'Dates invalides', 'err');
+  site.closures = normalizeClosures([...site.closures, ...added]);
+  const c = added[0];
+  await saveConfig(env, config, { by: ctx.user, what: `Indisponibilité de la blanchisserie (${site.name}) : ${formatDay(c.from)} → ${formatDay(c.to)}${c.label ? `, ${c.label}` : ''}` });
+  return redirect('/lieux', 'Période ajoutée : les calculs en tiennent compte');
+}
+
+async function postDeleteClosure(env, ctx) {
+  const config = await loadConfig(env);
+  const site = config.sites.find((s) => s.id === ctx.url.searchParams.get('id'));
+  const i = Number(ctx.url.searchParams.get('i'));
+  const c = site?.closures[i];
+  if (!c) return redirect('/lieux', 'Période introuvable', 'err');
+  site.closures.splice(i, 1);
+  await saveConfig(env, config, { by: ctx.user, what: `Indisponibilité supprimée (${site.name}) : ${formatDay(c.from)} → ${formatDay(c.to)}` });
+  return redirect('/lieux', 'Période supprimée');
 }
 
 async function pageSites(env, ctx) {
@@ -683,8 +728,10 @@ function ganttSvg(plan, days, today) {
   const end = addDays(today, days.length);
   const parts = [];
   days.forEach((d, i) => {
+    const closed = closureOn(d.date, plan.rules);
     const off = !isLaundryDay(d.date, plan.rules);
-    if (off) parts.push(`<rect x="${L + i * W}" y="28" width="${W}" height="${rows.length * H}" fill="var(--bg)"/>`);
+    if (closed) parts.push(`<g><title>${esc(`Blanchisserie indisponible${closed.label ? ` : ${closed.label}` : ''}`)}</title><rect x="${L + i * W}" y="28" width="${W}" height="${rows.length * H}" fill="var(--warnbg)"/></g>`);
+    else if (off) parts.push(`<rect x="${L + i * W}" y="28" width="${W}" height="${rows.length * H}" fill="var(--bg)"/>`);
     parts.push(`<text x="${L + i * W + W / 2}" y="12" text-anchor="middle" class="mutf">${dow(d.date)}</text><text x="${L + i * W + W / 2}" y="24" text-anchor="middle" ${d.date === today ? 'font-weight="700"' : 'class="mutf"'}>${Number(d.date.slice(8))}</text>`);
   });
   rows.forEach((r, j) => {
@@ -720,7 +767,7 @@ function ganttSvg(plan, days, today) {
   parts.push(`<line x1="${L + W / 2}" x2="${L + W / 2}" y1="28" y2="${28 + rows.length * H}" stroke="var(--bad)" stroke-width="1.5" stroke-dasharray="2 2"/>`);
   return `<div class="gantt"><svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="Réservations et passages de la blanchisserie">${parts.join('')}</svg></div>
     <div class="legend"><span><i style="background:var(--infobg);border:1px solid var(--info)"></i>séjour</span><span><i style="background:var(--mut);border-radius:50%"></i>lits préparés</span>
-    <span>▲ ramassage (<b style="color:var(--warn)">à annoncer</b> / <b style="color:var(--ok)">annoncé</b>)</span><span>□ annonce prévue</span><span><b style="color:var(--info)">▼</b> retour limite</span><span><i style="background:var(--bg);border:1px solid var(--line)"></i>jour non ouvré</span></div>`;
+    <span>▲ ramassage (<b style="color:var(--warn)">à annoncer</b> / <b style="color:var(--ok)">annoncé</b>)</span><span>□ annonce prévue</span><span><b style="color:var(--info)">▼</b> retour limite</span><span><i style="background:var(--bg);border:1px solid var(--line)"></i>jour non ouvré</span><span><i style="background:var(--warnbg);border:1px solid var(--warn)"></i>blanchisserie indisponible</span></div>`;
 }
 
 function sparkline(values, reserve, total) {
@@ -769,7 +816,7 @@ async function pageTimeline(env, ctx) {
   }).join('');
 
   const tag = (cls, text, title = '') => `<span class="${cls}"${title ? ` title="${esc(title)}"` : ''}>${esc(text)}</span>`;
-  const rows = days.filter((d) => allDays || d.date === today || d.arrivals.length || d.departures.length || d.preps.length || d.pickups.length
+  const rows = days.filter((d) => allDays || d.date === today || closureOn(d.date, plan.rules)?.from === d.date || d.arrivals.length || d.departures.length || d.preps.length || d.pickups.length
     || d.returns.length || d.deadlines.length || d.announces.length || d.alerts.length).map((d) => {
     const ev = [];
     for (const s of d.departures) ev.push(tag('info', `Départ ${plan.multi ? `${s.propertyName} ` : ''}(${s.setup.guests} pers.)`));
@@ -779,6 +826,8 @@ async function pageTimeline(env, ctx) {
     if (d.returns.length) ev.push(tag('ok', `Retour attendu +${pieces(d.returnItems)}`, itemLines(d.returnItems, items).join(', ')));
     for (const p of d.deadlines) ev.push(tag('bad', `Retour limite (ramassage du ${formatDay(p.date)})`));
     for (const p of d.announces) ev.push(tag('warn', `Annonce du ramassage du ${formatDay(p.date)}`));
+    const closedDay = closureOn(d.date, plan.rules);
+    if (closedDay && (d.date === today || closedDay.from === d.date)) ev.push(tag('warn', `Blanchisserie indisponible jusqu’au ${formatDay(closedDay.to)}${closedDay.label ? ` (${closedDay.label})` : ''}`));
     for (const a of d.alerts) ev.push(tag(a.level, `⚠ ${a.text}`));
     const cells = items.map((i) => {
       const v = d.clean[i.key] ?? 0;
@@ -934,6 +983,8 @@ export async function handleUi(request, env, _workerCtx, baseCtx) {
     case 'GET /lieux': return pageSites(env, ctx);
     case 'POST /lieux': return postSite(env, ctx, form);
     case 'POST /lieux/nouveau': return postNewSite(env, ctx, form);
+    case 'POST /lieux/fermeture/ajouter': return postAddClosure(env, ctx, form);
+    case 'POST /lieux/fermeture/supprimer': return postDeleteClosure(env, ctx);
     case 'POST /lieux/supprimer': return postDeleteSite(env, ctx);
     case 'GET /articles': return pageItems(env, ctx);
     case 'POST /articles': return postItems(env, ctx, form);

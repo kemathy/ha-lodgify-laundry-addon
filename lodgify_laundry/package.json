@@ -1,6 +1,6 @@
 {
   "name": "lodgify-laundry",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "private": true,
   "description": "Module Home Assistant : avis automatique à la blanchisserie à chaque départ Lodgify",
   "type": "module",

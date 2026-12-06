@@ -105,13 +105,13 @@ function fold(line) {
 const ymd = (d) => d.replace(/-/g, '');
 const stamp = (date) => date.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
 
-function event({ uid, date, summary, description, now, category }) {
+function event({ uid, date, end = null, summary, description, now, category }) {
   return [
     'BEGIN:VEVENT',
     `UID:${uid}`,
     `DTSTAMP:${stamp(now)}`,
     `DTSTART;VALUE=DATE:${ymd(date)}`,
-    `DTEND;VALUE=DATE:${ymd(addDays(date, 1))}`,
+    `DTEND;VALUE=DATE:${ymd(addDays(end ?? date, 1))}`,
     `SUMMARY:${escapeText(summary)}`,
     `DESCRIPTION:${escapeText(description)}`,
     `CATEGORIES:${escapeText(category)}`,
@@ -142,6 +142,19 @@ export function buildCalendar(state, { scope = 'all', now = new Date() } = {}) {
     if (scope !== 'all' && scope !== site.id) continue;
     const tag = config.sites.length > 1 ? ` – ${site.name}` : '';
     const seen = new Set();
+
+    for (const c of site.closures ?? []) {
+      if (c.to < addDays(today, -30)) continue;
+      lines.push(...event({
+        uid: `fermeture-${site.id}-${c.from}-${c.to}@lodgify-laundry`,
+        date: c.from,
+        end: c.to,
+        summary: `Blanchisserie indisponible${tag}${c.label ? ` (${c.label})` : ''}`,
+        description: 'Pas de ramassage ni de retour de linge sur cette période.',
+        now,
+        category: 'Indisponibilité',
+      }));
+    }
 
     for (const p of plan.pickups) {
       seen.add(p.date);

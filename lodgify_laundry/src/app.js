@@ -306,7 +306,8 @@ export async function runPipeline(env, { now = new Date(), force = false, dryRun
       }
     }
     const inHours = hour >= general.sendFrom && hour < general.sendUntil;
-    const canAnnounce = isLaundryDay(today, rules) && (inHours || force);
+    // Pendant une fermeture, les annonces partent quand même (la blanchisserie les lira à son retour)
+    const canAnnounce = isLaundryDay(today, { ...rules, closures: [] }) && (inHours || force);
     const pending = canAnnounce ? duePickups(pickups, today).filter((p) => !p.announced && !p.skipped) : [];
 
     const warnings = [...new Set([...pickups.flatMap((p) => p.warnings), ...shortages])];

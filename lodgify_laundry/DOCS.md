@@ -186,7 +186,8 @@ haut ; un bouton par lieu s'il y en a plusieurs).
   « ? » si inconnu) et les jours où les lits sont préparés ; un rang
   Blanchisserie avec les ramassages (▲ orange à annoncer, vert annoncé, gris
   géré à la main), les annonces prévues (□) et les retours limites (▼). Les
-  jours non ouvrés sont grisés. Survole un élément pour son détail.
+  jours non ouvrés sont grisés, ceux où la blanchisserie est indisponible
+  surlignés en orange. Survole un élément pour son détail.
 - **Stock propre projeté** : une courbe par article sur la période, avec la
   réserve en pointillés et le minimum atteint.
 - **Jour par jour** : départs, arrivées, linge sorti pour préparer les lits,
@@ -259,7 +260,28 @@ communs à ses logements.
 | **Linge sale : attente maximale** | Nombre de jours au-delà duquel le linge sale ne doit pas rester au lieu. Plus il est grand, plus les ramassages sont regroupés. |
 | **Réserve de sécurité** | Nombre de jeux complets (du plus grand logement du lieu) toujours gardés propres. |
 | **Délai de retour convenu** | Jours ouvrés dont la blanchisserie a besoin pour rendre le linge propre (0 = aucun). Le linge d'un ramassage n'est jamais demandé avant ce délai ; s'il manquerait plus tôt, une alerte le signale. Les calculs de stock comptent son retour à la fin de ce délai. |
+| **Indisponibilités de la blanchisserie** | Sous chaque lieu : périodes de vacances ou de fermeture (du, au inclus, motif). Voir ci-dessous. |
 | **Modèle des mails d'annonce** | Format (complet ou court), objet, introduction, bloc de chaque ramassage et conclusion, avec des variables. Voir [Les mails envoyés](#13-les-mails-envoyés-à-la-blanchisserie). |
+
+**Indisponibilités de la blanchisserie** : ajoute une période (dates de début
+et de fin incluses, motif facultatif) dans la carte sous le lieu. Ces jours
+comptent comme non ouvrés dans **tous les calculs** :
+
+- aucun ramassage ni retour n'est placé pendant la période : le linge des
+  départs qui précèdent est ramassé avant la fermeture si l'attente maximale
+  le permet, sinon au premier jour ouvert ensuite (avec un avertissement) ;
+- le **préavis** se compte en jours ouverts : l'annonce d'un ramassage prévu
+  juste après la fermeture part avant celle-ci. Les annonces partent aussi
+  pendant la fermeture si besoin (la blanchisserie les lira à son retour) ;
+- les **dates limites de retour** et le **délai convenu** ne comptent que les
+  jours ouverts ; si le linge propre manquerait pendant la fermeture, une
+  alerte propose de puiser dans la réserve ou d'acheter du linge ;
+- le **stock projeté**, la page État (bandeau 30 jours avant), la Chronologie
+  (jours surlignés) et le calendrier (événement « Blanchisserie
+  indisponible ») en tiennent compte.
+
+Supprimer une période recalcule tout ; un ramassage déjà annoncé et déplacé
+part en correctif ou en annulation comme pour un changement de réservation.
 
 **Créer un lieu** : en bas de la page. **Supprimer un lieu** : possible
 seulement quand plus aucun logement n'y est rattaché.
@@ -476,9 +498,10 @@ Renseigne le mail de la blanchisserie dans la page Lieux, puis lance un
 passage depuis la page État.
 
 **La blanchisserie ferme pour congés**
-Pour les ramassages de la période, utilise **Gérer à la main (aucun mail)**
-sur la page État et organise-les toi-même. Tu peux aussi fusionner des
-ramassages pour en faire un seul au retour de la blanchisserie.
+Ajoute la période dans **Lieux → Indisponibilités de la blanchisserie** : les
+ramassages, retours, annonces et le stock projeté sont recalculés. Vérifie
+ensuite les alertes de la page État et de la Chronologie (linge sale qui
+attend, linge propre qui manquerait pendant la fermeture).
 
 **La blanchisserie dit ne pas avoir reçu le mail**
 Vérifie dans le Journal qu'il est parti et à quelle adresse. Pour le renvoyer :

@@ -252,3 +252,32 @@ describe('chronologie', () => {
     expect(day('2026-12-10').announces.map((p) => p.date)).toEqual(['2026-12-14']);
   });
 });
+
+describe('indisponibilités de la blanchisserie', () => {
+  const closed = (from, to, label = 'Congés') => site('pins', { closures: [{ from, to, label }] });
+
+  it('ramasse avant la fermeture quand c’est possible, sinon après, et le signale', () => {
+    const { pickups } = plan([A, B, C], { site: closed('2026-12-07', '2026-12-11') });
+    expect(pickups.map((p) => p.date)).toEqual(['2026-12-04', '2026-12-14']);
+    expect(pickups[0].departures.map((s) => s.id)).toEqual(['1']);
+    expect(pickups[1].departures.map((s) => s.id)).toEqual(['2', '3']);
+    expect(pickups[1].warnings.some((w) => w.startsWith('blanchisserie indisponible (Congés) : le linge du départ du dimanche 6 décembre'))).toBe(true);
+  });
+
+  it('avance le préavis avant la fermeture', () => {
+    const { pickups } = plan([A, B], { site: closed('2026-12-01', '2026-12-04') });
+    expect(pickups[0].date).toBe('2026-12-07');
+    expect(pickups[0].notifyBy).toBe('2026-11-27');
+  });
+
+  it('signale un retour impossible pendant la fermeture', () => {
+    const { pickups } = plan([A, B, C, D], { site: closed('2026-12-08', '2026-12-11') });
+    expect(pickups[0].returnBy).toBe('2026-12-07');
+    expect(pickups[0].warnings.some((w) => w.includes('retour impossible à temps'))).toBe(true);
+  });
+
+  it('compte le délai convenu en jours ouverts', () => {
+    const { pickups } = plan([A, B], { site: site('pins', { returnDays: 2, closures: [{ from: '2026-12-08', to: '2026-12-09', label: '' }] }) });
+    expect(pickups[0].earliestReturn).toBe('2026-12-11');
+  });
+});

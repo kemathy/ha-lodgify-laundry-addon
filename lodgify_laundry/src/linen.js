@@ -116,8 +116,14 @@ export function rulesFromEnv(env = {}) {
   };
 }
 
+/** Période d'indisponibilité de la blanchisserie qui couvre ce jour, s'il y en a une. */
+export function closureOn(day, rules) {
+  return (rules.closures ?? []).find((c) => day >= c.from && day <= c.to) ?? null;
+}
+
 export function isLaundryDay(day, rules) {
   if (!rules.workdays.includes(weekday(day))) return false;
+  if (closureOn(day, rules)) return false;
   if (rules.publicHolidays && frenchHolidays(Number(day.slice(0, 4))).has(day)) return false;
   return true;
 }
@@ -125,7 +131,7 @@ export function isLaundryDay(day, rules) {
 /** Le jour lui-même s'il est ouvré, sinon le suivant. */
 export function nextLaundryDay(day, rules) {
   let d = day;
-  for (let i = 0; i < 31; i += 1) {
+  for (let i = 0; i < 400; i += 1) {
     if (isLaundryDay(d, rules)) return d;
     d = addDays(d, 1);
   }
@@ -136,7 +142,7 @@ export function nextLaundryDay(day, rules) {
 export function laundryDaysBefore(day, count, rules) {
   let d = day;
   let remaining = Math.max(count, 0);
-  for (let guard = 0; remaining > 0 && guard < 62; guard += 1) {
+  for (let guard = 0; remaining > 0 && guard < 400; guard += 1) {
     d = addDays(d, -1);
     if (isLaundryDay(d, rules)) remaining -= 1;
   }
@@ -147,7 +153,7 @@ export function laundryDaysBefore(day, count, rules) {
 export function laundryDaysAfter(day, count, rules) {
   let d = day;
   let remaining = Math.max(count, 0);
-  for (let guard = 0; remaining > 0 && guard < 62; guard += 1) {
+  for (let guard = 0; remaining > 0 && guard < 400; guard += 1) {
     d = addDays(d, 1);
     if (isLaundryDay(d, rules)) remaining -= 1;
   }

@@ -53,6 +53,7 @@ export function defaultSite(id, name = 'Nouveau lieu') {
     dirtyMaxDays: 3,
     reserveSets: 1,
     returnDays: 0,
+    closures: [],
     mail: { ...DEFAULT_MAIL },
     stock: {},
   };
@@ -165,6 +166,7 @@ export function normalizeConfig(raw) {
       dirtyMaxDays: int(s.dirtyMaxDays, 3, 0, 14),
       reserveSets: int(s.reserveSets, 1, 0, 5),
       returnDays: int(s.returnDays, 0, 0, 15),
+      closures: normalizeClosures(s.closures),
       mail: normalizeMail(s.mail),
       stock,
     };
@@ -190,6 +192,18 @@ export function normalizeConfig(raw) {
     };
   }
   return { version: 1, general, calc, items, sites, properties };
+}
+
+const ISO = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Périodes d'indisponibilité : dates valides, triées, au plus 50. */
+export function normalizeClosures(list) {
+  return (Array.isArray(list) ? list : [])
+    .map((c) => ({ from: String(c?.from ?? ''), to: String(c?.to ?? c?.from ?? ''), label: str(c?.label, 80) }))
+    .filter((c) => ISO.test(c.from) && ISO.test(c.to) && !Number.isNaN(Date.parse(c.from)) && !Number.isNaN(Date.parse(c.to)))
+    .map((c) => (c.to < c.from ? { ...c, from: c.to, to: c.from } : c))
+    .sort((a, b) => a.from.localeCompare(b.from))
+    .slice(0, 50);
 }
 
 function normalizeMail(m = {}) {

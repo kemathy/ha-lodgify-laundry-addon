@@ -20,7 +20,7 @@
 // Module pur : aucun appel réseau.
 
 import { DEFAULT_BLOCKS, DEFAULT_MAIL } from './config.js';
-import { DEFAULT_CALC, addDays, bedAllocation, esc, formatDay, isLaundryDay, laundryDaysAfter, laundryDaysBefore, nextLaundryDay } from './linen.js';
+import { DEFAULT_CALC, addDays, bedAllocation, closureOn, esc, formatDay, isLaundryDay, laundryDaysAfter, laundryDaysBefore, nextLaundryDay } from './linen.js';
 
 // --- Articles ---------------------------------------------------------------------
 
@@ -124,6 +124,14 @@ export function siteStays(bookings, properties, items, { includeTentative = fals
 
 // --- Ramassages -------------------------------------------------------------------
 
+function closureIn(from, to, rules) {
+  for (let d = from; d <= to; d = addDays(d, 1)) {
+    const c = closureOn(d, rules);
+    if (c) return c;
+  }
+  return null;
+}
+
 function lastLaundryDayIn(from, to, rules) {
   for (let d = to; d >= from; d = addDays(d, -1)) if (isLaundryDay(d, rules)) return d;
   return null;
@@ -159,7 +167,10 @@ export function groupPickups(stays, announced, today, rules, maxDays, merges = [
     let limit = lastLaundryDayIn(start, addDays(first.departure, maxDays), rules);
     if (!limit) {
       limit = nextLaundryDay(start, rules);
-      warnings.push(`linge du départ du ${formatDay(first.departure)} : aucun jour ouvré dans les ${maxDays} jours, ramassage le ${formatDay(limit)}`);
+      const closed = closureIn(start, addDays(first.departure, maxDays), rules);
+      warnings.push(closed
+        ? `blanchisserie indisponible${closed.label ? ` (${closed.label})` : ''} : le linge du départ du ${formatDay(first.departure)} attendra le ramassage du ${formatDay(limit)}`
+        : `linge du départ du ${formatDay(first.departure)} : aucun jour ouvré dans les ${maxDays} jours, ramassage le ${formatDay(limit)}`);
     }
     const group = [];
     while (pending.length && pending[0].departure <= limit) group.push(pending.shift());
@@ -270,7 +281,10 @@ export function returnDeadlines(pickups, stays, past, today, rules, { stock, res
       clean = after;
     }
     if (p.returnBy && (p.returnBy <= p.date || !isLaundryDay(p.returnBy, rules))) {
-      p.warnings.push(`linge propre nécessaire dès le ${formatDay(p.returnNeed)} : retour le jour même du ramassage ou hors jour ouvré, puiser dans la réserve`);
+      const closed = closureIn(p.date, p.returnNeed, rules);
+      p.warnings.push(closed
+        ? `blanchisserie indisponible${closed.label ? ` (${closed.label})` : ''} : linge propre nécessaire dès le ${formatDay(p.returnNeed)}, retour impossible à temps, puiser dans la réserve ou acheter du linge`
+        : `linge propre nécessaire dès le ${formatDay(p.returnNeed)} : retour le jour même du ramassage ou hors jour ouvré, puiser dans la réserve`);
     }
     if (p.returnBy && p.earliestReturn && p.returnBy < p.earliestReturn) {
       p.warnings.push(`délai de retour convenu (${returnDays} j ouvrés) : linge propre nécessaire dès le ${formatDay(p.returnNeed)}, retour possible le ${formatDay(p.earliestReturn)} seulement`);
@@ -327,7 +341,7 @@ export function planSite(bookings, { site, properties, items, today, announced =
   const overrides = adjust.overrides ?? {};
   const keys = items.map((i) => i.key);
   const labels = Object.fromEntries(items.map((i) => [i.key, i.label]));
-  const rules = { workdays: site.workdays, publicHolidays: site.publicHolidays, noticeDays: site.noticeDays };
+  const rules = { workdays: site.workdays, publicHolidays: site.publicHolidays, noticeDays: site.noticeDays, closures: site.closures ?? [] };
   const stays = siteStays(bookings, properties, items, { includeTentative, calc });
   const pickups = groupPickups(stays, announced, today, rules, site.dirtyMaxDays, merges);
   const reserve = reserveItems(properties, items, site.reserveSets);

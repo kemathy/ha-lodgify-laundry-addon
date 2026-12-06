@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.0
+
+- Lieux : périodes d'indisponibilité de la blanchisserie (vacances,
+  fermetures). Prises en compte partout : regroupement et date des
+  ramassages, préavis, dates limites de retour, délai convenu, stock projeté,
+  alertes dédiées, bandeau sur la page État, Chronologie et calendrier.
+- Les annonces partent aussi pendant une fermeture.
+
 ## 1.2.0
 
 - Nouvelle page Chronologie : planning des séjours et des passages de la

@@ -9,6 +9,7 @@ import {
   guestBreakdown,
   hourIn,
   laundryDaysBefore,
+  isLaundryDay,
   nextLaundryDay,
   normalizeBooking,
   rulesFromEnv,
@@ -124,5 +125,14 @@ describe('adulte et enfant dans un même lit', () => {
     expect(bedAllocation(3, 1, 2, 0)).toEqual([2, 0, 0]);
     expect(bedAllocation(0, 2, 2, 0, no)).toEqual([1, 0, 0]);
     expect(bedAllocation(1, 3, 2, 1, no)).toEqual([2, 1, 0]);
+  });
+});
+
+describe('périodes d’indisponibilité', () => {
+  const rules = { workdays: [1, 2, 3, 4, 5], publicHolidays: true, closures: [{ from: '2026-07-13', to: '2026-08-14', label: 'Été' }] };
+  it('rend les jours non ouvrés, y compris sur une longue période', () => {
+    expect(isLaundryDay('2026-07-20', rules)).toBe(false);
+    expect(isLaundryDay('2026-08-17', rules)).toBe(true);
+    expect(nextLaundryDay('2026-07-13', rules)).toBe('2026-08-17');
   });
 });

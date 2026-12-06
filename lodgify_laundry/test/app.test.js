@@ -137,6 +137,12 @@ describe('traitement horaire', () => {
     expect((await runPipeline(e, { now: at('2026-12-03T11:00:00Z') })).sites[0].corrected).toEqual([]);
   });
 
+  it('annonce pendant une fermeture, avec le préavis avancé', async () => {
+    const cfg = config({ sites: [site('pins', { closures: [{ from: '2026-12-01', to: '2026-12-04', label: 'Congés' }] })] });
+    const r = await runPipeline(makeEnv(cfg), { now: THURSDAY_9H });
+    expect(r.sites[0].announced).toEqual(['2026-12-07']);
+  });
+
   it('traite chaque lieu séparément', async () => {
     const cfg = config({
       sites: [site('pins'), site('mer', { name: 'Maison de la mer', laundry: { to: ['autre@exemple.fr'] } })],
@@ -270,6 +276,19 @@ describe('interface', () => {
     expect(html).toContain('2 doubles');
     await post(e, '/calculs', { reset: '1' });
     expect(storedConfig(e).calc).toMatchObject({ pairAdults: true, smallGroupOneDouble: true, fillOrder: 'singles', unknownGuests: 0 });
+  });
+
+  it('gère les indisponibilités de la blanchisserie', async () => {
+    const e = makeEnv();
+    await post(e, '/lieux/fermeture/ajouter?id=pins', { from: '2026-12-11', to: '2026-12-07', label: 'Congés' });
+    expect(storedConfig(e).sites[0].closures).toEqual([{ from: '2026-12-07', to: '2026-12-11', label: 'Congés' }]);
+    const html = await (await get(e, '/')).text();
+    expect(html).toContain('Indisponibilité prévue du lundi 7 décembre au vendredi 11 décembre (Congés)');
+    expect(html).toContain('Ramassage du lundi 14 décembre');
+    expect(await (await get(e, '/lieux')).text()).toContain('indisponibilités de la blanchisserie');
+    expect(await (await get(e, '/chronologie')).text()).toContain('Blanchisserie indisponible jusqu’au vendredi 11 décembre (Congés)');
+    await post(e, '/lieux/fermeture/supprimer?id=pins&i=0', {});
+    expect(storedConfig(e).sites[0].closures).toEqual([]);
   });
 
   it('affiche la chronologie', async () => {
