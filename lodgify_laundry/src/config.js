@@ -52,9 +52,25 @@ export function defaultSite(id, name = 'Nouveau lieu') {
     noticeDays: 2,
     dirtyMaxDays: 3,
     reserveSets: 1,
+    returnDays: 0,
+    mail: { ...DEFAULT_MAIL },
     stock: {},
   };
 }
+
+/** Modèle des mails d'annonce : format complet ou court, textes modifiables. */
+export const MAIL_FORMATS = { full: 'complet (détail du linge)', short: 'court (une ligne par ramassage)' };
+export const DEFAULT_BLOCKS = {
+  full: 'RAMASSAGE le {date} (linge des départs du {departs})\nLinge à récupérer : {linge}.\n{retour}',
+  short: 'Ramassage le {date} : {pieces} pièces (départs du {departs}), retour {retour_court}.',
+};
+export const DEFAULT_MAIL = {
+  format: 'full',
+  subject: '{lieu} – linge : ramassage du {date}',
+  intro: '',
+  block: '',
+  outro: 'Merci et bonne journée,',
+};
 
 export function defaultProperty() {
   return { siteId: '', enabled: false, bedsDouble: 2, bedsSingle: 4, qty: {} };
@@ -112,6 +128,7 @@ export function normalizeConfig(raw) {
     fillOrder: FILL_ORDERS[k.fillOrder] ? k.fillOrder : DEFAULT_CALC.fillOrder,
     infants: INFANT_MODES[k.infants] ? k.infants : DEFAULT_CALC.infants,
     unknownGuests: int(k.unknownGuests, 0, 0, 40),
+    mixedSharing: k.mixedSharing !== false,
   };
 
   const seen = new Set();
@@ -147,6 +164,8 @@ export function normalizeConfig(raw) {
       noticeDays: int(s.noticeDays, 2, 0, 10),
       dirtyMaxDays: int(s.dirtyMaxDays, 3, 0, 14),
       reserveSets: int(s.reserveSets, 1, 0, 5),
+      returnDays: int(s.returnDays, 0, 0, 15),
+      mail: normalizeMail(s.mail),
       stock,
     };
   });
@@ -171,6 +190,18 @@ export function normalizeConfig(raw) {
     };
   }
   return { version: 1, general, calc, items, sites, properties };
+}
+
+function normalizeMail(m = {}) {
+  const raw = { ...DEFAULT_MAIL, ...(m ?? {}) };
+  const long = (v, max) => String(v ?? '').replace(/\r\n/g, '\n').slice(0, max).trim();
+  return {
+    format: MAIL_FORMATS[raw.format] ? raw.format : 'full',
+    subject: str(raw.subject, 200) || DEFAULT_MAIL.subject,
+    intro: long(raw.intro, 2000),
+    block: long(raw.block, 2000),
+    outro: long(raw.outro, 500),
+  };
 }
 
 // --- Lecture / écriture ------------------------------------------------------------------

@@ -11,9 +11,16 @@
 //   la première préparation de lits que le stock, réserve déduite, ne
 //   couvrirait plus). La blanchisserie regroupe ses retours avant cette date.
 //
+// - Délai de retour convenu avec la blanchisserie (`returnDays` jours ouvrés) :
+//   le linge d'un ramassage ne peut pas revenir avant ; s'il manquerait plus tôt,
+//   une alerte le signale.
+// - Ajustements manuels (`adjust`) : fusion de ramassages, ramassage géré à la
+//   main (aucun mail), linge et date de retour imposés, texte du mail modifié.
+//
 // Module pur : aucun appel réseau.
 
-import { DEFAULT_CALC, addDays, bedAllocation, esc, formatDay, isLaundryDay, laundryDaysBefore, nextLaundryDay } from './linen.js';
+import { DEFAULT_BLOCKS, DEFAULT_MAIL } from './config.js';
+import { DEFAULT_CALC, addDays, bedAllocation, esc, formatDay, isLaundryDay, laundryDaysAfter, laundryDaysBefore, nextLaundryDay } from './linen.js';
 
 // --- Articles ---------------------------------------------------------------------
 
@@ -126,7 +133,7 @@ function lastLaundryDayIn(from, to, rules) {
  * Regroupe les départs en ramassages.
  * @param announced ramassages déjà annoncés du lieu { date, departures: [bookingId] }
  */
-export function groupPickups(stays, announced, today, rules, maxDays) {
+export function groupPickups(stays, announced, today, rules, maxDays, merges = []) {
   const pickups = announced
     .filter((p) => p.date >= today)
     .map((p) => ({ date: p.date, departures: [], announced: true, warnings: [] }));
@@ -168,7 +175,48 @@ export function groupPickups(stays, announced, today, rules, maxDays) {
       byDate.set(date, p);
     }
   }
+  applyMerges(pickups, merges, maxDays);
   return pickups.filter((p) => p.departures.length || p.announced).sort((x, y) => x.date.localeCompare(y.date));
+}
+
+/**
+ * Fusions manuelles : chaque fusion liste des réservations dont le linge part
+ * dans un même ramassage, à la date du plus tardif des ramassages concernés.
+ */
+function applyMerges(pickups, merges, maxDays) {
+  for (const m of merges) {
+    const ids = new Set(m.ids.map(String));
+    const hit = pickups.filter((p) => p.departures.some((s) => ids.has(String(s.id))));
+    if (hit.length < 2) continue;
+    hit.sort((x, y) => x.date.localeCompare(y.date));
+    const target = hit.at(-1);
+    for (const p of hit.slice(0, -1)) {
+      target.departures.push(...p.departures);
+      target.warnings.push(...p.warnings);
+      p.departures = [];
+      p.warnings = [];
+    }
+    target.departures.sort((x, y) => x.departure.localeCompare(y.departure));
+    target.mergeId = m.id;
+    const oldest = target.departures[0];
+    const wait = Math.round((Date.parse(target.date) - Date.parse(oldest.departure)) / 86400000);
+    if (wait > maxDays) target.warnings.push(`fusion : le linge du départ du ${formatDay(oldest.departure)} attendra ${wait} jours`);
+  }
+}
+
+/** Réservation qui sert d'identifiant à un ramassage pour ses ajustements. */
+export function pickupAnchor(p) {
+  const first = [...p.departures].sort((x, y) => x.departure.localeCompare(y.departure) || String(x.id).localeCompare(String(y.id)))[0];
+  return first ? String(first.id) : null;
+}
+
+/** Ajustement manuel qui s'applique à un ramassage (le premier trouvé parmi ses réservations). */
+export function pickupOverride(p, overrides = {}) {
+  for (const s of p.departures) {
+    const o = overrides[String(s.id)];
+    if (o) return { anchor: String(s.id), ...o };
+  }
+  return null;
 }
 
 // --- Stock et dates de retour --------------------------------------------------------
@@ -178,7 +226,7 @@ export function groupPickups(stays, announced, today, rules, maxDays) {
  * Hypothèse : chaque lot revient au plus tard à sa date limite.
  * @param past ramassages passés du lieu { date, items, returnBy } (linge encore à la blanchisserie)
  */
-export function returnDeadlines(pickups, stays, past, today, rules, { stock, reserve, keys, labels }) {
+export function returnDeadlines(pickups, stays, past, today, rules, { stock, reserve, keys, labels, returnDays = 0, overrides = {} }) {
   let out = zero(keys);
   for (const s of stays) {
     const inBeds = s.prepDate <= today && s.departure > today;
@@ -199,10 +247,15 @@ export function returnDeadlines(pickups, stays, past, today, rules, { stock, res
   ].sort((x, y) => x.date.localeCompare(y.date) || x.kind - y.kind);
 
   for (const p of pickups) {
-    p.items = p.departures.reduce((acc, s) => plus(keys, acc, s.items), zero(keys));
+    const o = pickupOverride(p, overrides);
+    p.override = o;
+    p.computedItems = p.departures.reduce((acc, s) => plus(keys, acc, s.items), zero(keys));
+    p.items = o?.items ? Object.fromEntries(keys.map((k) => [k, o.items[k] ?? p.computedItems[k]])) : p.computedItems;
+    p.earliestReturn = returnDays > 0 ? laundryDaysAfter(p.date, returnDays, rules) : null;
     let clean = plus(keys, stock, out, -1);
     p.returnBy = null;
     p.returnFor = null;
+    p.returnNeed = null;
     for (const e of timeline(returns)) {
       if (e.kind === 0) { clean = plus(keys, clean, e.items); continue; }
       const after = plus(keys, clean, e.items, -1);
@@ -219,7 +272,29 @@ export function returnDeadlines(pickups, stays, past, today, rules, { stock, res
     if (p.returnBy && (p.returnBy <= p.date || !isLaundryDay(p.returnBy, rules))) {
       p.warnings.push(`linge propre nécessaire dès le ${formatDay(p.returnNeed)} : retour le jour même du ramassage ou hors jour ouvré, puiser dans la réserve`);
     }
-    returns.push({ date: p.returnBy ?? addDays(p.date, 7), items: p.items });
+    if (p.returnBy && p.earliestReturn && p.returnBy < p.earliestReturn) {
+      p.warnings.push(`délai de retour convenu (${returnDays} j ouvrés) : linge propre nécessaire dès le ${formatDay(p.returnNeed)}, retour possible le ${formatDay(p.earliestReturn)} seulement`);
+      p.returnBy = p.earliestReturn;
+    }
+    p.computedReturnBy = p.returnBy;
+    // Date de retour imposée à la main
+    const mode = o?.returnMode ?? 'auto';
+    if (mode === 'none') {
+      p.returnBy = null;
+      p.returnFor = null;
+    } else if (mode === 'date' && o.returnDate) {
+      p.returnBy = o.returnDate;
+    } else if (mode === 'days' && o.returnDays > 0) {
+      p.returnBy = laundryDaysAfter(p.date, o.returnDays, rules);
+    }
+    p.returnMode = mode;
+    if (mode !== 'auto' && p.computedReturnBy && (!p.returnBy || p.returnBy > p.computedReturnBy)) {
+      p.warnings.push(`retour demandé ${p.returnBy ? `le ${formatDay(p.returnBy)}` : 'sans date'} alors que le linge manquerait dès le ${formatDay(p.returnNeed)}`);
+    }
+    if (mode !== 'auto' && p.returnBy && p.earliestReturn && p.returnBy < p.earliestReturn) {
+      p.warnings.push(`retour demandé le ${formatDay(p.returnBy)}, avant le délai convenu (${formatDay(p.earliestReturn)})`);
+    }
+    returns.push({ date: p.returnBy ?? p.earliestReturn ?? addDays(p.date, 7), items: p.items });
   }
 
   const shortages = new Set();
@@ -244,20 +319,26 @@ export function pickupFingerprint(p, keys) {
  * @param items      catalogue d'articles
  * @param announced  ramassages déjà annoncés de ce lieu
  */
-export function planSite(bookings, { site, properties, items, today, announced = [], includeTentative = false, calc = DEFAULT_CALC }) {
+export function planSite(bookings, { site, properties, items, today, announced = [], includeTentative = false, calc = DEFAULT_CALC, adjust = {} }) {
+  const merges = adjust.merges ?? [];
+  const overrides = adjust.overrides ?? {};
   const keys = items.map((i) => i.key);
   const labels = Object.fromEntries(items.map((i) => [i.key, i.label]));
   const rules = { workdays: site.workdays, publicHolidays: site.publicHolidays, noticeDays: site.noticeDays };
   const stays = siteStays(bookings, properties, items, { includeTentative, calc });
-  const pickups = groupPickups(stays, announced, today, rules, site.dirtyMaxDays);
+  const pickups = groupPickups(stays, announced, today, rules, site.dirtyMaxDays, merges);
   const reserve = reserveItems(properties, items, site.reserveSets);
   const stock = Object.fromEntries(keys.map((k) => [k, site.stock?.[k] ?? 0]));
   const past = announced.filter((p) => p.date < today);
-  const { shortages, stockNow } = returnDeadlines(pickups, stays, past, today, rules, { stock, reserve, keys, labels });
+  const { shortages, stockNow } = returnDeadlines(pickups, stays, past, today, rules, {
+    stock, reserve, keys, labels, returnDays: site.returnDays ?? 0, overrides,
+  });
   for (const p of pickups) {
     p.siteId = site.id;
     p.notifyBy = laundryDaysBefore(p.date, site.noticeDays, rules);
     p.fingerprint = pickupFingerprint(p, keys);
+    p.anchor = pickupAnchor(p);
+    p.skipped = Boolean(p.override?.skip);
     for (const s of p.departures) {
       if (s.setup.assumed) p.warnings.push(`nombre de voyageurs inconnu pour la réservation ${s.id} (${s.propertyName}) : capacité maximale retenue`);
     }
@@ -281,30 +362,86 @@ function departureList(departures, multi) {
   return uniq.length > 1 ? `${uniq.slice(0, -1).join(', ')} et ${uniq.at(-1)}` : uniq[0];
 }
 
+/** Remplace les variables {nom} d'un modèle ; une variable inconnue reste telle quelle. */
+export function fillTemplate(tpl, vars) {
+  return String(tpl ?? '').replace(/\{([a-z_]+)\}/g, (m, k) => (k in vars ? String(vars[k]) : m));
+}
+
+/** Variables disponibles dans les modèles de mail (pour l'aide de l'interface). */
+export const TEMPLATE_VARS = {
+  lieu: 'nom du lieu',
+  date: 'date du ramassage',
+  departs: 'dates des départs (et logements)',
+  linge: 'linge à récupérer, sur une ligne',
+  linge_liste: 'linge à récupérer, une ligne par article',
+  pieces: 'nombre total de pièces',
+  retour: 'phrase complète sur le retour du linge propre',
+  retour_court: '« avant le … » ou « sans urgence »',
+  retour_date: 'date limite de retour (ou « sans date »)',
+};
+
+function pickupVars(p, { site, items, multi }) {
+  const lines = itemLines(p.items, items);
+  let retour;
+  if (p.returnBy && p.returnMode === 'auto' && p.returnFor) {
+    retour = `Retour du linge propre : au plus tard le ${formatDay(p.returnBy)} au matin (arrivée de ${p.returnFor.setup.guests} pers.${multi ? `, ${p.returnFor.propertyName}` : ''}).`;
+  } else if (p.returnBy) {
+    retour = `Retour du linge propre : au plus tard le ${formatDay(p.returnBy)} au matin.`;
+  } else if (p.returnMode === 'none') {
+    retour = 'Retour du linge propre : pas de date imposée.';
+  } else {
+    retour = 'Retour du linge propre : sans urgence, notre stock couvre les arrivées connues à ce jour.';
+  }
+  return {
+    lieu: site.name,
+    date: formatDay(p.date),
+    departs: departureList(p.departures, multi),
+    linge: lines.join(' ; '),
+    linge_liste: lines.map((l) => `- ${l}`).join('\n'),
+    pieces: total(p.items),
+    retour,
+    retour_court: p.returnBy ? `avant le ${formatDay(p.returnBy)}` : 'sans urgence',
+    retour_date: p.returnBy ? formatDay(p.returnBy) : 'sans date',
+  };
+}
+
+function textToHtml(text) {
+  return text.split(/\n{2,}/).map((para) => `<p>${esc(para).replace(/\n/g, '<br>')}</p>`).join('');
+}
+
 /**
- * Mail (texte + HTML) et SMS pour une liste de ramassages d'un même lieu.
+ * Mail (texte + HTML) et SMS pour une liste de ramassages d'un même lieu,
+ * selon le modèle du lieu (format complet ou court) et les ajustements de
+ * chaque ramassage (texte remplacé, note ajoutée).
  * @param opts { site, items, multi, correction }
  */
 export function renderPickups(pickups, { site, items, multi = false, correction = false }) {
   const { greeting, signature } = site.laundry;
-  const text = [];
-  const html = [];
+  const mail = { ...DEFAULT_MAIL, ...(site.mail ?? {}) };
+  const blockTpl = mail.block || DEFAULT_BLOCKS[mail.format] || DEFAULT_BLOCKS.full;
+  const blocks = [];
   const sms = [];
   for (const p of pickups) {
-    const lines = itemLines(p.items, items);
-    const head = `RAMASSAGE le ${formatDay(p.date)} (linge des départs du ${departureList(p.departures, multi)})`;
-    const back = p.returnBy
-      ? `Retour du linge propre : au plus tard le ${formatDay(p.returnBy)} au matin (arrivée de ${p.returnFor.setup.guests} pers.${multi ? `, ${p.returnFor.propertyName}` : ''}).`
-      : 'Retour du linge propre : sans urgence, notre stock couvre les arrivées connues à ce jour.';
-    text.push(head, `Linge à récupérer : ${lines.join(' ; ')}.`, back, '');
-    html.push(`<h3>${esc(head)}</h3>`, `<p><b>Linge à récupérer :</b><br>${lines.map(esc).join('<br>')}</p>`, `<p>${esc(back)}</p>`);
-    sms.push(`Ramassage ${formatDay(p.date)} (${total(p.items)} pièces), retour ${p.returnBy ? `avant le ${formatDay(p.returnBy)}` : 'sans urgence'}.`);
+    const vars = pickupVars(p, { site, items, multi });
+    const o = p.override;
+    let block = fillTemplate(o?.mailText || blockTpl, vars);
+    if (o?.mailNote) block += `\n${fillTemplate(o.mailNote, vars)}`;
+    blocks.push(block);
+    sms.push(`Ramassage ${vars.date} (${vars.pieces} pièces), retour ${vars.retour_court}.`);
   }
-  const prefix = correction ? 'CORRECTIF – ' : '';
+  const vars0 = pickupVars(pickups[0], { site, items, multi });
+  const parts = [
+    greeting,
+    correction ? 'Ce message annule et remplace le précédent.' : null,
+    mail.intro ? fillTemplate(mail.intro, vars0) : null,
+    ...blocks,
+    `${fillTemplate(mail.outro, vars0)}${signature ? `\n${signature}` : ''}`.trim(),
+  ].filter(Boolean);
+  const text = parts.join('\n\n');
   return {
-    subject: `${prefix}${site.name} – linge : ramassage du ${formatDay(pickups[0].date)}`,
-    text: `${greeting}\n\n${correction ? 'Ce message annule et remplace le précédent.\n\n' : ''}${text.join('\n')}Merci et bonne journée,${signature ? `\n${signature}` : ''}`,
-    html: `<p>${esc(greeting)}</p>${correction ? '<p><b>Ce message annule et remplace le précédent.</b></p>' : ''}${html.join('')}<p>Merci et bonne journée,${signature ? `<br>${esc(signature)}` : ''}</p>`,
+    subject: `${correction ? 'CORRECTIF – ' : ''}${fillTemplate(mail.subject, vars0)}`,
+    text,
+    html: textToHtml(text),
     sms: `${correction ? 'CORRECTIF ' : ''}${site.name} : ${sms.join(' ')} Détail par mail.`,
   };
 }

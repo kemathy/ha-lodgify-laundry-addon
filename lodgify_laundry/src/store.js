@@ -43,8 +43,10 @@ export class FileStore {
     return type === 'json' ? JSON.parse(rec.v) : rec.v;
   }
 
-  async put(key, value, { expirationTtl } = {}) {
-    this.data.set(key, { v: String(value), e: expirationTtl ? this.now() + expirationTtl * 1000 : null });
+  /** expirationTtl : durée de vie en secondes ; expiration : date d'expiration (secondes depuis 1970). */
+  async put(key, value, { expirationTtl, expiration } = {}) {
+    const e = expirationTtl ? this.now() + expirationTtl * 1000 : expiration ? expiration * 1000 : null;
+    this.data.set(key, { v: String(value), e });
     this.schedule();
   }
 

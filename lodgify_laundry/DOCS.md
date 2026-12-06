@@ -122,9 +122,52 @@ modification, ou pour tester.
 - les éventuels **avertissements**, en rouge ;
 - **Contenu du mail** : le texte exact envoyé (ou qui sera envoyé) à la
   blanchisserie ;
-- **Oublier l'annonce** (ramassages déjà annoncés) : l'application considère
-  que le mail n'est jamais parti et l'enverra de nouveau au prochain passage.
-  À utiliser après un test, ou si la blanchisserie dit ne pas avoir reçu le mail.
+- des **boutons d'action** :
+  - **Ajuster** : ouvre la page du ramassage (voir ci-dessous) ;
+  - **Gérer à la main (aucun mail)** : l'application n'envoie plus rien pour
+    ce ramassage, ni annonce, ni correctif, ni annulation. Il reste compté dans
+    le stock. Le même bouton devient **Reprendre l'envoi automatique** ;
+  - **Fusionner avec le …** : réunit ce ramassage et le suivant en un seul
+    passage, à la date du second. Un avertissement apparaît si le linge sale
+    attend plus longtemps que l'attente maximale du lieu. Si le premier était
+    déjà annoncé, une annulation part pour lui et un correctif pour le second ;
+  - **Séparer la fusion** : revient au regroupement calculé ;
+  - **Oublier l'annonce** (ramassages déjà annoncés) : l'application considère
+    que le mail n'est jamais parti et l'enverra de nouveau au prochain passage.
+    À utiliser après un test, ou si la blanchisserie dit ne pas avoir reçu le
+    mail.
+
+Des badges signalent les ramassages **Fusionné**, **Ajusté** ou **Géré à la
+main**.
+
+### Ajuster un ramassage
+
+![Page d'un ramassage](https://raw.githubusercontent.com/kemathy/ha-lodgify-laundry-addon/main/docs/captures/ramassage.png)
+
+- **Linge à reprendre** : chaque article affiche la quantité calculée et la
+  quantité à reprendre, modifiable avec **−** et **+**. Les lignes modifiées
+  sont surlignées ; les autres continuent de suivre le calcul (une réservation
+  modifiée les met à jour).
+- **Retour du linge propre** :
+  - *Automatique* : la date limite calculée à partir du stock ;
+  - *Aucune date* : « pas de date imposée » dans le mail ;
+  - *Dans 2, 3, 5 ou 7 jours ouvrés* après le ramassage ;
+  - *Date précise*, avec le calendrier du téléphone ou de l'ordinateur.
+
+  Si la date choisie est plus tardive que le besoin calculé, ou plus tôt que
+  le délai convenu avec la blanchisserie, un avertissement l'indique.
+- **Mail** : une **note** ajoutée au mail de ce ramassage (horaire, code du
+  portail…), ou un **texte personnalisé** qui remplace le bloc de ce
+  ramassage. Les variables du modèle (`{date}`, `{linge}`, `{retour}`…) y
+  fonctionnent. L'aperçu montre le mail tel qu'il partira.
+- **Gérer ce ramassage à la main** : même effet que le bouton de la page État.
+
+**Tout rétablir** supprime les ajustements du ramassage. Si le ramassage était
+déjà annoncé, toute modification enregistrée envoie un correctif au passage
+suivant.
+
+Les ajustements suivent le ramassage même si sa date change : ils sont
+rattachés à ses réservations.
 
 Sur téléphone, la page s'affiche sur une colonne :
 
@@ -190,6 +233,8 @@ communs à ses logements.
 | **Préavis** | Jours ouvrés entre le mail et le ramassage. |
 | **Linge sale : attente maximale** | Nombre de jours au-delà duquel le linge sale ne doit pas rester au lieu. Plus il est grand, plus les ramassages sont regroupés. |
 | **Réserve de sécurité** | Nombre de jeux complets (du plus grand logement du lieu) toujours gardés propres. |
+| **Délai de retour convenu** | Jours ouvrés dont la blanchisserie a besoin pour rendre le linge propre (0 = aucun). Le linge d'un ramassage n'est jamais demandé avant ce délai ; s'il manquerait plus tôt, une alerte le signale. Les calculs de stock comptent son retour à la fin de ce délai. |
+| **Modèle des mails d'annonce** | Format (complet ou court), objet, introduction, bloc de chaque ramassage et conclusion, avec des variables. Voir [Les mails envoyés](#13-les-mails-envoyés-à-la-blanchisserie). |
 
 **Créer un lieu** : en bas de la page. **Supprimer un lieu** : possible
 seulement quand plus aucun logement n'y est rattaché.
@@ -236,6 +281,7 @@ montre le résultat avant de l'appliquer aux vraies réservations.
 |---|---|---|
 | Les adultes dorment par deux dans les lits doubles | oui | Décoché : les adultes sont traités comme les enfants (lits simples d'abord). |
 | Une ou deux personnes n'occupent qu'un lit double | oui | Décoché : un adulte et un enfant prennent un double et un simple, par exemple. |
+| Un adulte et un enfant peuvent partager un lit double | oui | Décoché : un lit double accueille deux adultes ou deux enfants, jamais un de chaque. Exemple : 3 adultes + 1 enfant avec 2 lits doubles et aucun simple occupent les 2 doubles et le canapé. |
 | Personnes restantes : d'abord les… | lits simples, puis lits doubles libres | « lits doubles libres, puis lits simples » : 2 adultes + 2 enfants occupent 2 doubles au lieu de 1 double + 2 simples. |
 | Bébés | ne comptent pas | « serviettes seulement » : une grande et une petite serviette en plus par bébé. « comptés comme des enfants » : un lit et des serviettes. |
 | Nombre de voyageurs inconnu | 0 = logement plein | Un nombre N : on prévoit le linge de N adultes. Le logement plein est plus prudent. |
@@ -336,6 +382,33 @@ L'équipe du Gîte des Pins
 Le nom du logement n'apparaît entre parenthèses que si le lieu en compte
 plusieurs.
 
+Le texte ci-dessus est le **format complet** par défaut. Dans **Lieux →
+Modèle des mails d'annonce**, tu peux :
+
+- choisir le **format court** : une ligne par ramassage
+  (« Ramassage le lundi 7 décembre : 55 pièces (départs du …), retour avant le
+  vendredi 11 décembre. ») ;
+- modifier l'**objet**, ajouter une **introduction**, réécrire le **bloc** de
+  chaque ramassage et la **conclusion**.
+
+Variables utilisables :
+
+| Variable | Contenu |
+|---|---|
+| `{lieu}` | nom du lieu |
+| `{date}` | date du ramassage |
+| `{departs}` | dates des départs (et logements) |
+| `{linge}` | linge à récupérer, sur une ligne |
+| `{linge_liste}` | linge à récupérer, une ligne par article |
+| `{pieces}` | nombre total de pièces |
+| `{retour}` | phrase complète sur le retour du linge propre |
+| `{retour_court}` | « avant le … » ou « sans urgence » |
+| `{retour_date}` | date limite de retour, ou « sans date » |
+
+Un bloc vide reprend le modèle du format choisi. L'aperçu de chaque mail est
+sur la page État (« Contenu du mail »). Pour un seul ramassage, utilise une
+note ou un texte personnalisé (page du ramassage).
+
 **Correctif** : même contenu, objet préfixé par « CORRECTIF – » et la mention
 « Ce message annule et remplace le précédent. ».
 
@@ -378,10 +451,9 @@ Renseigne le mail de la blanchisserie dans la page Lieux, puis lance un
 passage depuis la page État.
 
 **La blanchisserie ferme pour congés**
-Les jours ouvrés sont les mêmes chaque semaine : il n'existe pas de fermeture
-exceptionnelle. Le temps des congés, mets ta propre adresse comme
-destinataire dans Lieux et organise les ramassages toi-même (ou avec une autre
-blanchisserie), puis remets son adresse à son retour.
+Pour les ramassages de la période, utilise **Gérer à la main (aucun mail)**
+sur la page État et organise-les toi-même. Tu peux aussi fusionner des
+ramassages pour en faire un seul au retour de la blanchisserie.
 
 **La blanchisserie dit ne pas avoir reçu le mail**
 Vérifie dans le Journal qu'il est parti et à quelle adresse. Pour le renvoyer :
@@ -426,7 +498,9 @@ dernier de ces départs.
 **Date limite de retour** : l'application simule le stock jour après jour.
 La date limite est le dernier jour ouvré avant la première préparation de lits
 que le stock propre, réserve déduite, ne couvrirait plus sans ce linge. Si
-aucune arrivée connue n'est concernée : « sans urgence ».
+aucune arrivée connue n'est concernée : « sans urgence ». Avec un délai de
+retour convenu, la date limite n'est jamais avant la fin de ce délai (alerte
+si le linge manquerait plus tôt).
 
 ---
 
@@ -570,6 +644,7 @@ Toutes les données sont dans `/data/state.json`, dans le dossier du module :
 | `caltok:<sha256>` | Abonnement au calendrier (jamais le jeton en clair) | jusqu'à révocation |
 | `cache:ics:<portée>` | Calendrier généré | 15 minutes |
 | `cache:lodgify` | Dernières données Lodgify | 24 h (réutilisées 5 min, ou en secours si Lodgify refuse) |
+| `adjust:<lieu>` | Ajustements manuels : fusions, ramassages gérés à la main, linge, retour et texte imposés | jusqu'à suppression |
 | `meta:lastRun`, `meta:lastAlerts` | Dernier passage, dernières alertes envoyées | écrasées |
 
 Les **sauvegardes Home Assistant** incluent ce dossier : restaurer une

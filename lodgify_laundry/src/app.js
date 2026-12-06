@@ -203,6 +203,20 @@ export async function loadRegistry(env) {
 
 export const regKey = (siteId, date) => `${siteId}:${date}`;
 
+// --- Ajustements manuels (fusions, ramassages gérés à la main, linge, retour, mail) ----------
+
+export const ADJUST_PREFIX = 'adjust:';
+
+/** { merges: [{ id, ids: [réservations], at, by }], overrides: { <réservation>: {...} } } */
+export async function loadAdjust(env, siteId) {
+  const a = await env.STATE.get(ADJUST_PREFIX + siteId, 'json').catch(() => null);
+  return { merges: Array.isArray(a?.merges) ? a.merges : [], overrides: a?.overrides && typeof a.overrides === 'object' ? a.overrides : {} };
+}
+
+export async function saveAdjust(env, siteId, adjust) {
+  await env.STATE.put(ADJUST_PREFIX + siteId, JSON.stringify(adjust));
+}
+
 async function remember(env, siteId, pickup, nowIso, previous) {
   const expires = new Date(`${pickup.date}T00:00:00Z`).getTime() / 1000 + RETENTION_DAYS * 86400;
   await env.STATE.put(
@@ -214,6 +228,7 @@ async function remember(env, siteId, pickup, nowIso, previous) {
       items: pickup.items,
       returnBy: pickup.returnBy,
       fingerprint: pickup.fingerprint,
+      overrideAt: pickup.override?.at ?? null,
       notifiedAt: previous?.notifiedAt ?? nowIso,
       updatedAt: nowIso,
     }),
@@ -234,13 +249,14 @@ export async function loadState(env, now = new Date(), { fresh = false } = {}) {
   const today = todayIn(tz, now);
   const hour = hourIn(tz, now);
   const daysBack = Math.max(3, ...config.sites.map((s) => s.dirtyMaxDays));
-  const [lodgify, registry] = await Promise.all([
+  const [lodgify, registry, adjusts] = await Promise.all([
     fetchLodgify(env, today, daysBack, { fresh, now }),
     loadRegistry(env),
+    Promise.all(config.sites.map((site) => loadAdjust(env, site.id))),
   ]);
   const { properties: lodgifyProperties, bookings } = lodgify;
   const names = new Map(lodgifyProperties.map((p) => [p.id, p.name]));
-  const plans = config.sites.map((site) => {
+  const plans = config.sites.map((site, i) => {
     const properties = siteProperties(config, site.id).map((p) => ({ ...p, name: names.get(p.id) || p.name || `Logement ${p.id}` }));
     const announced = [...registry.values()].filter((e) => e.siteId === site.id);
     const plan = planSite(bookings, {
@@ -251,8 +267,9 @@ export async function loadState(env, now = new Date(), { fresh = false } = {}) {
       announced,
       includeTentative: config.general.includeTentative,
       calc: config.calc,
+      adjust: adjusts[i],
     });
-    return { ...plan, properties, multi: properties.length > 1 };
+    return { ...plan, properties, multi: properties.length > 1, adjust: adjusts[i] };
   });
   return { config, tz, today, hour, now, lodgifyProperties, bookings, registry, plans,
     lodgifyAt: lodgify.fetchedAt, lodgifyStale: lodgify.stale ? lodgify.error : null };
@@ -278,9 +295,10 @@ export async function runPipeline(env, { now = new Date(), force = false, dryRun
     const corrections = [];
     const silent = [];
     const cancellations = [];
-    for (const p of pickups.filter((x) => x.announced)) {
+    for (const p of pickups.filter((x) => x.announced && !x.skipped)) {
       const before = registry.get(regKey(site.id, p.date));
       if (!p.departures.length) cancellations.push(p.date);
+      else if ((p.override?.at ?? null) !== (before.overrideAt ?? null)) corrections.push(p); // ajustement manuel
       else if (p.fingerprint !== before.fingerprint) {
         const itemsChanged = JSON.stringify(p.items) !== JSON.stringify(before.items);
         const earlier = p.returnBy && (!before.returnBy || p.returnBy < before.returnBy);
@@ -289,7 +307,7 @@ export async function runPipeline(env, { now = new Date(), force = false, dryRun
     }
     const inHours = hour >= general.sendFrom && hour < general.sendUntil;
     const canAnnounce = isLaundryDay(today, rules) && (inHours || force);
-    const pending = canAnnounce ? duePickups(pickups, today).filter((p) => !p.announced) : [];
+    const pending = canAnnounce ? duePickups(pickups, today).filter((p) => !p.announced && !p.skipped) : [];
 
     const warnings = [...new Set([...pickups.flatMap((p) => p.warnings), ...shortages])];
     const noRecipient = !site.laundry.to.length && Boolean(pending.length || corrections.length || cancellations.length);

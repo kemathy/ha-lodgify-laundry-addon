@@ -3,8 +3,11 @@
 
 import {
   BASES,
+  DEFAULT_BLOCKS,
+  DEFAULT_MAIL,
   FILL_ORDERS,
   INFANT_MODES,
+  MAIL_FORMATS,
   WEEKDAYS,
   defaultProperty,
   defaultSite,
@@ -16,6 +19,8 @@ import {
 } from './config.js';
 import {
   LAST_RUN_KEY,
+  loadAdjust,
+  saveAdjust,
   cachedProperties,
   lodgifyErrorText,
   forgetPickups,
@@ -27,7 +32,7 @@ import {
 } from './app.js';
 import { clearCalendarCache, createToken, listTokens, revokeToken } from './calendar.js';
 import { esc, formatDay } from './linen.js';
-import { itemLines, renderPickups, stayItems, staySetup } from './planning.js';
+import { TEMPLATE_VARS, itemLines, renderPickups, stayItems, staySetup } from './planning.js';
 
 // --- Gabarit ---------------------------------------------------------------------
 
@@ -58,6 +63,11 @@ input[type=checkbox],input[type=radio]{width:auto}input.num{width:80px;text-alig
 button{font:inherit;font-weight:600;border:1px solid var(--line);background:var(--card);color:var(--txt);border-radius:8px;padding:8px 14px;cursor:pointer}
 button.primary{background:var(--acc);border-color:var(--acc);color:#fff}@media (prefers-color-scheme:dark){button.primary{color:#111}}
 button.danger{color:var(--bad)}.actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}.flash{margin:0 0 14px}
+a.btn{display:inline-block;font-weight:600;border:1px solid var(--line);background:var(--card);color:var(--txt);border-radius:8px;padding:8px 14px;text-decoration:none;font-size:15px}
+.actions form{display:inline}.step{display:inline-flex;align-items:center;gap:4px}.step button{padding:4px 11px;min-width:34px}.step input{width:64px;text-align:center}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0}.chips label{display:inline-flex;align-items:center;gap:6px;margin:0;border:1px solid var(--line);border-radius:999px;padding:5px 12px;color:var(--txt);font-size:14px;cursor:pointer;background:var(--card)}
+.chips label:has(input:checked){background:var(--infobg);border-color:var(--info);color:var(--info);font-weight:600}.chips input{width:auto;margin:0}
+tr.changed td{background:var(--warnbg)}
 footer{max-width:960px;margin:0 auto;padding:0 16px 30px;color:var(--mut);font-size:12px}footer a{color:var(--mut)}`;
 
 const NAV = [
@@ -111,27 +121,43 @@ function pickupStatus(p, today) {
   return badge('info', `Annonce prévue le ${formatDay(p.notifyBy)}`);
 }
 
-function pickupCard(plan, p, state) {
+function pickupCard(plan, p, state, next = null) {
   const { site, multi } = plan;
   const { today, tz, registry, config } = state;
   const reg = registry.get(regKey(site.id, p.date));
   const msg = p.departures.length ? renderPickups([p], { site, items: config.items, multi }) : null;
-  const back = p.returnBy
-    ? `au plus tard le <b>${esc(formatDay(p.returnBy))}</b> (arrivée de ${p.returnFor.setup.guests} pers.${multi ? `, ${esc(p.returnFor.propertyName)}` : ''})`
-    : 'sans urgence';
+  let back;
+  if (p.returnBy && p.returnMode === 'auto' && p.returnFor) {
+    back = `au plus tard le <b>${esc(formatDay(p.returnBy))}</b> (arrivée de ${p.returnFor.setup.guests} pers.${multi ? `, ${esc(p.returnFor.propertyName)}` : ''})`;
+  } else if (p.returnBy) back = `au plus tard le <b>${esc(formatDay(p.returnBy))}</b> (date imposée)`;
+  else back = p.returnMode === 'none' ? 'pas de date imposée' : 'sans urgence';
   const deps = p.departures
     .map((s) => `${esc(formatDay(s.departure))}${multi ? ` – ${esc(s.propertyName)}` : ''} (${s.setup.guests} pers.${s.setup.assumed ? ', inconnu' : ''})`)
     .join(', ');
+  const o = p.override;
+  const adjusted = o && (o.items && Object.keys(o.items).length || (o.returnMode && o.returnMode !== 'auto') || o.mailNote || o.mailText);
+  const q = (extra = '') => `site=${encodeURIComponent(site.id)}&anchor=${encodeURIComponent(p.anchor ?? '')}${extra}`;
+  const actions = [];
+  if (p.anchor) {
+    actions.push(`<a class="btn" href="/ramassage?${q()}">Ajuster</a>`);
+    actions.push(`<form method="post" action="/ramassage/manuel?${q()}"><button>${p.skipped ? 'Reprendre l’envoi automatique' : 'Gérer à la main (aucun mail)'}</button></form>`);
+  }
+  if (p.anchor && next?.anchor) {
+    actions.push(`<form method="post" action="/ramassage/fusionner?${q(`&with=${encodeURIComponent(next.anchor)}`)}"><button>Fusionner avec le ${esc(formatDay(next.date))}</button></form>`);
+  }
+  if (p.mergeId) actions.push(`<form method="post" action="/ramassage/separer?${q(`&merge=${encodeURIComponent(p.mergeId)}`)}"><button>Séparer la fusion</button></form>`);
+  if (reg) {
+    actions.push(`<form method="post" action="/actions/forget"><input type="hidden" name="key" value="${esc(regKey(site.id, p.date))}"><button>Oublier l'annonce</button></form>`);
+  }
   return `<div class="card">
-    <div class="row"><h3>Ramassage du ${esc(formatDay(p.date))}</h3>${pickupStatus(p, today)}</div>
-    <p class="mut" style="margin:4px 0 8px">${reg ? `annoncé le ${esc(dt(reg.notifiedAt, tz))}` : `annonce le ${esc(formatDay(p.notifyBy))}`}</p>
+    <div class="row"><h3>Ramassage du ${esc(formatDay(p.date))}</h3>${p.skipped ? badge('warn', 'Géré à la main') : pickupStatus(p, today)}${p.mergeId ? badge('info', 'Fusionné') : ''}${adjusted ? badge('info', 'Ajusté') : ''}</div>
+    <p class="mut" style="margin:4px 0 8px">${p.skipped ? 'aucun mail automatique pour ce ramassage' : reg ? `annoncé le ${esc(dt(reg.notifiedAt, tz))}` : `annonce le ${esc(formatDay(p.notifyBy))}`}</p>
     <div><b>Départs :</b> ${deps || '<span class="low">aucun (annulation à envoyer)</span>'}</div>
     <div><b>Retour du propre :</b> ${back}</div>
     ${p.warnings.length ? `<ul>${p.warnings.map((w) => `<li class="low">${esc(w)}</li>`).join('')}</ul>` : ''}
     ${msg ? `<details><summary>Contenu du mail${p.announced ? ' (version actuelle)' : ''}</summary>
       <p class="mut" style="margin:8px 0 0"><b>À :</b> ${esc(site.laundry.to.join(', ') || 'aucune adresse')} · <b>Objet :</b> ${esc(msg.subject)}</p><pre>${esc(msg.text)}</pre></details>` : ''}
-    ${reg ? `<form method="post" action="/actions/forget" class="actions"><input type="hidden" name="key" value="${esc(regKey(site.id, p.date))}">
-      <button>Oublier l'annonce (sera réannoncé)</button></form>` : ''}
+    ${actions.length ? `<div class="actions">${actions.join('')}</div>` : ''}
   </div>`;
 }
 
@@ -171,7 +197,7 @@ async function pageState(env, ctx) {
     <span class="mut">Envoie ce qui est dû, même hors de la plage horaire.</span></form>
   <h2>Alertes</h2>${alerts.length ? `<div class="card"><ul>${alerts.map((a) => `<li>${esc(a)}</li>`).join('')}</ul></div>` : '<div class="card mut">Aucune alerte.</div>'}
   ${plans.map((plan) => `<h2>${esc(plan.site.name)} <span class="mut">· ${plan.properties.map((p) => esc(p.name)).join(', ') || 'aucun logement actif'}</span></h2>
-    ${plan.pickups.length ? plan.pickups.map((p) => pickupCard(plan, p, state)).join('') : '<div class="card mut">Aucun départ connu.</div>'}`).join('')}`;
+    ${plan.pickups.length ? plan.pickups.map((p, i) => pickupCard(plan, p, state, plan.pickups.slice(i + 1).find((x) => x.anchor))).join('') : '<div class="card mut">Aucun départ connu.</div>'}`).join('')}`;
   return page(ctx, 'État', body);
 }
 
@@ -297,7 +323,18 @@ function siteForm(site, config) {
       <div><label>Préavis (jours ouvrés avant le ramassage)</label>${num('noticeDays', site.noticeDays)}</div>
       <div><label>Linge sale : attente maximale (jours)</label>${num('dirtyMaxDays', site.dirtyMaxDays)}</div>
       <div><label>Réserve de sécurité (jeux complets)</label>${num('reserveSets', site.reserveSets)}</div>
+      <div><label>Délai de retour convenu (jours ouvrés, 0 = aucun)</label>${num('returnDays', site.returnDays, 'max="15"')}</div>
     </div>
+    <details><summary>Modèle des mails d’annonce</summary>
+      <div class="fields">
+        <div><label>Format</label><select name="m_format">${Object.entries(MAIL_FORMATS).map(([k, v]) => `<option value="${k}" ${site.mail.format === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></div>
+        <div><label>Objet</label><input name="m_subject" value="${esc(site.mail.subject)}" placeholder="${esc(DEFAULT_MAIL.subject)}"></div>
+      </div>
+      <label>Introduction (après la formule d’appel, facultative)</label><textarea name="m_intro" rows="2">${esc(site.mail.intro)}</textarea>
+      <label>Bloc de chaque ramassage (vide = modèle du format choisi)</label><textarea name="m_block" rows="4" placeholder="${esc(DEFAULT_BLOCKS[site.mail.format])}">${esc(site.mail.block)}</textarea>
+      <label>Conclusion (avant la signature)</label><textarea name="m_outro" rows="2">${esc(site.mail.outro)}</textarea>
+      <p class="mut">Variables : ${Object.entries(TEMPLATE_VARS).map(([k, v]) => `<code>{${k}}</code> ${esc(v)}`).join(' · ')}. Aperçu : contenu des mails sur la page <a href="/">État</a>.</p>
+    </details>
     <div class="actions"><button class="primary">Enregistrer</button>
       <button class="danger" formaction="/lieux/supprimer?id=${encodeURIComponent(site.id)}" ${props.length ? 'disabled title="Détache d’abord ses logements"' : ''}>Supprimer</button></div>
   </form>`;
@@ -322,6 +359,14 @@ async function postSite(env, ctx, form) {
     noticeDays: form.get('noticeDays'),
     dirtyMaxDays: form.get('dirtyMaxDays'),
     reserveSets: form.get('reserveSets'),
+    returnDays: form.get('returnDays'),
+    mail: {
+      format: form.get('m_format'),
+      subject: form.get('m_subject'),
+      intro: form.get('m_intro'),
+      block: form.get('m_block'),
+      outro: form.get('m_outro'),
+    },
   });
   site.laundry = {
     to: emails(form.get('to')),
@@ -441,6 +486,7 @@ async function pageCalc(env, ctx) {
       <label class="inline"><input type="checkbox" name="smallGroupOneDouble" ${c.smallGroupOneDouble ? 'checked' : ''}> Une ou deux personnes n’occupent qu’un lit double (même un adulte et un enfant)</label>
       <label>Personnes restantes (enfants, adulte seul, surplus) : d’abord les…</label>${radio('fillOrder', FILL_ORDERS, c.fillOrder)}
       <p class="mut" style="margin:6px 0 0">S’il manque encore des lits : canapé-lit (article « par canapé-lit utilisé » dans Articles pour en compter le linge).</p>
+      <label class="inline"><input type="checkbox" name="mixedSharing" ${c.mixedSharing ? 'checked' : ''}> Un adulte et un enfant peuvent partager un lit double</label>
       <label>Bébés</label>${radio('infants', INFANT_MODES, c.infants)}
       <label>Nombre de voyageurs inconnu (blocage, canal qui ne le transmet pas)</label>
       <div class="row">${num('unknownGuests', c.unknownGuests, 'max="40"')}<span class="mut">adulte(s) — 0 = logement plein, tous les lits faits (prudent)</span></div>
@@ -465,6 +511,7 @@ async function postCalc(env, ctx, form) {
     fillOrder: form.get('fillOrder'),
     infants: form.get('infants'),
     unknownGuests: form.get('unknownGuests'),
+    mixedSharing: form.get('mixedSharing') === 'on',
   };
   await saveConfig(env, config, { by: ctx.user, what: 'Règles de calcul', details: config.calc });
   return redirect('/calculs', form.get('reset') ? 'Règles par défaut rétablies' : 'Règles enregistrées');
@@ -474,6 +521,142 @@ const int = (v, d, min = 0, max = 99) => {
   const n = Number.parseInt(v, 10);
   return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : d;
 };
+
+// --- Ajustement d'un ramassage -------------------------------------------------------------
+
+async function findPickup(env, ctx) {
+  const state = await loadState(env);
+  const siteId = ctx.url.searchParams.get('site');
+  const anchor = ctx.url.searchParams.get('anchor');
+  const plan = state.plans.find((pl) => pl.site.id === siteId);
+  const pickup = plan?.pickups.find((p) => p.departures.some((s) => String(s.id) === anchor));
+  return { state, plan, pickup, siteId, anchor };
+}
+
+const RETURN_CHOICES = [2, 3, 5, 7];
+
+async function pageAdjust(env, ctx) {
+  const { state, plan, pickup: p } = await findPickup(env, ctx);
+  if (!p) return page(ctx, 'Ramassage', '<h1>Ramassage introuvable</h1><p class="sub">Les réservations ont peut-être changé. <a href="/">Retour à l’état</a></p>');
+  const { site, multi } = plan;
+  const items = state.config.items;
+  const o = p.override ?? {};
+  const rows = items.map((i) => {
+    const calc = p.computedItems[i.key] ?? 0;
+    const cur = p.items[i.key] ?? 0;
+    return `<tr class="${cur !== calc ? 'changed' : ''}"><td>${esc(i.label)}</td><td class="n mut">${calc}</td>
+      <td class="n"><span class="step"><button type="button" data-step="-1" aria-label="moins">−</button><input type="number" min="0" max="999" name="q_${esc(i.key)}" value="${cur}"><button type="button" data-step="1" aria-label="plus">+</button></span></td></tr>`;
+  }).join('');
+  const mode = o.returnMode ?? 'auto';
+  const ret = mode === 'days' ? `d${o.returnDays}` : mode;
+  const chip = (value, label) => `<label><input type="radio" name="ret" value="${value}" ${ret === value ? 'checked' : ''}> ${label}</label>`;
+  const auto = p.computedReturnBy ? `calcul : ${esc(formatDay(p.computedReturnBy))}` : 'calcul : sans urgence';
+  const deps = p.departures.map((s) => `${esc(formatDay(s.departure))}${multi ? ` – ${esc(s.propertyName)}` : ''} (${s.setup.guests} pers.)`).join(', ');
+  const preview = renderPickups([p], { site, items, multi });
+  return page(ctx, 'Ramassage', `<h1>Ramassage du ${esc(formatDay(p.date))}</h1>
+    <p class="sub">${esc(site.name)} · départs : ${deps}${p.announced ? ' · déjà annoncé : un correctif partira au prochain passage si tu modifies quelque chose' : ''}</p>
+    <form method="post" action="/ramassage?site=${encodeURIComponent(site.id)}&anchor=${encodeURIComponent(p.anchor)}">
+    <div class="card"><h3>Linge à reprendre</h3>
+      <p class="mut" style="margin:4px 0 8px">Ajuste les quantités avec − et +. Les lignes modifiées sont surlignées ; les autres suivent le calcul.</p>
+      <div class="scroll"><table><tr><th>Article</th><th class="n">Calcul</th><th class="n">À reprendre</th></tr>${rows}</table></div></div>
+    <div class="card"><h3>Retour du linge propre</h3>
+      <div class="chips">${chip('auto', `Automatique (${auto})`)}${chip('none', 'Aucune date')}</div>
+      <div class="chips">${RETURN_CHOICES.map((n) => chip(`d${n}`, `Dans ${n} jours ouvrés`)).join('')}</div>
+      <div class="chips">${chip('date', 'Date précise')}<input type="date" name="retDate" value="${esc(o.returnDate ?? '')}" min="${esc(p.date)}" style="width:auto"></div>
+      ${p.earliestReturn ? `<p class="mut">Délai convenu avec la blanchisserie : retour possible à partir du ${esc(formatDay(p.earliestReturn))}.</p>` : ''}</div>
+    <div class="card"><h3>Mail</h3>
+      <label>Note ajoutée au mail pour ce ramassage</label><textarea name="mailNote" rows="2" placeholder="Merci de passer avant 11 h, code du portail inchangé.">${esc(o.mailNote ?? '')}</textarea>
+      <label>Texte personnalisé (remplace le bloc de ce ramassage ; vide = modèle du lieu ; variables {date}, {linge}, {retour}…)</label>
+      <textarea name="mailText" rows="4">${esc(o.mailText ?? '')}</textarea>
+      <details><summary>Aperçu actuel</summary><pre>${esc(preview.subject)}\n\n${esc(preview.text)}</pre></details></div>
+    <div class="card"><label class="inline"><input type="checkbox" name="skip" ${o.skip ? 'checked' : ''}> Gérer ce ramassage à la main : aucun mail automatique (annonce, correctif, annulation)</label></div>
+    <div class="actions"><button class="primary">Enregistrer</button><button formaction="/ramassage/retablir?site=${encodeURIComponent(site.id)}&anchor=${encodeURIComponent(p.anchor)}">Tout rétablir</button><a class="btn" href="/">Annuler</a></div>
+    </form>
+    <script>document.addEventListener('click',(e)=>{const b=e.target.closest('[data-step]');if(!b)return;const i=b.parentElement.querySelector('input');i.value=Math.max(0,(parseInt(i.value,10)||0)+Number(b.dataset.step));i.closest('tr').classList.toggle('changed',i.value!==i.closest('tr').children[1].textContent.trim());});</script>`);
+}
+
+/** Retire les ajustements portés par les autres réservations du même ramassage. */
+function dropSiblingOverrides(adjust, p, keep) {
+  for (const s of p.departures) if (String(s.id) !== keep) delete adjust.overrides[String(s.id)];
+}
+
+async function postAdjust(env, ctx, form) {
+  const { state, pickup: p, siteId, anchor } = await findPickup(env, ctx);
+  if (!p) return redirect('/', 'Ramassage introuvable', 'err');
+  const adjust = await loadAdjust(env, siteId);
+  const items = {};
+  for (const i of state.config.items) {
+    const v = Number.parseInt(form.get(`q_${i.key}`), 10);
+    if (Number.isFinite(v) && v >= 0 && v !== (p.computedItems[i.key] ?? 0)) items[i.key] = Math.min(v, 999);
+  }
+  const ret = String(form.get('ret') ?? 'auto');
+  const o = { items };
+  if (ret === 'none') o.returnMode = 'none';
+  else if (ret === 'date' && /^\d{4}-\d{2}-\d{2}$/.test(String(form.get('retDate')))) Object.assign(o, { returnMode: 'date', returnDate: String(form.get('retDate')) });
+  else if (/^d\d+$/.test(ret)) Object.assign(o, { returnMode: 'days', returnDays: Math.min(Number(ret.slice(1)), 30) });
+  else o.returnMode = 'auto';
+  o.mailNote = String(form.get('mailNote') ?? '').trim().slice(0, 1000);
+  o.mailText = String(form.get('mailText') ?? '').replace(/\r\n/g, '\n').trim().slice(0, 3000);
+  o.skip = form.get('skip') === 'on';
+  const empty = !Object.keys(items).length && o.returnMode === 'auto' && !o.mailNote && !o.mailText && !o.skip;
+  dropSiblingOverrides(adjust, p, anchor);
+  if (empty) delete adjust.overrides[anchor];
+  else adjust.overrides[anchor] = { ...o, at: new Date().toISOString(), by: ctx.user };
+  await saveAdjust(env, siteId, adjust);
+  await saveConfig(env, await loadConfig(env), { by: ctx.user, what: `Ramassage du ${formatDay(p.date)} ajusté`, details: adjust.overrides[anchor] ?? null });
+  return redirect('/', `Ramassage du ${formatDay(p.date)} enregistré`);
+}
+
+async function postResetAdjust(env, ctx) {
+  const { pickup: p, siteId, anchor } = await findPickup(env, ctx);
+  const adjust = await loadAdjust(env, siteId);
+  if (p) dropSiblingOverrides(adjust, p, null);
+  delete adjust.overrides[anchor];
+  await saveAdjust(env, siteId, adjust);
+  await saveConfig(env, await loadConfig(env), { by: ctx.user, what: `Ajustements retirés${p ? ` (ramassage du ${formatDay(p.date)})` : ''}` });
+  return redirect('/', 'Ajustements retirés : le calcul reprend la main');
+}
+
+async function postToggleManual(env, ctx) {
+  const { pickup: p, siteId, anchor } = await findPickup(env, ctx);
+  if (!p) return redirect('/', 'Ramassage introuvable', 'err');
+  const adjust = await loadAdjust(env, siteId);
+  const current = p.override ?? {};
+  const { anchor: _a, ...rest } = current;
+  dropSiblingOverrides(adjust, p, anchor);
+  adjust.overrides[anchor] = { ...rest, skip: !current.skip, at: new Date().toISOString(), by: ctx.user };
+  await saveAdjust(env, siteId, adjust);
+  const what = current.skip ? 'repris en envoi automatique' : 'géré à la main';
+  await saveConfig(env, await loadConfig(env), { by: ctx.user, what: `Ramassage du ${formatDay(p.date)} ${what}` });
+  return redirect('/', `Ramassage du ${formatDay(p.date)} ${what}`);
+}
+
+async function postMerge(env, ctx) {
+  const { plan, pickup: p, siteId } = await findPickup(env, ctx);
+  const other = plan?.pickups.find((x) => x.departures.some((s) => String(s.id) === ctx.url.searchParams.get('with')));
+  if (!p || !other || other === p) return redirect('/', 'Ramassages introuvables', 'err');
+  const adjust = await loadAdjust(env, siteId);
+  const ids = new Set([...p.departures, ...other.departures].map((s) => String(s.id)));
+  const touched = adjust.merges.filter((m) => m.ids.some((id) => ids.has(String(id))));
+  for (const m of touched) m.ids.forEach((id) => ids.add(String(id)));
+  adjust.merges = adjust.merges.filter((m) => !touched.includes(m));
+  adjust.merges.push({ id: Math.random().toString(36).slice(2, 10), ids: [...ids], at: new Date().toISOString(), by: ctx.user });
+  await saveAdjust(env, siteId, adjust);
+  const label = `Ramassages du ${formatDay(p.date)} et du ${formatDay(other.date)} fusionnés`;
+  await saveConfig(env, await loadConfig(env), { by: ctx.user, what: label });
+  return redirect('/', label);
+}
+
+async function postSplit(env, ctx) {
+  const siteId = ctx.url.searchParams.get('site');
+  const adjust = await loadAdjust(env, siteId);
+  const id = ctx.url.searchParams.get('merge');
+  if (!adjust.merges.some((m) => m.id === id)) return redirect('/', 'Fusion introuvable', 'err');
+  adjust.merges = adjust.merges.filter((m) => m.id !== id);
+  await saveAdjust(env, siteId, adjust);
+  await saveConfig(env, await loadConfig(env), { by: ctx.user, what: 'Fusion de ramassages annulée' });
+  return redirect('/', 'Fusion annulée : les ramassages sont recalculés');
+}
 
 // --- Calendrier -------------------------------------------------------------------------
 
@@ -609,6 +792,12 @@ export async function handleUi(request, env, _workerCtx, baseCtx) {
     case 'POST /lieux/supprimer': return postDeleteSite(env, ctx);
     case 'GET /articles': return pageItems(env, ctx);
     case 'POST /articles': return postItems(env, ctx, form);
+    case 'GET /ramassage': return pageAdjust(env, ctx);
+    case 'POST /ramassage': return postAdjust(env, ctx, form);
+    case 'POST /ramassage/retablir': return postResetAdjust(env, ctx);
+    case 'POST /ramassage/manuel': return postToggleManual(env, ctx);
+    case 'POST /ramassage/fusionner': return postMerge(env, ctx);
+    case 'POST /ramassage/separer': return postSplit(env, ctx);
     case 'GET /calculs': return pageCalc(env, ctx);
     case 'POST /calculs': return postCalc(env, ctx, form);
     case 'GET /calendrier': return pageCalendar(env, ctx);

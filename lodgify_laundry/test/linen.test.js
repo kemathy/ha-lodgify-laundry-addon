@@ -114,3 +114,15 @@ describe('configuration', () => {
     expect(rulesFromEnv({})).toEqual({ ...DEFAULT_RULES });
   });
 });
+
+describe('adulte et enfant dans un même lit', () => {
+  it('interdit le partage quand l’option est désactivée', () => {
+    const no = { mixedSharing: false };
+    expect(bedAllocation(1, 1, 2, 4, no)).toEqual([0, 2, 0]);
+    expect(bedAllocation(1, 1, 2, 4)).toEqual([1, 0, 0]);
+    expect(bedAllocation(3, 1, 2, 0, no)).toEqual([2, 0, 1]);
+    expect(bedAllocation(3, 1, 2, 0)).toEqual([2, 0, 0]);
+    expect(bedAllocation(0, 2, 2, 0, no)).toEqual([1, 0, 0]);
+    expect(bedAllocation(1, 3, 2, 1, no)).toEqual([2, 1, 0]);
+  });
+});

@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.1.0
+
+- Calculs : option « un adulte et un enfant peuvent partager un lit double ».
+- Ramassages : fusion manuelle de deux ramassages (et séparation).
+- Ramassages : gestion à la main, sans aucun mail automatique.
+- Ramassages : page d'ajustement — linge à reprendre (boutons − et +), retour
+  imposé (aucune date, dans 2 à 7 jours ouvrés, date précise), note ou texte
+  personnalisé dans le mail. Un ajustement d'un ramassage annoncé envoie un
+  correctif.
+- Lieux : délai de retour convenu avec la blanchisserie, pris en compte dans
+  les dates de retour et les calculs de stock.
+- Lieux : modèle des mails (format complet ou court, objet, introduction,
+  bloc, conclusion, variables).
+- Correctif : les annonces enregistrées expirent bien 30 jours après le
+  ramassage.
+
 ## 1.0.0
 
 Première version du module complémentaire, reprise du Worker Cloudflare

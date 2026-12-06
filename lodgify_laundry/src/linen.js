@@ -143,6 +143,17 @@ export function laundryDaysBefore(day, count, rules) {
   return d;
 }
 
+/** Avance de `count` jours ouvrés (le jour de départ n'est pas compté). */
+export function laundryDaysAfter(day, count, rules) {
+  let d = day;
+  let remaining = Math.max(count, 0);
+  for (let guard = 0; remaining > 0 && guard < 62; guard += 1) {
+    d = addDays(d, 1);
+    if (isLaundryDay(d, rules)) remaining -= 1;
+  }
+  return d;
+}
+
 // --- Réservations -----------------------------------------------------------------
 
 function num(v) {
@@ -215,6 +226,7 @@ export const DEFAULT_CALC = {
   smallGroupOneDouble: true, // 1 ou 2 personnes : un seul lit double
   fillOrder: 'singles', // après les couples : 'singles' (simples puis doubles libres) ou 'doubles'
   infants: 'ignore', // bébés : 'ignore', 'towels' (serviettes seulement) ou 'bed' (comptés comme enfants)
+  mixedSharing: true, // un adulte et un enfant peuvent partager un lit double
   unknownGuests: 0, // voyageurs inconnus : 0 = capacité du logement, sinon N adultes
 };
 
@@ -227,18 +239,42 @@ export function bedAllocation(adults, children, bedsDouble, bedsSingle, calc = D
   const c = { ...DEFAULT_CALC, ...calc };
   const people = adults + children;
   if (people === 0) return [0, 0, 0];
-  if (people <= 2 && bedsDouble && c.smallGroupOneDouble) return [1, 0, 0];
+  const sameKind = adults === 0 || children === 0;
+  if (people <= 2 && bedsDouble && c.smallGroupOneDouble && (c.mixedSharing || sameKind || people === 1)) return [1, 0, 0];
   let doubles = c.pairAdults ? Math.min(bedsDouble, Math.floor(adults / 2)) : 0;
-  let rest = people - 2 * doubles;
   let singles = 0;
-  const toSingles = () => { singles = Math.min(bedsSingle, rest); rest -= singles; };
+  if (c.mixedSharing) {
+    let rest = people - 2 * doubles;
+    const toSingles = () => { singles = Math.min(bedsSingle, rest); rest -= singles; };
+    const toDoubles = () => {
+      const extra = Math.min(bedsDouble - doubles, Math.ceil(rest / 2));
+      doubles += extra;
+      rest = Math.max(0, rest - 2 * extra);
+    };
+    if (c.fillOrder === 'doubles') { toDoubles(); toSingles(); } else { toSingles(); toDoubles(); }
+    return [doubles, singles, rest > 0 ? 1 : 0];
+  }
+  // Adultes et enfants ne partagent pas un lit : les doubles restants accueillent
+  // deux adultes ou deux enfants, jamais un de chaque.
+  let a = adults - 2 * doubles;
+  let k = children;
+  const toSingles = () => {
+    const sa = Math.min(bedsSingle - singles, a);
+    a -= sa;
+    const sk = Math.min(bedsSingle - singles - sa, k);
+    k -= sk;
+    singles += sa + sk;
+  };
   const toDoubles = () => {
-    const extra = Math.min(bedsDouble - doubles, Math.ceil(rest / 2));
-    doubles += extra;
-    rest = Math.max(0, rest - 2 * extra);
+    const useA = Math.min(bedsDouble - doubles, Math.ceil(a / 2));
+    doubles += useA;
+    a = Math.max(0, a - 2 * useA);
+    const useK = Math.min(bedsDouble - doubles, Math.ceil(k / 2));
+    doubles += useK;
+    k = Math.max(0, k - 2 * useK);
   };
   if (c.fillOrder === 'doubles') { toDoubles(); toSingles(); } else { toSingles(); toDoubles(); }
-  return [doubles, singles, rest > 0 ? 1 : 0];
+  return [doubles, singles, a + k > 0 ? 1 : 0];
 }
 
 export function computeKits(booking, rules) {

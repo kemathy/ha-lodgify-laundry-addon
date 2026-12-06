@@ -117,6 +117,26 @@ describe('traitement horaire', () => {
     expect(pickupKeys(e)).toEqual([]);
   });
 
+  it('n’envoie rien pour un ramassage géré à la main', async () => {
+    const e = makeEnv();
+    e.STATE.data.set('adjust:pins', JSON.stringify({ merges: [], overrides: { 1: { skip: true, at: 'x' } } }));
+    const r = await runPipeline(e, { now: THURSDAY_9H });
+    expect(r.sites[0].announced).toEqual([]);
+    expect(mails()).toHaveLength(0);
+  });
+
+  it('envoie un correctif après un ajustement manuel d’un ramassage annoncé', async () => {
+    const e = makeEnv();
+    await runScheduled(e, THURSDAY_9H);
+    calls = [];
+    e.STATE.data.set('adjust:pins', JSON.stringify({ merges: [], overrides: { 1: { mailNote: 'Passer avant 11 h.', at: '2026-12-03T10:00:00Z' } } }));
+    const r = await runPipeline(e, { now: at('2026-12-03T10:00:00Z') });
+    expect(r.sites[0].corrected).toEqual(['2026-12-07']);
+    expect(mails()[0].textContent).toContain('Passer avant 11 h.');
+    calls = [];
+    expect((await runPipeline(e, { now: at('2026-12-03T11:00:00Z') })).sites[0].corrected).toEqual([]);
+  });
+
   it('traite chaque lieu séparément', async () => {
     const cfg = config({
       sites: [site('pins'), site('mer', { name: 'Maison de la mer', laundry: { to: ['autre@exemple.fr'] } })],
@@ -245,11 +265,54 @@ describe('interface', () => {
     let html = await (await get(e, '/calculs?logement=10&a=2&e=2&b=0')).text();
     expect(html).toContain('1 double + 2 simples');
     await post(e, '/calculs', { fillOrder: 'doubles', infants: 'towels', unknownGuests: '4', pairAdults: 'on' });
-    expect(storedConfig(e).calc).toEqual({ pairAdults: true, smallGroupOneDouble: false, fillOrder: 'doubles', infants: 'towels', unknownGuests: 4 });
+    expect(storedConfig(e).calc).toEqual({ pairAdults: true, smallGroupOneDouble: false, fillOrder: 'doubles', infants: 'towels', unknownGuests: 4, mixedSharing: false });
     html = await (await get(e, '/calculs?logement=10&a=2&e=2')).text();
     expect(html).toContain('2 doubles');
     await post(e, '/calculs', { reset: '1' });
     expect(storedConfig(e).calc).toMatchObject({ pairAdults: true, smallGroupOneDouble: true, fillOrder: 'singles', unknownGuests: 0 });
+  });
+
+  it('ajuste un ramassage depuis sa page', async () => {
+    const e = makeEnv();
+    const html = await (await get(e, '/ramassage?site=pins&anchor=1')).text();
+    expect(html).toContain('Ramassage du lundi 7 décembre');
+    expect(html).toContain('name="q_torchon" value="6"');
+    expect(html).toContain('Dans 3 jours ouvrés');
+    await post(e, '/ramassage?site=pins&anchor=1', { q_torchon: '2', q_grande: '8', ret: 'd3', mailNote: 'Code 1234' });
+    const adj = JSON.parse(e.STATE.data.get('adjust:pins'));
+    expect(adj.overrides['1']).toMatchObject({ items: { torchon: 2 }, returnMode: 'days', returnDays: 3, mailNote: 'Code 1234', skip: false, by: 'Hôte' });
+    const state = await (await get(e, '/')).text();
+    expect(state).toContain('Ajusté');
+    expect(state).toContain('2 × Torchon');
+    expect(state).toContain('Code 1234');
+    await post(e, '/ramassage/retablir?site=pins&anchor=1', {});
+    expect(JSON.parse(e.STATE.data.get('adjust:pins')).overrides).toEqual({});
+  });
+
+  it('fusionne, sépare et passe un ramassage en gestion manuelle', async () => {
+    const e = makeEnv();
+    let html = await (await get(e, '/')).text();
+    expect(html).toContain('Fusionner avec le lundi 14 décembre');
+    await post(e, '/ramassage/fusionner?site=pins&anchor=1&with=3', {});
+    html = await (await get(e, '/')).text();
+    expect(html).toContain('Fusionné');
+    expect(html).not.toContain('Ramassage du lundi 7 décembre');
+    const id = JSON.parse(e.STATE.data.get('adjust:pins')).merges[0].id;
+    await post(e, `/ramassage/separer?site=pins&merge=${id}`, {});
+    expect((await (await get(e, '/')).text())).toContain('Ramassage du lundi 7 décembre');
+    await post(e, '/ramassage/manuel?site=pins&anchor=1', {});
+    html = await (await get(e, '/')).text();
+    expect(html).toContain('Géré à la main');
+    expect(html).toContain('Reprendre l’envoi automatique');
+  });
+
+  it('enregistre le délai de retour et le modèle de mail d’un lieu', async () => {
+    const e = makeEnv();
+    await post(e, '/lieux?id=pins', { name: 'Gîte Test', to: 'b@exemple.fr', wd_1: 'on', wd_2: 'on', noticeDays: '2', dirtyMaxDays: '3', reserveSets: '1', returnDays: '4',
+      m_format: 'short', m_subject: 'Linge {date}', m_intro: '', m_block: '', m_outro: 'Merci' });
+    const site = storedConfig(e).sites[0];
+    expect(site.returnDays).toBe(4);
+    expect(site.mail).toMatchObject({ format: 'short', subject: 'Linge {date}', outro: 'Merci' });
   });
 
   it('réessaie quand Lodgify limite le débit, et réutilise le cache', async () => {

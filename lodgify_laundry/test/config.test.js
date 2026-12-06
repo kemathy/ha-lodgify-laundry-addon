@@ -11,7 +11,7 @@ describe('configuration', () => {
 
   it('borne les règles de calcul', () => {
     expect(normalizeConfig({ calc: { fillOrder: 'x', infants: 'y', unknownGuests: '99', pairAdults: false } }).calc)
-      .toEqual({ pairAdults: false, smallGroupOneDouble: true, fillOrder: 'singles', infants: 'ignore', unknownGuests: 40 });
+      .toEqual({ pairAdults: false, smallGroupOneDouble: true, fillOrder: 'singles', infants: 'ignore', unknownGuests: 40, mixedSharing: true });
   });
 
   it('nettoie les saisies', () => {

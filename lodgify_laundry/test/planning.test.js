@@ -152,3 +152,79 @@ describe('annonces et messages', () => {
     expect(renderPickupCancellation(['2026-12-07'], { site: site() }).subject).toBe('ANNULATION – Gîte Test – linge : ramassage du lundi 7 décembre');
   });
 });
+
+describe('ajustements manuels', () => {
+  it('fusionne deux ramassages à la date du plus tardif', () => {
+    const { pickups } = plan([A, B, C], { adjust: { merges: [{ id: 'm1', ids: ['1', '2', '3'] }] } });
+    expect(pickups).toHaveLength(1);
+    expect(pickups[0].date).toBe('2026-12-14');
+    expect(pickups[0].mergeId).toBe('m1');
+    expect(pickups[0].departures.map((s) => s.id)).toEqual(['1', '2', '3']);
+    expect(pickups[0].warnings.some((w) => w.includes('attendra 10 jours'))).toBe(true);
+  });
+
+  it('vide un ramassage déjà annoncé quand il est fusionné (annulation)', () => {
+    const { pickups } = plan([A, B, C], {
+      announced: [{ date: '2026-12-07', departures: ['1', '2'], items: {} }],
+      adjust: { merges: [{ id: 'm1', ids: ['1', '2', '3'] }] },
+    });
+    expect(pickups.map((p) => [p.date, p.departures.length])).toEqual([['2026-12-07', 0], ['2026-12-14', 3]]);
+  });
+
+  it('impose le linge à reprendre et le retour, et le signale quand il manquerait plus tôt', () => {
+    const { pickups } = plan([A, B, C, D], { adjust: { overrides: { 2: { items: { torchon: 2 }, returnMode: 'days', returnDays: 5 } } } });
+    const p = pickups[0];
+    expect(p.anchor).toBe('1');
+    expect(p.items.torchon).toBe(2);
+    expect(p.computedItems.torchon).toBe(6);
+    expect(p.returnBy).toBe('2026-12-14'); // lundi 7 + 5 jours ouvrés
+    expect(p.computedReturnBy).toBe('2026-12-11');
+    expect(p.warnings.some((w) => w.includes('manquerait dès le dimanche 13 décembre'))).toBe(true);
+  });
+
+  it('retour sans date ou à une date précise', () => {
+    expect(plan([A, B, C, D], { adjust: { overrides: { 1: { returnMode: 'none' } } } }).pickups[0].returnBy).toBeNull();
+    expect(plan([A, B], { adjust: { overrides: { 1: { returnMode: 'date', returnDate: '2026-12-10' } } } }).pickups[0].returnBy).toBe('2026-12-10');
+  });
+
+  it('marque un ramassage géré à la main', () => {
+    const { pickups } = plan([A, B, C], { adjust: { overrides: { 1: { skip: true } } } });
+    expect(pickups.map((p) => p.skipped)).toEqual([true, false]);
+  });
+});
+
+describe('délai de retour convenu', () => {
+  it('ne demande jamais un retour avant le délai et le signale', () => {
+    const { pickups } = plan([A, B, C, D], { site: site('pins', { returnDays: 5 }) });
+    expect(pickups[0].earliestReturn).toBe('2026-12-14');
+    expect(pickups[0].returnBy).toBe('2026-12-14');
+    expect(pickups[0].warnings.some((w) => w.includes('délai de retour convenu (5 j ouvrés)'))).toBe(true);
+  });
+
+  it('compte le retour au délai convenu quand rien ne presse', () => {
+    const { pickups } = plan([A, B, C], { site: site('pins', { returnDays: 2 }) });
+    expect(pickups[0].earliestReturn).toBe('2026-12-09');
+    expect(pickups[0].returnBy).toBeNull();
+  });
+});
+
+describe('modèles de mail', () => {
+  it('format court', () => {
+    const s = site('pins', { mail: { format: 'short', subject: 'Linge {lieu} {date}', intro: '', block: '', outro: 'Merci,' } });
+    const { pickups } = plan([A, B, C, D]);
+    const msg = renderPickups(pickups.slice(0, 1), { site: s, items: ITEMS });
+    expect(msg.subject).toBe('Linge Gîte Test lundi 7 décembre');
+    expect(msg.text).toContain('Ramassage le lundi 7 décembre : 41 pièces (départs du vendredi 4 décembre et dimanche 6 décembre), retour avant le vendredi 11 décembre.');
+    expect(msg.text).not.toContain('Linge à récupérer');
+  });
+
+  it('modèle personnalisé, note et texte remplacé pour un ramassage', () => {
+    const s = site('pins', { mail: { format: 'full', subject: '{lieu}', intro: 'Voici le planning.', block: 'Passage {date} :\n{linge_liste}', outro: 'Bonne journée' } });
+    const { pickups } = plan([A, B, C], { adjust: { overrides: { 1: { mailNote: 'Code portail : 1234.' }, 3: { mailText: 'Le {date}, juste les serviettes.' } } } });
+    const msg = renderPickups(pickups, { site: s, items: ITEMS });
+    expect(msg.text).toContain('Voici le planning.\n\nPassage lundi 7 décembre :\n- 3 × Parure lit double');
+    expect(msg.text).toContain('Code portail : 1234.');
+    expect(msg.text).toContain('Le lundi 14 décembre, juste les serviettes.');
+    expect(msg.html).toContain('<p>Voici le planning.</p>');
+  });
+});
