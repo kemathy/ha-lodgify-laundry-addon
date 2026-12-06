@@ -20,6 +20,9 @@ import {
 } from './config.js';
 import {
   LAST_RUN_KEY,
+  brevoErrorText,
+  checkBrevo,
+  sendTestMail,
   classifyChanges,
   sendPickupNow,
   loadAdjust,
@@ -1033,9 +1036,36 @@ async function postRevokeToken(env, ctx) {
 
 // --- Réglages généraux ------------------------------------------------------------------
 
-async function pageSettings(env, ctx) {
+function brevoCard(g, result) {
+  let out = '';
+  if (result?.error) {
+    out = `<div class="card t-bad" style="margin-top:12px"><div class="row">${icon('alert', 18)}<b>${esc(result.title)}</b></div><p style="margin:6px 0 0">${esc(brevoErrorText(result.error))}</p></div>`;
+  } else if (result?.check) {
+    const c = result.check;
+    const yes = (v, ok, ko, unknown) => (v === null ? chip('neutral', 'help', unknown) : v ? chip('ok', 'check', ok) : chip('bad', 'alert', ko));
+    out = `<div class="card t-ok" style="margin-top:12px"><div class="row">${icon('check', 18)}<b>Clé Brevo valide</b></div></div>
+      <table style="margin-top:4px"><tr><td>Compte</td><td>${esc(c.email ?? '—')}${c.company ? ` · ${esc(c.company)}` : ''}</td></tr>
+      <tr><td>Offre et crédits</td><td>${c.plans.map((pl) => `${esc(pl.type)}${pl.credits !== undefined ? ` · ${esc(String(pl.credits))} ${esc(pl.creditsType === 'sendLimit' ? 'envois' : 'crédits')}` : ''}`).join('<br>') || '—'}</td></tr>
+      <tr><td>Adresse d’expédition</td><td>${esc(c.from || 'non renseignée')} ${c.from ? yes(c.senderActive, 'expéditeur actif', 'expéditeur inactif', 'pas déclarée comme expéditeur') : ''}</td></tr>
+      <tr><td>Domaine ${esc(c.domain || '')}</td><td>${c.domain ? yes(c.domainAuthenticated, 'authentifié (DKIM)', 'non authentifié', 'absent de Brevo') : '—'}</td></tr></table>
+      ${c.domainAuthenticated === false || (c.domainAuthenticated === null && c.senderActive === null && c.from) ? '<p class="mut">Sans domaine authentifié ni expéditeur validé, Brevo refusera l’envoi ou les mails risquent d’arriver en spam.</p>' : ''}`;
+  } else if (result?.sent) {
+    out = `<div class="card t-ok" style="margin-top:12px"><div class="row">${icon('send', 18)}<b>Mail de test accepté par Brevo</b></div>
+      <p style="margin:6px 0 0">Envoyé à ${esc(result.sent.to)}${result.sent.messageId ? ` · identifiant ${esc(result.sent.messageId)}` : ''}. Vérifie ta boîte (et les indésirables) dans quelques instants.</p></div>`;
+  }
+  return `<div class="card" id="brevo"><h3>Tester Brevo</h3>
+    <p class="mut" style="margin:4px 0 8px">Vérifie la clé API et l’expéditeur sans rien envoyer, ou envoie un vrai mail de test (enregistré dans le Journal).</p>
+    <div class="row" style="align-items:flex-end">
+      <form method="post" action="/reglages/brevo/verifier"><button>${icon('check', 16)}Vérifier la connexion</button></form>
+      <form method="post" action="/reglages/brevo/test" class="row grow" style="align-items:flex-end">
+        <div class="grow" style="min-width:220px"><label style="margin-top:0">Envoyer un mail de test à</label><input type="email" name="to" required value="${esc(result?.sent?.to ?? g.alertTo[0] ?? g.mailFrom ?? '')}" placeholder="toi@exemple.fr"></div>
+        <button class="primary">${icon('send', 16)}Envoyer le test</button></form>
+    </div>${out}</div>`;
+}
+
+async function pageSettings(env, ctx, result = null) {
   const { general: g } = await loadConfig(env);
-  return page(ctx, 'Réglages', `<h1>Réglages généraux</h1>
+  return page(ctx, 'Réglages', `<h1>Réglages généraux</h1>${brevoCard(g, result)}
     <form method="post" action="/reglages" class="card"><div class="fields">
       <div><label>Adresse d’expédition (domaine authentifié chez Brevo)</label><input name="mailFrom" value="${esc(g.mailFrom)}" required></div>
       <div><label>Nom d’expéditeur</label><input name="mailFromName" value="${esc(g.mailFromName)}"></div>
@@ -1048,6 +1078,27 @@ async function pageSettings(env, ctx) {
     <label class="inline"><input type="radio" name="correctionMode" value="auto" ${g.correctionMode !== 'review' ? 'checked' : ''}> Envoyés automatiquement au passage suivant</label><br>
     <label class="inline"><input type="radio" name="correctionMode" value="review" ${g.correctionMode === 'review' ? 'checked' : ''}> À valider : ils attendent dans « À faire » jusqu’à ce que tu cliques sur « Envoyer le correctif » (les annulations restent automatiques)</label>
     <div class="actions"><button class="primary">Enregistrer</button></div></form>`);
+}
+
+async function postBrevoCheck(env, ctx) {
+  const { general } = await loadConfig(env);
+  try {
+    return pageSettings(env, ctx, { check: await checkBrevo(env, general) });
+  } catch (err) {
+    return pageSettings(env, ctx, { error: err.message, title: 'Connexion à Brevo impossible' });
+  }
+}
+
+async function postBrevoTest(env, ctx, form) {
+  const { general } = await loadConfig(env);
+  const to = emails(form.get('to'))[0];
+  if (!to) return pageSettings(env, ctx, { error: 'Adresse de destination invalide', title: 'Mail de test non envoyé' });
+  try {
+    const r = await sendTestMail(env, general, to, ctx.user);
+    return pageSettings(env, ctx, { sent: { to, messageId: r.messageId } });
+  } catch (err) {
+    return pageSettings(env, ctx, { error: err.message, title: 'Mail de test refusé' });
+  }
 }
 
 async function postSettings(env, ctx, form) {
@@ -1070,7 +1121,7 @@ async function postSettings(env, ctx, form) {
 async function pageJournal(env, ctx) {
   const tz = env.TZ || 'Europe/Paris';
   const [log, configLog] = await Promise.all([loadLog(env), loadConfigLog(env)]);
-  const kinds = { annonce: 'ok', correctif: 'info', annulation: 'warn', alerte: 'bad' };
+  const kinds = { annonce: 'ok', correctif: 'info', annulation: 'warn', alerte: 'bad', test: 'neutral' };
   const sent = log.length ? log.map((e) => `<div class="card"><div class="row">${badge(kinds[e.kind] ?? 'info', e.kind)}
     <span class="mut">${esc(dt(e.at, tz))}${e.siteName ? ` · ${esc(e.siteName)}` : ''} · ${esc((e.to || []).join(', '))}</span></div>
     <details><summary>${esc(e.subject)}</summary><pre>${esc(e.text)}</pre></details></div>`).join('') : '<div class="card mut">Aucun envoi.</div>';
@@ -1151,6 +1202,8 @@ export async function handleUi(request, env, _workerCtx, baseCtx) {
     case 'POST /calendrier/revoquer': return postRevokeToken(env, ctx);
     case 'GET /reglages': return pageSettings(env, ctx);
     case 'POST /reglages': return postSettings(env, ctx, form);
+    case 'POST /reglages/brevo/verifier': return postBrevoCheck(env, ctx);
+    case 'POST /reglages/brevo/test': return postBrevoTest(env, ctx, form);
     case 'GET /journal': return pageJournal(env, ctx);
     case 'POST /actions/run': return postRun(env, ctx);
     case 'POST /actions/forget': return postForget(env, ctx, form);

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0
+
+- Réglages : « Tester Brevo » — vérification de la clé sans envoi (compte,
+  crédits, expéditeur, domaine authentifié) et envoi d'un mail de test, avec
+  erreurs expliquées (clé refusée, IP non autorisée, expéditeur refusé…).
+
 ## 2.0.0
 
 Refonte complète de l'interface :

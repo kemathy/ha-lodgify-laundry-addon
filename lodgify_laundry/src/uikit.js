@@ -272,6 +272,8 @@ export const CONFIG_NAV = [
 
 const PALETTE_ACTIONS = [
   { href: '/actions/run', label: 'Lancer un passage maintenant', icon: 'play', post: true },
+  { href: '/reglages/brevo/verifier', label: 'Vérifier la connexion à Brevo', icon: 'check', post: true },
+  { href: '/reglages#brevo', label: 'Envoyer un mail de test', icon: 'send' },
 ];
 
 function palette() {

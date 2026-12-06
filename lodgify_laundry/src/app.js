@@ -135,14 +135,77 @@ export async function fetchLodgify(env, today, daysBack, { fresh = false, now = 
 
 // --- Envois (Brevo) -----------------------------------------------------------------
 
-async function brevo(env, path, body) {
+async function brevo(env, path, body, method = 'POST') {
+  if (!env.BREVO_API_KEY) throw new Error('Brevo : clé API absente (onglet Configuration du module dans Home Assistant)');
   const res = await fetch(`https://api.brevo.com/v3${path}`, {
-    method: 'POST',
+    method,
     headers: { 'api-key': env.BREVO_API_KEY, 'content-type': 'application/json', accept: 'application/json' },
-    body: JSON.stringify(body),
+    ...(body ? { body: JSON.stringify(body) } : {}),
     signal: AbortSignal.timeout(20000),
   });
-  if (!res.ok) throw new Error(`Brevo ${path} : HTTP ${res.status} ${await res.text()}`);
+  const text = await res.text();
+  if (!res.ok) throw new Error(`Brevo ${path} : HTTP ${res.status} ${text}`);
+  try { return text ? JSON.parse(text) : {}; } catch { return {}; }
+}
+
+/** Explication lisible d'une erreur Brevo. */
+export function brevoErrorText(message) {
+  const m = String(message);
+  if (/clé API absente/.test(m)) return m;
+  if (/HTTP 401/.test(m) && /ip/i.test(m)) return `Brevo refuse l'adresse IP de ta connexion : autorise-la dans Brevo → Paramètres → Sécurité → Adresses IP autorisées (ou désactive ce blocage). (${m})`;
+  if (/HTTP 401/.test(m)) return `Clé API Brevo refusée : vérifie-la ou crée-en une nouvelle (Brevo → SMTP & API → Clés API), puis mets à jour l'option du module. (${m})`;
+  if (/HTTP 403/.test(m)) return `Brevo bloque l'envoi : compte non activé ou suspendu, ou IP non autorisée. (${m})`;
+  if (/HTTP 400/.test(m) && /sender/i.test(m)) return `Adresse d'expédition refusée par Brevo : elle doit appartenir à un domaine authentifié ou à un expéditeur validé. (${m})`;
+  if (/HTTP 429/.test(m)) return `Brevo limite le débit : réessaie dans une minute. (${m})`;
+  if (/HTTP 5\d\d/.test(m)) return `Brevo est momentanément indisponible. (${m})`;
+  if (/fetch failed|ENOTFOUND|ECONN|timeout|aborted/i.test(m)) return `Brevo injoignable depuis Home Assistant : vérifie la connexion internet. (${m})`;
+  return m;
+}
+
+/**
+ * Vérifie la clé Brevo sans rien envoyer : compte, crédits, expéditeurs et
+ * domaine de l'adresse d'expédition.
+ */
+export async function checkBrevo(env, general) {
+  const account = await brevo(env, '/account', null, 'GET');
+  const [senders, domains] = await Promise.all([
+    brevo(env, '/senders', null, 'GET').catch(() => ({ senders: [] })),
+    brevo(env, '/senders/domains', null, 'GET').catch(() => ({ domains: [] })),
+  ]);
+  const from = String(general.mailFrom || '').toLowerCase();
+  const domain = from.split('@')[1] ?? '';
+  const sender = (senders.senders ?? []).find((x) => String(x.email).toLowerCase() === from);
+  const dom = (domains.domains ?? []).find((d) => String(d.domain_name ?? d.domainName ?? d.name ?? '').toLowerCase() === domain);
+  return {
+    email: account.email,
+    company: account.companyName,
+    plans: (account.plan ?? []).map((pl) => ({ type: pl.type, credits: pl.credits, creditsType: pl.creditsType })),
+    from,
+    senderActive: sender ? sender.active !== false : null,
+    domain,
+    domainAuthenticated: dom ? Boolean(dom.authenticated ?? dom.verified) : null,
+  };
+}
+
+/** Mail de test, journalisé comme les autres envois. */
+export async function sendTestMail(env, general, to, by = '') {
+  if (!general.mailFrom) throw new Error('Adresse d\'expédition non configurée (Réglages)');
+  const at = new Date();
+  const msg = {
+    subject: 'Test – Lodgify Laundry',
+    text: `Bonjour,\n\nCe mail de test confirme que l'envoi par Brevo fonctionne depuis le module Lodgify Laundry.\n\nExpéditeur : ${general.mailFromName || 'Blanchisserie'} <${general.mailFrom}>\nEnvoyé le : ${at.toISOString()}${by ? `\nDemandé par : ${by}` : ''}\n\nAucune action n'est nécessaire.`,
+  };
+  msg.html = `<p>${msg.text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\n\n/g, '</p><p>').replace(/\n/g, '<br>')}</p>`;
+  const res = await brevo(env, '/smtp/email', {
+    sender: { email: general.mailFrom, name: general.mailFromName || 'Blanchisserie' },
+    to: [{ email: to }],
+    replyTo: { email: general.mailFrom },
+    subject: msg.subject,
+    htmlContent: msg.html,
+    textContent: msg.text,
+  });
+  await logSent(env, { kind: 'test', to: [to], subject: msg.subject, text: msg.text }).catch(() => {});
+  return { messageId: res.messageId ?? null };
 }
 
 async function logSent(env, entry) {

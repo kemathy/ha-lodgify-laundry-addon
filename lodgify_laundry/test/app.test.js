@@ -41,8 +41,14 @@ function fakeFetch(input, init = {}) {
     });
     return Promise.resolve(new Response(JSON.stringify({ items: list })));
   }
+  if (url.hostname === 'api.brevo.com' && brevoFail) return Promise.resolve(new Response('{"code":"unauthorized","message":"Key not found"}', { status: 401 }));
+  if (url.pathname === '/v3/account') return Promise.resolve(new Response(JSON.stringify({ email: 'hote@exemple.fr', companyName: 'Gîte Test', plan: [{ type: 'free', credits: 300, creditsType: 'sendLimit' }] })));
+  if (url.pathname === '/v3/senders') return Promise.resolve(new Response(JSON.stringify({ senders: [{ email: 'hote@exemple.fr', active: true }] })));
+  if (url.pathname === '/v3/senders/domains') return Promise.resolve(new Response(JSON.stringify({ domains: [{ domain_name: 'exemple.fr', authenticated: true }] })));
+  if (url.pathname === '/v3/smtp/email') return Promise.resolve(new Response('{"messageId":"<abc@smtp-relay.brevo.com>"}', { status: 201 }));
   return Promise.resolve(new Response('{}', { status: 201 }));
 }
+let brevoFail = false;
 
 function makeEnv(cfg = config()) {
   const STATE = new MemoryKV();
@@ -60,6 +66,7 @@ const storedConfig = (e) => normalizeConfig(JSON.parse(e.STATE.data.get(CONFIG_K
 beforeEach(() => {
   calls = [];
   throttle = 0;
+  brevoFail = false;
   bookings = [
     raw(1, '2026-11-30', '2026-12-04', { adults: 4 }),
     raw(2, '2026-12-04', '2026-12-06', { adults: 2, children: 2 }),
@@ -305,6 +312,24 @@ describe('interface', () => {
     expect(mails()[0].subject.startsWith('CORRECTIF')).toBe(true);
     calls = [];
     expect((await runPipeline(e, { now: at('2026-12-03T11:00:00Z') })).pending).toEqual([]);
+  });
+
+  it('vérifie Brevo et envoie un mail de test', async () => {
+    const e = makeEnv();
+    let html = await (await post(e, '/reglages/brevo/verifier', {})).text();
+    expect(html).toContain('Clé Brevo valide');
+    expect(html).toContain('free · 300 envois');
+    expect(html).toContain('authentifié (DKIM)');
+    expect(mails()).toHaveLength(0);
+    html = await (await post(e, '/reglages/brevo/test', { to: 'moi@exemple.fr' })).text();
+    expect(html).toContain('Mail de test accepté par Brevo');
+    expect(html).toContain('&lt;abc@smtp-relay.brevo.com&gt;');
+    expect(mails()[0]).toMatchObject({ to: [{ email: 'moi@exemple.fr' }], subject: 'Test – Lodgify Laundry' });
+    expect(await (await get(e, '/journal')).text()).toContain('Test – Lodgify Laundry');
+    brevoFail = true;
+    html = await (await post(e, '/reglages/brevo/test', { to: 'moi@exemple.fr' })).text();
+    expect(html).toContain('Mail de test refusé');
+    expect(html).toContain('Clé API Brevo refusée');
   });
 
   it('affiche le stock projeté et la configuration', async () => {

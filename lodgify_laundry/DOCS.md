@@ -443,6 +443,7 @@ L'adresse donne accès au calendrier sans connexion : ne la partage pas.
 | **Alertes envoyées à** | Qui reçoit les mails « ⚠️ point à vérifier ». |
 | **Annonces à partir de / jusqu'à** | Plage horaire d'envoi des nouvelles annonces. Les correctifs et annulations partent à toute heure. |
 | **Réservations provisoires** | Compter aussi les réservations au statut « tentative » dans Lodgify. |
+| **Tester Brevo** | **Vérifier la connexion** contrôle la clé API sans rien envoyer et affiche le compte, l'offre et les crédits restants, l'état de l'adresse d'expédition et l'authentification de son domaine. **Envoyer le test** envoie un vrai mail à l'adresse choisie (noté « test » dans le Journal) et affiche l'identifiant Brevo du message, ou l'erreur expliquée (clé refusée, adresse IP non autorisée, expéditeur refusé, Brevo injoignable…). Aussi dans la palette de commandes. |
 | **Correctifs** | *Envoyés automatiquement* au passage suivant (par défaut), ou *à valider* : ils attendent dans « À faire » jusqu'à ce que tu cliques sur « Envoyer le correctif ». Les annulations restent automatiques. |
 
 ### Journal
@@ -680,6 +681,8 @@ justement quand Home Assistant ne répond plus. Note l'URL de ping
    et **Afficher dans la barre latérale**, puis **Démarrer**.
 5. Onglet **Journal** : tu dois lire « Interface (Ingress) sur le port 8099 »
    et, 30 secondes plus tard, le résultat du premier passage.
+6. Dans l'interface, **Configuration → Réglages → Tester Brevo** : vérifie la
+   connexion, puis envoie-toi un mail de test.
 
 ## 15. Options du module
 
@@ -777,7 +780,7 @@ mise à jour, Home Assistant propose une sauvegarde du module : accepte-la.
 | Journal du module : « Clé API Lodgify absente » | Option non renseignée | Onglet Configuration, puis redémarrer |
 | Dernier passage en échec : « Lodgify … HTTP 401 » | Clé Lodgify invalide | Nouvelle clé dans les options |
 | « Lodgify limite le nombre d'appels… (HTTP 429) » | Trop d'appels avec la même clé (autre outil, par exemple une intégration Home Assistant qui interroge Lodgify souvent) | Le module réessaie seul ; espacer les appels de l'autre outil ou lui donner une clé distincte |
-| « Brevo /smtp/email : HTTP 401 » | Clé Brevo invalide | Nouvelle clé dans les options |
+| « Brevo /smtp/email : HTTP 401 » | Clé Brevo invalide, ou adresse IP de ta connexion non autorisée chez Brevo | Réglages → Tester Brevo pour le diagnostic ; nouvelle clé dans les options, ou autoriser l'IP dans Brevo → Sécurité |
 | « Brevo … HTTP 400 » | Adresse d'expédition hors du domaine authentifié | Corriger dans Réglages, ou authentifier le domaine chez Brevo |
 | Mails reçus en spam | DKIM ou DMARC absents | Vérifier le domaine dans Brevo ; demander à la blanchisserie d'ajouter l'adresse à ses contacts |
 | « Calendrier distant » refuse l'adresse | Adresse mal copiée ou abonnement révoqué | Créer un nouvel abonnement |
