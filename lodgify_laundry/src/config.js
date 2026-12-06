@@ -87,6 +87,7 @@ export function defaultConfig() {
       sendFrom: 9,
       sendUntil: 19,
       includeTentative: false,
+      correctionMode: 'auto',
     },
     calc: { ...DEFAULT_CALC },
     items: DEFAULT_ITEMS.map((i) => ({ ...i })),
@@ -120,6 +121,7 @@ export function normalizeConfig(raw) {
     sendFrom: int(g.sendFrom, 9, 0, 23),
     sendUntil: int(g.sendUntil, 19, 1, 24),
     includeTentative: Boolean(g.includeTentative),
+    correctionMode: g.correctionMode === 'review' ? 'review' : 'auto',
   };
 
   const k = { ...DEFAULT_CALC, ...(c.calc ?? {}) };

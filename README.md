@@ -11,13 +11,18 @@ enregistré dans [Lodgify](https://www.lodgify.com) :
 - envoie **correctifs** et **annulations** quand une réservation change ;
 - gère **plusieurs logements**, regroupés en lieux (une adresse = un stock,
   une blanchisserie) ;
-- s'utilise depuis une **interface web** intégrée à Home Assistant : état,
-  chronologie (séjours, stock projeté, alertes), stock, logements, lieux,
-  articles, règles de calcul, calendrier, journal ;
+- s'utilise depuis une **interface web** intégrée à Home Assistant, aux
+  couleurs de ton thème : « À faire » du jour, planning des séjours et des
+  passages avec stock projeté, panneau de détail d'un ramassage, stock,
+  configuration ;
 - publie un **calendrier** pour l'intégration « Calendrier distant » ;
 - envoie un signal à **healthchecks.io** à chaque passage horaire.
 
-![Page État](docs/captures/etat.png)
+![Aujourd'hui](docs/captures/etat.png)
+
+| Panneau d'un ramassage | Planning (thème sombre) |
+|---|---|
+| ![Panneau](docs/captures/etat-panneau.png) | ![Planning](docs/captures/planning-sombre.png) |
 
 ## Installation
 

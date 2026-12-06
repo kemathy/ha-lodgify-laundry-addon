@@ -16,22 +16,16 @@ calendrier.
 ## Sommaire de la partie 1
 
 1. [À quoi sert l'application](#1-à-quoi-sert-lapplication)
-2. [Ouvrir l'interface](#2-ouvrir-linterface)
+2. [Ouvrir l'interface et s'y déplacer](#2-ouvrir-linterface-et-sy-déplacer)
 3. [Ce qui se passe automatiquement](#3-ce-qui-se-passe-automatiquement)
-4. [Page État](#4-page-état) (et [Chronologie](#page-chronologie))
-5. [Page Stock](#5-page-stock)
-6. [Page Logements](#6-page-logements)
-7. [Page Lieux](#7-page-lieux)
-8. [Page Articles](#8-page-articles)
-9. [Page Calculs](#9-page-calculs)
-10. [Page Calendrier](#10-page-calendrier)
-11. [Page Réglages](#11-page-réglages)
-12. [Page Journal](#12-page-journal)
-13. [Les mails envoyés à la blanchisserie](#13-les-mails-envoyés-à-la-blanchisserie)
-14. [Que faire si…](#14-que-faire-si)
-15. [Comment le linge est calculé](#15-comment-le-linge-est-calculé)
-
----
+4. [Aujourd'hui](#4-aujourdhui)
+5. [Le panneau d'un ramassage](#5-le-panneau-dun-ramassage)
+6. [Planning](#6-planning)
+7. [Stock](#7-stock)
+8. [Configuration](#8-configuration)
+9. [Les mails envoyés à la blanchisserie](#9-les-mails-envoyés-à-la-blanchisserie)
+10. [Que faire si…](#10-que-faire-si)
+11. [Comment le linge est calculé](#11-comment-le-linge-est-calculé)
 
 ## 1. À quoi sert l'application
 
@@ -59,7 +53,7 @@ Quelques mots utilisés partout :
 | **Préavis** | Nombre de jours ouvrés entre le mail et le ramassage. |
 | **Réserve** | Linge propre toujours gardé de côté, jamais compté comme disponible. |
 
-## 2. Ouvrir l'interface
+## 2. Ouvrir l'interface et s'y déplacer
 
 Dans Home Assistant, clique sur **Blanchisserie** dans le menu latéral (ou
 Paramètres → Modules complémentaires → Lodgify Laundry → **Ouvrir l'interface
@@ -68,7 +62,28 @@ web**). Elle s'ouvre aussi depuis l'application Home Assistant, chez toi comme
 supplémentaire. Ton nom Home Assistant apparaît dans le Journal à côté de
 chaque modification.
 
-Le lien **Aide ↗** en haut de chaque page renvoie vers ce guide.
+L'interface reprend les couleurs de ton thème Home Assistant, en clair comme en
+sombre.
+
+**Quatre onglets** (en haut sur ordinateur, en bas sur téléphone) :
+
+| Onglet | Pour |
+|---|---|
+| **Aujourd'hui** | ce qu'il faut faire maintenant et les prochains ramassages. Le compteur indique le nombre de points à traiter. |
+| **Planning** | la frise des séjours, des passages de la blanchisserie et du stock projeté. |
+| **Stock** | le stock de linge, sa projection et la saisie des quantités. |
+| **Configuration** | lieux et blanchisseries, logements, articles, règles de calcul, calendriers, réglages, journal. |
+
+Un ramassage s'ouvre dans un **panneau latéral**, par-dessus la page (en plein
+écran sur téléphone) : la liste ou le planning restent visibles derrière.
+
+**Clavier** (ordinateur) : <kbd>/</kbd> ou <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>K</kbd>
+ouvre la palette de commandes (aller à une page, lancer un passage) ;
+<kbd>1</kbd> à <kbd>4</kbd> changent d'onglet ; dans le Planning, <kbd>←</kbd>
+<kbd>→</kbd> changent de période et <kbd>t</kbd> revient à aujourd'hui ;
+<kbd>Échap</kbd> ferme le panneau ; <kbd>?</kbd> affiche l'aide-mémoire.
+
+L'icône **?** en haut à droite ouvre ce guide.
 
 ## 3. Ce qui se passe automatiquement
 
@@ -77,7 +92,7 @@ L'application tourne **toutes les heures**, sans que tu aies à intervenir.
 | Quoi | Quand |
 |---|---|
 | Annonce d'un ramassage | Les jours ouvrés de la blanchisserie, entre 9 h et 19 h (réglable), dès que le préavis est atteint. |
-| Correctif (linge ou date de retour modifiés) | Dans l'heure qui suit le changement de réservation, à toute heure. |
+| Correctif (linge ou date de retour modifiés) | Dans l'heure qui suit le changement, à toute heure. Si tu as choisi « Correctifs à valider » (Réglages), il attend dans « À faire » que tu l'envoies. |
 | Annulation (toutes les réservations du ramassage annulées) | Dans l'heure, à toute heure. |
 | Mail « ⚠️ point à vérifier » | Quand la liste des alertes change. |
 
@@ -95,133 +110,162 @@ Les jours fériés français comptent comme le week-end.
 Une réservation de dernière minute est annoncée au passage suivant, même si
 son préavis est déjà dépassé.
 
-## 4. Page État
+Tu peux aussi envoyer une annonce ou un correctif **tout de suite** depuis
+« À faire » ou le panneau d'un ramassage (bouton **Envoyer**).
 
-C'est la page d'accueil : elle montre ce qui va se passer.
+## 4. Aujourd'hui
 
-![Page État](https://raw.githubusercontent.com/kemathy/ha-lodgify-laundry-addon/main/docs/captures/etat.png)
+La page d'accueil répond à une question : que dois-je faire maintenant ?
 
-**En haut, quatre indicateurs** : dernier passage (OK ou en échec), prochain
-ramassage, nombre de ramassages prévus, nombre d'alertes.
+![Aujourd'hui](https://raw.githubusercontent.com/kemathy/ha-lodgify-laundry-addon/main/docs/captures/etat.png)
 
-**Lancer un passage maintenant** exécute tout de suite ce que le passage
-horaire ferait, y compris en dehors de la plage d'envoi. Utile après une
-modification, ou pour tester.
+**À faire** : une liste triée par urgence.
 
-**Alertes** : la liste des points à vérifier (voir [Que faire si…](#14-que-faire-si)).
+- **Annonce à envoyer** et **Correctif à envoyer** : bouton **Envoyer
+  maintenant** / **Envoyer le correctif** (confirmation demandée), ou laisse
+  le passage horaire s'en charger ;
+- **Annulation à envoyer** : partira au prochain passage ;
+- **Alertes** (en rouge) : nombre de voyageurs inconnu, linge propre qui
+  manquerait, stock insuffisant, aucune adresse de blanchisserie, dernier
+  passage en échec, Lodgify qui refuse les appels… avec un lien **Détail** ;
+- **Informations** : indisponibilité de la blanchisserie dans les 30 jours.
 
-**Un bloc par lieu**, avec ses ramassages. Pour chacun :
+Quand il n'y a rien à faire, un bandeau vert l'indique.
 
-- un **statut** :
-  - *Annoncé* : le mail est parti (date et heure indiquées) ;
-  - *À annoncer au prochain passage* : le préavis est atteint, le mail partira
-    au prochain passage dans la plage d'envoi ;
-  - *Annonce prévue le …* : le mail partira ce jour-là ;
-- les **départs** concernés, avec le logement et le nombre de voyageurs ;
-- la **date limite de retour** du linge propre, ou « sans urgence » ;
-- les éventuels **avertissements**, en rouge ;
-- **Contenu du mail** : le texte exact envoyé (ou qui sera envoyé) à la
-  blanchisserie ;
-- des **boutons d'action** :
-  - **Ajuster** : ouvre la page du ramassage (voir ci-dessous) ;
-  - **Gérer à la main (aucun mail)** : l'application n'envoie plus rien pour
-    ce ramassage, ni annonce, ni correctif, ni annulation. Il reste compté dans
-    le stock. Le même bouton devient **Reprendre l'envoi automatique** ;
-  - **Fusionner avec le …** : réunit ce ramassage et le suivant en un seul
-    passage, à la date du second. Un avertissement apparaît si le linge sale
-    attend plus longtemps que l'attente maximale du lieu. Si le premier était
-    déjà annoncé, une annulation part pour lui et un correctif pour le second ;
-  - **Séparer la fusion** : revient au regroupement calculé ;
-  - **Oublier l'annonce** (ramassages déjà annoncés) : l'application considère
-    que le mail n'est jamais parti et l'enverra de nouveau au prochain passage.
-    À utiliser après un test, ou si la blanchisserie dit ne pas avoir reçu le
-    mail.
+**Quatre indicateurs** : prochain ramassage, article le plus tendu sur 14 jours
+(avec sa courbe et la réserve), ramassages non encore annoncés, dernier mail
+envoyé.
 
-Des badges signalent les ramassages **Fusionné**, **Ajusté** ou **Géré à la
-main**.
+**Prochains ramassages · 14 jours** : une ligne par ramassage, avec la date,
+le nombre de pièces, le statut, les logements ou départs, la date de retour et
+la première alerte. Clique une ligne pour ouvrir son panneau. Les ramassages
+plus lointains sont repliés sous « Plus tard ».
 
-### Ajuster un ramassage
+**Lancer un passage** fait tout de suite ce que le passage horaire ferait,
+même hors de la plage d'envoi.
 
-![Page d'un ramassage](https://raw.githubusercontent.com/kemathy/ha-lodgify-laundry-addon/main/docs/captures/ramassage.png)
+### Statuts
 
-- **Linge à reprendre** : chaque article affiche la quantité calculée et la
-  quantité à reprendre, modifiable avec **−** et **+**. Les lignes modifiées
-  sont surlignées ; les autres continuent de suivre le calcul (une réservation
-  modifiée les met à jour).
-- **Retour du linge propre** :
-  - *Automatique* : la date limite calculée à partir du stock ;
-  - *Aucune date* : « pas de date imposée » dans le mail ;
-  - *Dans 2, 3, 5 ou 7 jours ouvrés* après le ramassage ;
-  - *Date précise*, avec le calendrier du téléphone ou de l'ordinateur.
+Chaque statut a une couleur, une icône et un libellé :
 
-  Si la date choisie est plus tardive que le besoin calculé, ou plus tôt que
-  le délai convenu avec la blanchisserie, un avertissement l'indique.
-- **Mail** : une **note** ajoutée au mail de ce ramassage (horaire, code du
-  portail…), ou un **texte personnalisé** qui remplace le bloc de ce
-  ramassage. Les variables du modèle (`{date}`, `{linge}`, `{retour}`…) y
-  fonctionnent. L'aperçu montre le mail tel qu'il partira.
-- **Gérer ce ramassage à la main** : même effet que le bouton de la page État.
+| Statut | Sens |
+|---|---|
+| Prévu · annonce le … | calculé, pas encore annoncé |
+| À annoncer | le préavis est atteint : l'annonce part au prochain passage |
+| Annoncé | mail envoyé, rien n'a changé depuis |
+| Correctif en attente | le ramassage a changé depuis l'annonce |
+| Annulation à envoyer | toutes ses réservations ont été annulées |
+| Géré à la main | aucun mail automatique pour ce ramassage |
 
-**Tout rétablir** supprime les ajustements du ramassage. Si le ramassage était
-déjà annoncé, toute modification enregistrée envoie un correctif au passage
-suivant.
+Badges complémentaires : **Fusionné**, **Ajusté**, **Manuel**.
 
-Les ajustements suivent le ramassage même si sa date change : ils sont
-rattachés à ses réservations.
+Sur téléphone :
 
-Sur téléphone, la page s'affiche sur une colonne :
+<img src="https://raw.githubusercontent.com/kemathy/ha-lodgify-laundry-addon/main/docs/captures/etat-mobile.png" alt="Aujourd'hui sur téléphone" width="320">
 
-<img src="https://raw.githubusercontent.com/kemathy/ha-lodgify-laundry-addon/main/docs/captures/etat-mobile.png" alt="Page État sur mobile" width="320">
+## 5. Le panneau d'un ramassage
 
-### Page Chronologie
+![Panneau d'un ramassage](https://raw.githubusercontent.com/kemathy/ha-lodgify-laundry-addon/main/docs/captures/etat-panneau.png)
 
-Vue d'ensemble d'un lieu, jour par jour, sur 14, 28, 42 ou 60 jours (boutons en
-haut ; un bouton par lieu s'il y en a plusieurs).
+En haut : statut, date, lieu, nombre de pièces, date limite de retour et
+alertes. Puis les **actions** :
 
-![Page Chronologie](https://raw.githubusercontent.com/kemathy/ha-lodgify-laundry-addon/main/docs/captures/chronologie.png)
+- **Envoyer l'annonce** / **Envoyer le correctif** : tout de suite, même avant
+  la date d'annonce prévue ;
+- **Gérer à la main** : plus aucun mail automatique pour ce ramassage (il reste
+  compté dans le stock) ; **Reprendre l'envoi auto** annule ;
+- **Fusionner avec le …** : réunit ce ramassage et le suivant en un seul
+  passage, à la date du second (alerte si le linge sale attend trop). Si le
+  premier était annoncé, une annulation part pour lui et un correctif pour le
+  second ; **Séparer** revient au calcul ;
+- **Oublier l'annonce** : l'application considère que le mail n'est jamais
+  parti et le renverra au prochain passage (après un test, ou si la
+  blanchisserie ne l'a pas reçu).
 
-- **Bandeau d'alertes** : les jours où un article passe sous la réserve ou
-  manque, et les avertissements des ramassages.
-- **Planning** : un rang par logement avec les séjours (nombre de voyageurs,
-  « ? » si inconnu) et les jours où les lits sont préparés ; un rang
-  Blanchisserie avec les ramassages (▲ orange à annoncer, vert annoncé, gris
-  géré à la main), les annonces prévues (□) et les retours limites (▼). Les
-  jours non ouvrés sont grisés, ceux où la blanchisserie est indisponible
-  surlignés en orange. Survole un élément pour son détail.
-- **Stock propre projeté** : une courbe par article sur la période, avec la
-  réserve en pointillés et le minimum atteint.
-- **Jour par jour** : départs, arrivées, linge sorti pour préparer les lits,
-  ramassages, retours attendus, annonces, alertes, et le stock propre de chaque
-  article en fin de journée (orange sous la réserve, rouge en manque).
-  « Afficher tous les jours » montre aussi les jours sans événement.
+**Linge à reprendre** : quantité calculée et quantité à reprendre, modifiable
+avec **−** et **+**. Les lignes modifiées sont surlignées ; les autres suivent
+le calcul.
 
-Hypothèse de la projection : chaque lot de linge revient à sa date limite,
-sinon à la fin du délai convenu avec la blanchisserie, sinon 7 jours après le
-ramassage.
+**Retour du linge propre** : Automatique (la date calculée), J+2, J+3, J+5 ou
+J+7 jours ouvrés, Aucune date, ou Date précise. **Chaque choix indique son
+effet sur le stock** des 30 prochains jours (« stock suffisant », « réserve
+entamée le … », « rupture le … ») : tu choisis en connaissance de cause.
 
-## 5. Page Stock
+**Mail** : une note ajoutée pour ce ramassage, ou un texte qui remplace son
+bloc (variables `{date}`, `{linge}`, `{retour}`…), avec l'aperçu exact du mail.
 
-Un stock par lieu, article par article.
+**Enregistrer** applique les changements ; **Tout rétablir** les retire. Pour
+un ramassage déjà annoncé, toute modification crée un correctif (envoyé au
+prochain passage, ou à valider selon les Réglages).
 
-![Page Stock](https://raw.githubusercontent.com/kemathy/ha-lodgify-laundry-addon/main/docs/captures/stock.png)
+Les ajustements sont rattachés aux réservations du ramassage : ils le suivent
+même si sa date change.
+
+**Historique** : les mails déjà envoyés pour ce ramassage.
+
+## 6. Planning
+
+![Planning](https://raw.githubusercontent.com/kemathy/ha-lodgify-laundry-addon/main/docs/captures/planning.png)
+
+**Barre d'outils** : période précédente / Aujourd'hui / suivante ; durée 7, 14,
+30 ou 60 jours ; vue **Frise**, **Liste** ou **Tableau** ; tous les lieux ou un
+seul.
+
+**Bandeau d'alertes** : les jours où un article passe sous la réserve ou
+manque, et les avertissements des ramassages (détail dépliable).
+
+**Frise**, lieu par lieu, sur un même axe de temps :
+
+- une ligne par logement : les séjours (nombre de voyageurs, contour pointillé
+  si inconnu) et les jours où les lits sont préparés (○) ;
+- la ligne **Blanchisserie** : les ramassages (pastille avec le nombre de
+  pièces, couleur du statut — clique pour ouvrir le panneau), l'annonce prévue
+  (◇) et la date limite de retour (▼) reliée par un pointillé ;
+- les **bandes de stock** : une ligne par article, stock propre en fin de
+  journée en escalier, réserve en pointillé, fond orange sous la réserve,
+  rouge en manque ; le chiffre à gauche est le minimum de la période. Survole
+  un jour pour sa valeur ;
+- en fond : jours non ouvrés grisés, **indisponibilités de la blanchisserie
+  hachurées**, aujourd'hui marqué d'un trait.
+
+**Liste** : la même information jour par jour, sous forme d'étiquettes
+(départs, arrivées, lits préparés, ramassages, retours, annonces, alertes).
+C'est la vue la plus pratique sur téléphone.
+
+**Tableau** : les événements et le stock propre de chaque article en fin de
+journée.
+
+Hypothèse de la projection : chaque lot revient à sa date limite, sinon à la
+fin du délai convenu avec la blanchisserie, sinon 7 jours après le ramassage.
+
+## 7. Stock
+
+![Stock](https://raw.githubusercontent.com/kemathy/ha-lodgify-laundry-addon/main/docs/captures/stock.png)
+
+Un tableau par lieu :
 
 | Colonne | Signification |
 |---|---|
-| **Total** | Tout le linge du lieu, où qu'il soit : placard, lits, sale, blanchisserie. **C'est la seule colonne que tu modifies.** |
-| **Sorti** | Linge dans les lits, sale en attente de ramassage ou à la blanchisserie. |
-| **Propre** | Linge propre au placard (total moins sorti). |
-| **Rés.** | Réserve de sécurité (réglée dans Lieux). |
-| **Dispo** | Propre moins réserve. En rouge s'il est négatif. |
+| **Total** | Tout le linge du lieu, où qu'il soit. **La seule colonne que tu modifies.** |
+| **Sorti** | Dans les lits, sale en attente ou à la blanchisserie. |
+| **Propre** | Au placard (total moins sorti). |
+| **Réserve** | Linge toujours gardé de côté (réglée dans Lieux). |
+| **Dispo** | Propre moins réserve. |
+| **Min. 30 j** | Plus bas stock propre projeté sur 30 jours, et sa date. |
+| **Rupture prévue** | Premier jour où l'article manquerait, s'il y en a un. |
+| **Projection 30 j** | Courbe du stock propre, avec la réserve en pointillé. |
 
 Mets le total à jour **après chaque achat, perte, linge abîmé ou inventaire**,
-et indique un **motif** : il apparaît dans le Journal. Les dates de retour
-annoncées à la blanchisserie dépendent directement de ces chiffres.
+avec un **motif** (visible dans le Journal).
 
-« Sorti » suppose que le linge revient au plus tard à la date limite annoncée.
-S'il revient plus tôt, l'application ne le sait pas, mais ses calculs restent
-prudents.
+## 8. Configuration
 
-## 6. Page Logements
+L'onglet Configuration regroupe tout ce qui se règle une fois, puis de temps
+en temps :
+
+![Configuration](https://raw.githubusercontent.com/kemathy/ha-lodgify-laundry-addon/main/docs/captures/configuration.png)
+
+### Logements
 
 La liste est récupérée automatiquement depuis Lodgify. Un logement ajouté
 dans Lodgify apparaît ici, « non suivi ».
@@ -240,7 +284,7 @@ Pour chaque logement :
 Un logement non suivi est ignoré : ni calcul, ni mail. Un logement supprimé de
 Lodgify est signalé « absent de Lodgify ».
 
-## 7. Page Lieux
+### Lieux
 
 Un lieu correspond à une adresse : un stock, une blanchisserie, des ramassages
 communs à ses logements.
@@ -261,7 +305,7 @@ communs à ses logements.
 | **Réserve de sécurité** | Nombre de jeux complets (du plus grand logement du lieu) toujours gardés propres. |
 | **Délai de retour convenu** | Jours ouvrés dont la blanchisserie a besoin pour rendre le linge propre (0 = aucun). Le linge d'un ramassage n'est jamais demandé avant ce délai ; s'il manquerait plus tôt, une alerte le signale. Les calculs de stock comptent son retour à la fin de ce délai. |
 | **Indisponibilités de la blanchisserie** | Sous chaque lieu : périodes de vacances ou de fermeture (du, au inclus, motif). Voir ci-dessous. |
-| **Modèle des mails d'annonce** | Format (complet ou court), objet, introduction, bloc de chaque ramassage et conclusion, avec des variables. Voir [Les mails envoyés](#13-les-mails-envoyés-à-la-blanchisserie). |
+| **Modèle des mails d'annonce** | Format (complet ou court), objet, introduction, bloc de chaque ramassage et conclusion, avec des variables. Voir [Les mails envoyés](#9-les-mails-envoyés-à-la-blanchisserie). |
 
 **Indisponibilités de la blanchisserie** : ajoute une période (dates de début
 et de fin incluses, motif facultatif) dans la carte sous le lieu. Ces jours
@@ -276,7 +320,7 @@ comptent comme non ouvrés dans **tous les calculs** :
 - les **dates limites de retour** et le **délai convenu** ne comptent que les
   jours ouverts ; si le linge propre manquerait pendant la fermeture, une
   alerte propose de puiser dans la réserve ou d'acheter du linge ;
-- le **stock projeté**, la page État (bandeau 30 jours avant), la Chronologie
+- le **stock projeté**, la page Aujourd'hui (bandeau 30 jours avant), le Planning
   (jours surlignés) et le calendrier (événement « Blanchisserie
   indisponible ») en tiennent compte.
 
@@ -287,10 +331,10 @@ part en correctif ou en annulation comme pour un changement de réservation.
 seulement quand plus aucun logement n'y est rattaché.
 
 Pour **tester** sans déranger la blanchisserie, mets ta propre adresse comme
-blanchisserie, lance un passage depuis la page État, puis remets la bonne
+blanchisserie, lance un passage depuis la page Aujourd'hui, puis remets la bonne
 adresse.
 
-## 8. Page Articles
+### Articles
 
 Le catalogue des articles de linge suivis.
 
@@ -308,14 +352,14 @@ Chaque article a une **règle de calcul** et une **quantité par défaut** :
 | par canapé-lit utilisé | 1 parure de canapé-lit quand les lits ne suffisent pas |
 
 Le nombre de lits occupés et de voyageurs dépend des règles de la page
-[Calculs](#9-page-calculs).
+[Calculs](#calculs).
 
 Pour **ajouter** un article (serviettes de plage, alèses…), remplis la
 dernière ligne. Pour **retirer** un article, coche « retirer » : il disparaît
 aussi du stock et des quantités par logement. Pense ensuite à saisir son stock
 dans la page Stock.
 
-## 9. Page Calculs
+### Calculs
 
 Règle comment les voyageurs d'une réservation sont répartis dans les lits, et
 montre le résultat avant de l'appliquer aux vraies réservations.
@@ -349,7 +393,7 @@ Les règles s'appliquent à tous les logements et à tous les ramassages non
 encore ramassés : si une annonce déjà envoyée change, un correctif part au
 passage suivant. La réserve de sécurité reste calculée sur le logement plein.
 
-## 10. Page Calendrier
+### Calendrier
 
 Pour voir ramassages et retours dans un calendrier.
 
@@ -388,7 +432,7 @@ abonnement est encore utilisé.
 
 L'adresse donne accès au calendrier sans connexion : ne la partage pas.
 
-## 11. Page Réglages
+### Réglages
 
 ![Page Réglages](https://raw.githubusercontent.com/kemathy/ha-lodgify-laundry-addon/main/docs/captures/reglages.png)
 
@@ -399,8 +443,9 @@ L'adresse donne accès au calendrier sans connexion : ne la partage pas.
 | **Alertes envoyées à** | Qui reçoit les mails « ⚠️ point à vérifier ». |
 | **Annonces à partir de / jusqu'à** | Plage horaire d'envoi des nouvelles annonces. Les correctifs et annulations partent à toute heure. |
 | **Réservations provisoires** | Compter aussi les réservations au statut « tentative » dans Lodgify. |
+| **Correctifs** | *Envoyés automatiquement* au passage suivant (par défaut), ou *à valider* : ils attendent dans « À faire » jusqu'à ce que tu cliques sur « Envoyer le correctif ». Les annulations restent automatiques. |
 
-## 12. Page Journal
+### Journal
 
 ![Page Journal](https://raw.githubusercontent.com/kemathy/ha-lodgify-laundry-addon/main/docs/captures/journal.png)
 
@@ -409,7 +454,7 @@ L'adresse donne accès au calendrier sans connexion : ne la partage pas.
 - **Modifications** : qui a changé quoi et quand (stock avec son motif,
   lieux, logements, articles, réglages, abonnements au calendrier).
 
-## 13. Les mails envoyés à la blanchisserie
+## 9. Les mails envoyés à la blanchisserie
 
 **Annonce**
 
@@ -453,7 +498,7 @@ Variables utilisables :
 | `{retour_date}` | date limite de retour, ou « sans date » |
 
 Un bloc vide reprend le modèle du format choisi. L'aperçu de chaque mail est
-sur la page État (« Contenu du mail »). Pour un seul ramassage, utilise une
+sur la page Aujourd'hui (panneau du ramassage, « Aperçu du mail »). Pour un seul ramassage, utilise une
 note ou un texte personnalisé (page du ramassage).
 
 **Correctif** : même contenu, objet préfixé par « CORRECTIF – » et la mention
@@ -462,11 +507,11 @@ note ou un texte personnalisé (page du ramassage).
 **Annulation** : « ANNULATION – … : Le ramassage du lundi 7 décembre est
 annulé (réservation annulée). »
 
-## 14. Que faire si…
+## 10. Que faire si…
 
 **healthchecks.io t'alerte (l'application ne tourne plus)**
 Cause probable : Home Assistant, la box internet ou le module est arrêté.
-Si Home Assistant répond, ouvre la page État : la carte « Dernier passage »
+Si Home Assistant répond, ouvre la page Aujourd'hui : la carte « Dernier passage »
 affiche l'erreur, et le journal du module (onglet Journal du module dans Home
 Assistant) donne le détail. En attendant le retour à la normale, préviens la
 blanchisserie à la main.
@@ -495,17 +540,17 @@ blanchisserie, ou augmente le stock.
 
 **« Aucune adresse de blanchisserie »**
 Renseigne le mail de la blanchisserie dans la page Lieux, puis lance un
-passage depuis la page État.
+passage depuis la page Aujourd'hui.
 
 **La blanchisserie ferme pour congés**
 Ajoute la période dans **Lieux → Indisponibilités de la blanchisserie** : les
 ramassages, retours, annonces et le stock projeté sont recalculés. Vérifie
-ensuite les alertes de la page État et de la Chronologie (linge sale qui
+ensuite les alertes de la page Aujourd'hui et de le Planning (linge sale qui
 attend, linge propre qui manquerait pendant la fermeture).
 
 **La blanchisserie dit ne pas avoir reçu le mail**
 Vérifie dans le Journal qu'il est parti et à quelle adresse. Pour le renvoyer :
-« Oublier l'annonce » sur la page État, puis « Lancer un passage maintenant ».
+« Oublier l'annonce » dans le panneau du ramassage, puis « Envoyer l'annonce ».
 Si les mails arrivent en spam chez elle, signale-le à l'administrateur.
 
 **Changer de blanchisserie**
@@ -516,10 +561,10 @@ renvoyés à la nouvelle : utilise « Oublier l'annonce » si nécessaire.
 Crée-le dans Lodgify, puis dans la page Logements : rattache-le à un lieu,
 coche « Suivre », indique ses lits. Ajoute son linge au stock du lieu.
 
-## 15. Comment le linge est calculé
+## 11. Comment le linge est calculé
 
 **Répartition dans les lits**, avec les règles par défaut (modifiables dans
-la page [Calculs](#9-page-calculs)) : les adultes vont par deux dans les lits
+la page [Calculs](#calculs)) : les adultes vont par deux dans les lits
 doubles ; les enfants et l'adulte resté seul vont dans les lits simples ; le
 surplus déborde vers les lits doubles encore libres, puis vers le canapé. Une
 ou deux personnes n'occupent qu'un lit double. Les bébés ne comptent pas (lit
@@ -556,19 +601,19 @@ si le linge manquerait plus tôt).
 
 ## Sommaire de la partie 2
 
-16. [Fonctionnement](#16-fonctionnement)
-17. [Prérequis](#17-prérequis)
-18. [Installation](#18-installation)
-19. [Options du module](#19-options-du-module)
-20. [Première configuration](#20-première-configuration)
-21. [Calendrier sur le réseau local](#21-calendrier-sur-le-réseau-local)
-22. [Données et sauvegardes](#22-données-et-sauvegardes)
-23. [Sécurité](#23-sécurité)
-24. [Mises à jour](#24-mises-à-jour)
-25. [Dépannage](#25-dépannage)
-26. [Développement](#26-développement)
+12. [Fonctionnement](#12-fonctionnement)
+13. [Prérequis](#13-prérequis)
+14. [Installation](#14-installation)
+15. [Options du module](#15-options-du-module)
+16. [Première configuration](#16-première-configuration)
+17. [Calendrier sur le réseau local](#17-calendrier-sur-le-réseau-local)
+18. [Données et sauvegardes](#18-données-et-sauvegardes)
+19. [Sécurité](#19-sécurité)
+20. [Mises à jour](#20-mises-à-jour)
+21. [Dépannage](#21-dépannage)
+22. [Développement](#22-développement)
 
-## 16. Fonctionnement
+## 12. Fonctionnement
 
 ```
  Lodgify API ◄──── module « Lodgify Laundry » (conteneur Node.js) ────► Brevo ──► blanchisseries
@@ -594,7 +639,7 @@ Chaque heure (et 30 secondes après le démarrage), le module :
 Les appels à Lodgify partent de ta connexion internet, comme depuis un
 ordinateur de la maison.
 
-## 17. Prérequis
+## 13. Prérequis
 
 | Élément | Usage |
 |---|---|
@@ -622,7 +667,7 @@ dépend pas de Home Assistant (mail, Telegram, ntfy…) : l'alerte doit arriver
 justement quand Home Assistant ne répond plus. Note l'URL de ping
 `https://hc-ping.com/<uuid>`.
 
-## 18. Installation
+## 14. Installation
 
 1. Home Assistant → Paramètres → Modules complémentaires → **Boutique des
    modules complémentaires** → menu ⋮ → **Dépôts** → ajoute
@@ -636,20 +681,20 @@ justement quand Home Assistant ne répond plus. Note l'URL de ping
 5. Onglet **Journal** : tu dois lire « Interface (Ingress) sur le port 8099 »
    et, 30 secondes plus tard, le résultat du premier passage.
 
-## 19. Options du module
+## 15. Options du module
 
 | Option | Obligatoire | Rôle |
 |---|---|---|
 | `lodgify_api_key` | oui | Clé API Lodgify. |
 | `brevo_api_key` | oui | Clé API Brevo. |
 | `healthchecks_url` | non, recommandé | URL de ping `https://hc-ping.com/<uuid>`. |
-| `calendar_url` | non | Adresse locale du calendrier, par exemple `http://192.168.1.10:8100`, si le port 8100 est activé (voir § 21). |
+| `calendar_url` | non | Adresse locale du calendrier, par exemple `http://192.168.1.10:8100`, si le port 8100 est activé (voir § 17). |
 
 Le fuseau horaire est celui de Home Assistant. Tout le reste (lieux,
 logements, stock, articles, calculs, adresses, messages) se règle dans
 l'interface. Après une modification des options, redémarre le module.
 
-## 20. Première configuration
+## 16. Première configuration
 
 Dans l'interface, dans cet ordre :
 
@@ -660,11 +705,11 @@ Dans l'interface, dans cet ordre :
 3. **Logements** : rattacher et suivre chaque logement, avec ses lits ;
 4. **Stock** : quantités totales ;
 5. **Calculs** : vérifier la simulation ;
-6. **État** : « Lancer un passage maintenant », vérifier le mail reçu,
+6. **Aujourd'hui** : « Envoyer l'annonce » d'un ramassage (panneau) ou « Lancer un passage », vérifier le mail reçu,
    « Oublier l'annonce », puis mettre la vraie adresse de la blanchisserie ;
-7. **Calendrier** : créer l'abonnement pour Home Assistant (§ 10).
+7. **Calendriers** : créer l'abonnement pour Home Assistant (partie 1, Configuration → Calendrier).
 
-## 21. Calendrier sur le réseau local
+## 17. Calendrier sur le réseau local
 
 Par défaut, le port du calendrier (8100) n'est joignable que par Home
 Assistant, sur son réseau interne : c'est ce qu'utilise l'intégration
@@ -679,7 +724,7 @@ réseau de la maison** :
 N'ouvre pas ce port sur internet (pas de redirection sur ta box) : il n'est
 protégé que par les jetons et ne chiffre pas les échanges.
 
-## 22. Données et sauvegardes
+## 18. Données et sauvegardes
 
 Toutes les données sont dans `/data/state.json`, dans le dossier du module :
 
@@ -702,7 +747,7 @@ passage suivant.
 
 Les noms et coordonnées des voyageurs ne sont ni stockés ni envoyés.
 
-## 23. Sécurité
+## 19. Sécurité
 
 - **Interface** : servie uniquement par Ingress. Le module refuse toute
   connexion au port 8099 qui ne vient pas de Home Assistant (172.30.32.2) ;
@@ -719,13 +764,13 @@ Les noms et coordonnées des voyageurs ne sont ni stockés ni envoyés.
   administrateurs (Paramètres → Personnes) ou ne l'affiche pas dans la barre
   latérale.
 
-## 24. Mises à jour
+## 20. Mises à jour
 
 Les nouvelles versions apparaissent dans Home Assistant comme pour les autres
 modules (Paramètres → Mises à jour). La configuration est conservée. Avant une
 mise à jour, Home Assistant propose une sauvegarde du module : accepte-la.
 
-## 25. Dépannage
+## 21. Dépannage
 
 | Symptôme | Cause probable | Solution |
 |---|---|---|
@@ -739,7 +784,7 @@ mise à jour, Home Assistant propose une sauvegarde du module : accepte-la.
 | healthchecks alerte | Home Assistant, internet ou le module arrêté | Vérifier Home Assistant et le journal du module ; activer le chien de garde |
 | L'interface affiche « Accès réservé à Home Assistant » | Port 8099 ouvert directement | Passer par le panneau Blanchisserie de Home Assistant |
 
-## 26. Développement
+## 22. Développement
 
 Code source : dossier `lodgify_laundry/` du dépôt.
 

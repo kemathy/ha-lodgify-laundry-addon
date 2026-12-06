@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.0.0
+
+Refonte complète de l'interface :
+
+- quatre onglets (Aujourd'hui, Planning, Stock, Configuration), en bas sur
+  téléphone ; thème Home Assistant repris (clair et sombre) ;
+- **Aujourd'hui** : liste « À faire » triée par urgence avec envoi immédiat,
+  indicateurs, prochains ramassages ;
+- **panneau latéral** d'un ramassage : actions, linge (− / +), choix du retour
+  annoté de son effet sur le stock, mail et aperçu, historique ;
+- **Planning** : frise multi-lieux sur un même axe (séjours, ligne
+  blanchisserie cliquable, bandes de stock en escalier, indisponibilités
+  hachurées), vues Liste et Tableau, 7 à 60 jours, navigation dans le temps ;
+- **Stock** : minimum projeté, rupture prévue, courbe sur 30 jours ;
+- statuts en couleur + icône + libellé ; palette de commandes (/ ou Ctrl+K)
+  et raccourcis clavier ; cibles tactiles de 44 px sur mobile ;
+- envoi immédiat d'une annonce ou d'un correctif ;
+- option « correctifs à valider » (Réglages).
+
 ## 1.3.0
 
 - Lieux : périodes d'indisponibilité de la blanchisserie (vacances,

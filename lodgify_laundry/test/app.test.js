@@ -204,12 +204,17 @@ describe('interface', () => {
 
   it('affiche l’état avec le contenu des mails', async () => {
     const html = await (await get(makeEnv(), '/')).text();
-    expect(html).toContain('Ramassage du lundi 7 décembre');
-    expect(html).toContain('À annoncer au prochain passage');
-    expect(html).toContain('Contenu du mail');
-    expect(html).toContain('blanchisserie@exemple.fr');
-    expect(html).not.toContain('<script');
+    expect(html).toContain('<h1>Aujourd’hui</h1>');
+    expect(html).toContain('Annonce à envoyer : ramassage du lundi 7 décembre');
+    expect(html).toContain('Envoyer maintenant');
+    expect(html).toContain('À annoncer');
+    expect(html).toContain('href="/ramassage?site=pins&anchor=1" data-drawer');
+    expect(html).toContain('Stock au plus bas');
     expect(html).toContain('href="https://github.com/kemathy/ha-lodgify-laundry-addon/blob/main/lodgify_laundry/DOCS.md"');
+    const detail = await (await get(makeEnv(), '/ramassage?site=pins&anchor=1&partial=1')).text();
+    expect(detail.startsWith('<!DOCTYPE')).toBe(false); // fragment pour le panneau latéral
+    expect(detail).toContain('Aperçu du mail');
+    expect(detail).toContain('Linge à récupérer');
   });
 
   it('guide la première configuration', async () => {
@@ -278,28 +283,65 @@ describe('interface', () => {
     expect(storedConfig(e).calc).toMatchObject({ pairAdults: true, smallGroupOneDouble: true, fillOrder: 'singles', unknownGuests: 0 });
   });
 
+  it('envoie une annonce tout de suite depuis l’interface', async () => {
+    const e = makeEnv();
+    const res = await post(e, '/actions/envoyer?site=pins&anchor=3', {});
+    expect(res.headers.get('location')).toMatch(/^\/\?ok=Annonce/);
+    expect(mails()[0].subject).toBe('Gîte Test – linge : ramassage du lundi 14 décembre');
+    expect(pickupKeys(e)).toEqual(['pickup:pins:2026-12-14']);
+  });
+
+  it('attend la validation des correctifs en mode « à valider »', async () => {
+    const e = makeEnv(config({ general: { mailFrom: 'hote@exemple.fr', mailFromName: 'Gîte Test', alertTo: ['hote@exemple.fr'], correctionMode: 'review' } }));
+    await runScheduled(e, THURSDAY_9H);
+    calls = [];
+    bookings[1] = raw(2, '2026-12-04', '2026-12-06', { adults: 6 });
+    const r = await runPipeline(e, { now: at('2026-12-03T10:00:00Z') });
+    expect(r.sites[0].corrected).toEqual([]);
+    expect(r.pending).toEqual([{ site: 'pins', date: '2026-12-07' }]);
+    expect(mails()).toHaveLength(0);
+    expect(await (await get(e, '/')).text()).toContain('Correctif à envoyer : ramassage du lundi 7 décembre');
+    await post(e, '/actions/envoyer?site=pins&anchor=1', {});
+    expect(mails()[0].subject.startsWith('CORRECTIF')).toBe(true);
+    calls = [];
+    expect((await runPipeline(e, { now: at('2026-12-03T11:00:00Z') })).pending).toEqual([]);
+  });
+
+  it('affiche le stock projeté et la configuration', async () => {
+    const e = makeEnv();
+    const stock = await (await get(e, '/stock')).text();
+    expect(stock).toContain('Rupture prévue');
+    expect(stock).toContain('Min. 30 j');
+    const hub = await (await get(e, '/configuration')).text();
+    expect(hub).toContain('Lieux et blanchisseries');
+    expect(hub).toContain('Règles de calcul');
+  });
+
   it('gère les indisponibilités de la blanchisserie', async () => {
     const e = makeEnv();
     await post(e, '/lieux/fermeture/ajouter?id=pins', { from: '2026-12-11', to: '2026-12-07', label: 'Congés' });
     expect(storedConfig(e).sites[0].closures).toEqual([{ from: '2026-12-07', to: '2026-12-11', label: 'Congés' }]);
     const html = await (await get(e, '/')).text();
-    expect(html).toContain('Indisponibilité prévue du lundi 7 décembre au vendredi 11 décembre (Congés)');
-    expect(html).toContain('Ramassage du lundi 14 décembre');
+    expect(html).toContain('Blanchisserie indisponible du lundi 7 décembre au vendredi 11 décembre');
+    expect(html).toContain('Annonce à envoyer : ramassage du vendredi 4 décembre');
     expect(await (await get(e, '/lieux')).text()).toContain('indisponibilités de la blanchisserie');
-    expect(await (await get(e, '/chronologie')).text()).toContain('Blanchisserie indisponible jusqu’au vendredi 11 décembre (Congés)');
+    expect(await (await get(e, '/planning?vue=liste')).text()).toContain('Blanchisserie indisponible jusqu’au vendredi 11 décembre (Congés)');
+    expect(await (await get(e, '/planning')).text()).toContain('url(#hatch)');
     await post(e, '/lieux/fermeture/supprimer?id=pins&i=0', {});
     expect(storedConfig(e).sites[0].closures).toEqual([]);
   });
 
   it('affiche la chronologie', async () => {
-    const html = await (await get(makeEnv(), '/chronologie?jours=14')).text();
-    expect(html).toContain('<h1>Chronologie</h1>');
-    expect(html).toContain('<svg');
-    expect(html).toContain('Ramassage 41 pièces');
-    expect(html).toContain('Départ (4 pers.)');
-    expect(html).toContain('Stock propre projeté');
-    const all = await (await get(makeEnv(), '/chronologie?jours=14&tous=1')).text();
-    expect((all.match(/<tr class=/g) || []).length).toBe(14);
+    const html = await (await get(makeEnv(), '/planning?jours=14')).text();
+    expect(html).toContain('<h1>Planning</h1>');
+    expect(html).toContain('aria-label="Ramassage du lundi 7 décembre, À annoncer, 41 pièces');
+    expect(html).toContain('data-drawer');
+    const list = await (await get(makeEnv(), '/planning?jours=14&vue=liste')).text();
+    expect(list).toContain('Ramassage 41 pièces');
+    expect(list).toContain('Départ · 4 pers.');
+    const table = await (await get(makeEnv(), '/planning?jours=7&vue=tableau')).text();
+    expect((table.match(/<tr><td style/g) || []).length).toBe(7);
+    expect((await get(makeEnv(), '/chronologie')).status).toBe(200);
   });
 
   it('ajuste un ramassage depuis sa page', async () => {
@@ -307,33 +349,35 @@ describe('interface', () => {
     const html = await (await get(e, '/ramassage?site=pins&anchor=1')).text();
     expect(html).toContain('Ramassage du lundi 7 décembre');
     expect(html).toContain('name="q_torchon" value="6"');
-    expect(html).toContain('Dans 3 jours ouvrés');
+    expect(html).toContain('J+3 ouvrés');
+    expect(html).toContain('stock suffisant');
     await post(e, '/ramassage?site=pins&anchor=1', { q_torchon: '2', q_grande: '8', ret: 'd3', mailNote: 'Code 1234' });
     const adj = JSON.parse(e.STATE.data.get('adjust:pins'));
     expect(adj.overrides['1']).toMatchObject({ items: { torchon: 2 }, returnMode: 'days', returnDays: 3, mailNote: 'Code 1234', skip: false, by: 'Hôte' });
     const state = await (await get(e, '/')).text();
     expect(state).toContain('Ajusté');
-    expect(state).toContain('2 × Torchon');
-    expect(state).toContain('Code 1234');
+    const detail = await (await get(e, '/ramassage?site=pins&anchor=1')).text();
+    expect(detail).toContain('2 × Torchon');
+    expect(detail).toContain('Code 1234');
     await post(e, '/ramassage/retablir?site=pins&anchor=1', {});
     expect(JSON.parse(e.STATE.data.get('adjust:pins')).overrides).toEqual({});
   });
 
   it('fusionne, sépare et passe un ramassage en gestion manuelle', async () => {
     const e = makeEnv();
-    let html = await (await get(e, '/')).text();
+    let html = await (await get(e, '/ramassage?site=pins&anchor=1')).text();
     expect(html).toContain('Fusionner avec le lundi 14 décembre');
     await post(e, '/ramassage/fusionner?site=pins&anchor=1&with=3', {});
     html = await (await get(e, '/')).text();
     expect(html).toContain('Fusionné');
-    expect(html).not.toContain('Ramassage du lundi 7 décembre');
+    expect(html).not.toContain('ramassage du lundi 7 décembre');
     const id = JSON.parse(e.STATE.data.get('adjust:pins')).merges[0].id;
     await post(e, `/ramassage/separer?site=pins&merge=${id}`, {});
-    expect((await (await get(e, '/')).text())).toContain('Ramassage du lundi 7 décembre');
+    expect((await (await get(e, '/')).text())).toContain('ramassage du lundi 7 décembre');
     await post(e, '/ramassage/manuel?site=pins&anchor=1', {});
     html = await (await get(e, '/')).text();
     expect(html).toContain('Géré à la main');
-    expect(html).toContain('Reprendre l’envoi automatique');
+    expect(await (await get(e, '/ramassage?site=pins&anchor=1')).text()).toContain('Reprendre l’envoi auto');
   });
 
   it('enregistre le délai de retour et le modèle de mail d’un lieu', async () => {
@@ -349,7 +393,7 @@ describe('interface', () => {
     const e = makeEnv();
     throttle = 2;
     let html = await (await get(e, '/')).text();
-    expect(html).toContain('Ramassage du');
+    expect(html).toContain('pièces');
     const lodgifyCalls = () => calls.filter((c) => c.url.hostname === 'api.lodgify.com').length;
     const before = lodgifyCalls();
     html = await (await get(e, '/')).text();
@@ -360,7 +404,7 @@ describe('interface', () => {
     throttle = 100;
     html = await (await get(e, '/')).text();
     expect(html).toContain('dernières données connues');
-    expect(html).toContain('Ramassage du');
+    expect(html).toContain('pièces');
   });
 
   it('explique le refus de Lodgify sans données en cache', async () => {

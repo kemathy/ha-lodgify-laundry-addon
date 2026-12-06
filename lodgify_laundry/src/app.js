@@ -277,6 +277,51 @@ export async function loadState(env, now = new Date(), { fresh = false } = {}) {
 
 // --- Traitement --------------------------------------------------------------------------
 
+/** Ramassages annoncés qui ont changé depuis l'annonce : correctif, mise à jour silencieuse ou annulation. */
+export function classifyChanges(plan, registry) {
+  const corrections = [];
+  const silent = [];
+  const cancellations = [];
+  for (const p of plan.pickups.filter((x) => x.announced && !x.skipped)) {
+    const before = registry.get(regKey(plan.site.id, p.date));
+    if (!before) continue;
+    if (!p.departures.length) cancellations.push(p.date);
+    else if ((p.override?.at ?? null) !== (before.overrideAt ?? null)) corrections.push(p); // ajustement manuel
+    else if (p.fingerprint !== before.fingerprint) {
+      const itemsChanged = JSON.stringify(p.items) !== JSON.stringify(before.items);
+      const earlier = p.returnBy && (!before.returnBy || p.returnBy < before.returnBy);
+      (itemsChanged || earlier ? corrections : silent).push(p);
+    }
+  }
+  return { corrections, silent, cancellations };
+}
+
+/**
+ * Envoi immédiat, depuis l'interface, de l'annonce (ou du correctif si déjà
+ * annoncé) d'un ramassage, même avant la date d'annonce prévue.
+ */
+export async function sendPickupNow(env, { siteId, anchor, now = new Date() }) {
+  const state = await loadState(env, now, { fresh: true });
+  const plan = state.plans.find((pl) => pl.site.id === siteId);
+  const p = plan?.pickups.find((x) => x.departures.some((s) => String(s.id) === String(anchor)));
+  if (!p) throw new Error('Ramassage introuvable');
+  if (p.skipped) throw new Error('Ramassage géré à la main : rien n\'est envoyé');
+  const { site, multi } = plan;
+  if (!site.laundry.to.length) throw new Error('Aucune adresse de blanchisserie pour ce lieu');
+  const nowIso = now.toISOString();
+  const before = state.registry.get(regKey(site.id, p.date));
+  const msgOpts = { site, items: state.config.items, multi };
+  if (before) {
+    await notifyLaundry(env, state.config.general, site, renderPickups([p], { ...msgOpts, correction: true }), 'correctif');
+    await remember(env, site.id, p, nowIso, before);
+  } else {
+    await notifyLaundry(env, state.config.general, site, renderPickups([p], msgOpts), 'annonce');
+    await remember(env, site.id, p, nowIso);
+  }
+  await clearCalendarCache(env).catch(() => {});
+  return { kind: before ? 'correctif' : 'annonce', date: p.date };
+}
+
 /**
  * @param opts
  *   - force : annoncer même hors de la plage horaire d'envoi (bouton « Lancer maintenant »)
@@ -287,24 +332,16 @@ export async function runPipeline(env, { now = new Date(), force = false, dryRun
   const { config, today, hour, registry, plans } = state;
   const { general } = config;
   const nowIso = now.toISOString();
-  const report = { today, sites: [], warnings: [] };
+  const report = { today, sites: [], warnings: [], pending: [] };
 
   for (const plan of plans) {
     const { site, pickups, shortages, rules, multi } = plan;
     const msgOpts = { site, items: config.items, multi };
-    const corrections = [];
-    const silent = [];
-    const cancellations = [];
-    for (const p of pickups.filter((x) => x.announced && !x.skipped)) {
-      const before = registry.get(regKey(site.id, p.date));
-      if (!p.departures.length) cancellations.push(p.date);
-      else if ((p.override?.at ?? null) !== (before.overrideAt ?? null)) corrections.push(p); // ajustement manuel
-      else if (p.fingerprint !== before.fingerprint) {
-        const itemsChanged = JSON.stringify(p.items) !== JSON.stringify(before.items);
-        const earlier = p.returnBy && (!before.returnBy || p.returnBy < before.returnBy);
-        (itemsChanged || earlier ? corrections : silent).push(p);
-      }
-    }
+    const { corrections: changed, silent, cancellations } = classifyChanges(plan, registry);
+    // Mode « à valider » : les correctifs attendent un envoi manuel depuis l'interface
+    const review = general.correctionMode === 'review';
+    const corrections = review ? [] : changed;
+    if (review && changed.length) report.pending.push(...changed.map((p) => ({ site: site.id, date: p.date })));
     const inHours = hour >= general.sendFrom && hour < general.sendUntil;
     // Pendant une fermeture, les annonces partent quand même (la blanchisserie les lira à son retour)
     const canAnnounce = isLaundryDay(today, { ...rules, closures: [] }) && (inHours || force);

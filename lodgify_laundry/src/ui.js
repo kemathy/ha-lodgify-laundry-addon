@@ -20,6 +20,8 @@ import {
 } from './config.js';
 import {
   LAST_RUN_KEY,
+  classifyChanges,
+  sendPickupNow,
   loadAdjust,
   saveAdjust,
   cachedProperties,
@@ -32,78 +34,14 @@ import {
   tracked,
 } from './app.js';
 import { clearCalendarCache, createToken, listTokens, revokeToken } from './calendar.js';
+import { CONFIG_NAV, chip, icon, layout, pickupChip, pickupState, sparkSvg } from './uikit.js';
 import { addDays, closureOn, esc, formatDay, isLaundryDay } from './linen.js';
-import { TEMPLATE_VARS, dailyProjection, itemLines, renderPickups, stayItems, staySetup } from './planning.js';
+import { TEMPLATE_VARS, dailyProjection, itemLines, planSite, renderPickups, stayItems, staySetup } from './planning.js';
 
 // --- Gabarit ---------------------------------------------------------------------
 
-const CSS = `
-:root{color-scheme:light dark;--bg:#f6f5f2;--card:#fff;--txt:#1f1e1c;--mut:#6b6a66;--line:#e4e2dc;--acc:#1f5fa8;
---ok:#2f7d32;--okbg:#e7f3e8;--warn:#8a5a00;--warnbg:#fbefd9;--bad:#a12a2a;--badbg:#f9e3e3;--info:#1f5fa8;--infobg:#e3eefa}
-@media (prefers-color-scheme:dark){:root{--bg:#161615;--card:#1f1f1e;--txt:#ecebe8;--mut:#a3a29d;--line:#33322f;--acc:#9cc4f2;
---ok:#8fd694;--okbg:#1d3320;--warn:#f0c46c;--warnbg:#3a2e14;--bad:#f29a9a;--badbg:#3b1d1d;--info:#9cc4f2;--infobg:#17283c}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
-header{background:var(--card);border-bottom:1px solid var(--line)}header .in{max-width:960px;margin:0 auto;padding:10px 16px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}
-header b{font-size:16px;margin-right:4px}nav{display:flex;flex-wrap:wrap;gap:4px}nav a{color:var(--txt);text-decoration:none;padding:5px 10px;border-radius:8px;font-size:14px}
-nav a.on{background:var(--infobg);color:var(--info);font-weight:600}nav a:hover{background:var(--bg)}
-main{max-width:960px;margin:0 auto;padding:18px 16px 48px}h1{font-size:21px;font-weight:600;margin:0 0 4px}h2{font-size:17px;font-weight:600;margin:26px 0 10px}
-h3{font-size:15px;font-weight:600;margin:0}.sub{color:var(--mut);font-size:13px;margin:0 0 14px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin:0 0 12px}
-.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
-.kpi{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}.kpi b{display:block;font-size:19px;font-weight:600}.kpi span{color:var(--mut);font-size:13px}
-.badge{display:inline-block;font-size:12px;font-weight:600;padding:3px 9px;border-radius:999px}
-.ok{background:var(--okbg);color:var(--ok)}.warn{background:var(--warnbg);color:var(--warn)}.bad{background:var(--badbg);color:var(--bad)}.info{background:var(--infobg);color:var(--info)}
-.mut{color:var(--mut);font-size:13px}.low{color:var(--bad);font-weight:600}ul{margin:6px 0;padding-left:20px}
-table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:6px 6px;border-bottom:1px solid var(--line);vertical-align:middle}
-th{color:var(--mut);font-weight:500;font-size:12px}.n{text-align:right;font-variant-numeric:tabular-nums}.scroll{overflow-x:auto}
-details{margin-top:10px}summary{cursor:pointer;color:var(--info);font-size:14px}
-pre{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px 12px;font:13px/1.5 ui-monospace,Menlo,monospace;margin:8px 0 0}
-label{display:block;font-size:13px;color:var(--mut);margin:10px 0 4px}label.inline{display:inline-flex;gap:6px;align-items:center;color:var(--txt);font-size:14px;margin:4px 12px 4px 0}
-input,select,textarea{font:inherit;color:var(--txt);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:7px 9px;width:100%}
-input[type=checkbox],input[type=radio]{width:auto}input.num{width:80px;text-align:right}.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:0 14px}
-button{font:inherit;font-weight:600;border:1px solid var(--line);background:var(--card);color:var(--txt);border-radius:8px;padding:8px 14px;cursor:pointer}
-button.primary{background:var(--acc);border-color:var(--acc);color:#fff}@media (prefers-color-scheme:dark){button.primary{color:#111}}
-button.danger{color:var(--bad)}.actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}.flash{margin:0 0 14px}
-a.btn{display:inline-block;font-weight:600;border:1px solid var(--line);background:var(--card);color:var(--txt);border-radius:8px;padding:8px 14px;text-decoration:none;font-size:15px}
-.actions form{display:inline}.step{display:inline-flex;align-items:center;gap:4px}.step button{padding:4px 11px;min-width:34px}.step input{width:64px;text-align:center}
-.chips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0}.chips label{display:inline-flex;align-items:center;gap:6px;margin:0;border:1px solid var(--line);border-radius:999px;padding:5px 12px;color:var(--txt);font-size:14px;cursor:pointer;background:var(--card)}
-.chips label:has(input:checked){background:var(--infobg);border-color:var(--info);color:var(--info);font-weight:600}.chips input{width:auto;margin:0}
-tr.changed td{background:var(--warnbg)}
-.gantt{overflow-x:auto;-webkit-overflow-scrolling:touch}.gantt svg{display:block}.gantt text{font:11px system-ui,sans-serif;fill:var(--txt)}
-.gantt .mutf{fill:var(--mut)}.small{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px}
-.small .card{padding:10px 12px;margin:0}.small svg{width:100%;height:56px;display:block}
-.tl td,.tl th{white-space:nowrap}.tl td.ev{white-space:normal;min-width:220px}.tl .sticky{position:sticky;left:0;background:var(--card);z-index:1}
-.tl td.lowc{color:var(--warn);font-weight:600}.tl td.negc{color:var(--bad);font-weight:700;background:var(--badbg)}.tl tr.alert td.sticky{box-shadow:inset 3px 0 var(--bad)}
-.ev span{display:inline-block;margin:1px 4px 1px 0;padding:1px 7px;border-radius:999px;font-size:12px}
-.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:var(--mut);margin:6px 0}.legend i{display:inline-block;width:12px;height:10px;border-radius:3px;margin-right:4px;vertical-align:middle}
-footer{max-width:960px;margin:0 auto;padding:0 16px 30px;color:var(--mut);font-size:12px}footer a{color:var(--mut)}`;
-
-const NAV = [
-  ['/', 'État'],
-  ['/chronologie', 'Chronologie'],
-  ['/stock', 'Stock'],
-  ['/logements', 'Logements'],
-  ['/lieux', 'Lieux'],
-  ['/articles', 'Articles'],
-  ['/calculs', 'Calculs'],
-  ['/calendrier', 'Calendrier'],
-  ['/reglages', 'Réglages'],
-  ['/journal', 'Journal'],
-];
-
-function page(ctx, title, body) {
-  const flash = ctx.url.searchParams.get('ok');
-  const err = ctx.url.searchParams.get('err');
-  const nav = NAV.map(([href, label]) => `<a href="${href}" class="${ctx.url.pathname === href ? 'on' : ''}">${label}</a>`).join('')
-    + `<a href="${esc(ctx.docsUrl)}" target="_blank" rel="noopener noreferrer">Aide ↗</a>`;
-  return new Response(`<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
-<title>${esc(title)} – Blanchisserie</title><style>${CSS}</style></head><body>
-<header><div class="in"><b>Blanchisserie</b><nav>${nav}</nav></div></header><main>
-${flash ? `<div class="card ok flash">${esc(flash)}</div>` : ''}${err ? `<div class="card bad flash">${esc(err)}</div>` : ''}
-${body}</main><footer>Connecté : ${esc(ctx.user)} · <a href="${esc(ctx.docsUrl)}" target="_blank" rel="noopener noreferrer">Documentation</a></footer></body></html>`, {
-    headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'x-robots-tag': 'noindex' },
-  });
+function page(ctx, title, body, opts) {
+  return layout(ctx, title, body, opts);
 }
 
 const redirect = (path, msg, kind = 'ok') => new Response(null, {
@@ -124,95 +62,150 @@ const num = (name, value, attrs = '') => `<input class="num" type="number" min="
 
 // --- État ------------------------------------------------------------------------
 
-function pickupStatus(p, today) {
-  if (p.announced) return badge('ok', 'Annoncé');
-  if (p.notifyBy <= today) return badge('warn', 'À annoncer au prochain passage');
-  return badge('info', `Annonce prévue le ${formatDay(p.notifyBy)}`);
+const DOW_SHORT = ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'];
+const MONTHS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
+const dateBox = (d, today) => {
+  const dt0 = new Date(`${d}T12:00:00Z`);
+  const days = Math.round((Date.parse(d) - Date.parse(today)) / 86400000);
+  const rel = days === 0 ? 'auj.' : days === 1 ? 'demain' : days > 0 ? `J+${days}` : `J${days}`;
+  return `<span class="date"><small>${DOW_SHORT[dt0.getUTCDay()]}</small><b>${dt0.getUTCDate()}</b><i>${MONTHS[dt0.getUTCMonth()]} · ${rel}</i></span>`;
+};
+const total = (items) => Object.values(items ?? {}).reduce((a, b) => a + b, 0);
+
+/** Ce que l'utilisateur doit savoir ou faire, tous lieux confondus. */
+function actionItems(state, lastRun) {
+  const { plans, today, config, registry } = state;
+  const review = config.general.correctionMode === 'review';
+  const out = [];
+  const q = (plan, p) => `/ramassage?site=${encodeURIComponent(plan.site.id)}&anchor=${encodeURIComponent(p.anchor ?? '')}`;
+  if (lastRun && !lastRun.ok) out.push({ tone: 'bad', icon: 'alert', title: 'Le dernier passage a échoué', text: lastRun.error });
+  if (state.lodgifyStale) out.push({ tone: 'warn', icon: 'alert', title: 'Lodgify refuse pour l’instant', text: 'Affichage des dernières données connues.' });
+  for (const plan of plans) {
+    const { site } = plan;
+    const tag = plans.length > 1 ? ` · ${site.name}` : '';
+    if (!site.laundry.to.length && plan.pickups.length) out.push({ tone: 'bad', icon: 'alert', title: `Aucune adresse de blanchisserie${tag}`, text: 'Rien ne peut être envoyé.', href: '/lieux', cta: 'Configurer' });
+    const { corrections, cancellations } = classifyChanges(plan, registry);
+    for (const p of corrections) {
+      out.push({ tone: 'warn', icon: 'pencil', title: `Correctif à envoyer : ramassage du ${formatDay(p.date)}${tag}`,
+        text: review ? 'En attente de ta validation.' : 'Partira au prochain passage, ou maintenant.', drawer: q(plan, p), send: { site: site.id, anchor: p.anchor, label: 'Envoyer le correctif' } });
+    }
+    for (const d of cancellations) out.push({ tone: 'bad', icon: 'x', title: `Annulation à envoyer : ramassage du ${formatDay(d)}${tag}`, text: 'Partira au prochain passage.' });
+    for (const p of plan.pickups.filter((x) => !x.announced && !x.skipped && x.departures.length && x.notifyBy <= today)) {
+      out.push({ tone: 'warn', icon: 'clock', title: `Annonce à envoyer : ramassage du ${formatDay(p.date)}${tag}`,
+        text: `${total(p.items)} pièces · part au prochain passage entre ${config.general.sendFrom} h et ${config.general.sendUntil} h, ou maintenant.`, drawer: q(plan, p), send: { site: site.id, anchor: p.anchor, label: 'Envoyer maintenant' } });
+    }
+    const seen = new Set();
+    for (const p of plan.pickups) {
+      for (const w of p.warnings) {
+        if (seen.has(w)) continue;
+        seen.add(w);
+        out.push({ tone: 'bad', icon: 'alert', title: `${w.charAt(0).toUpperCase()}${w.slice(1)}`, text: `Ramassage du ${formatDay(p.date)}${tag}`, drawer: p.anchor ? q(plan, p) : null });
+      }
+    }
+    for (const sh of plan.shortages) out.push({ tone: 'bad', icon: 'alert', title: `${sh.charAt(0).toUpperCase()}${sh.slice(1)}`, text: `Stock${tag}`, href: '/stock', cta: 'Voir le stock' });
+    for (const c of (site.closures ?? []).filter((x) => x.to >= today && x.from <= addDays(today, 30))) {
+      out.push({ tone: 'neutral', icon: 'pause', title: `Blanchisserie indisponible du ${formatDay(c.from)} au ${formatDay(c.to)}${tag}`, text: c.label || 'Ramassages et retours décalés en conséquence.', href: '/planning', cta: 'Planning' });
+    }
+  }
+  const rank = (a) => (a.send ? 0 : a.tone === 'bad' ? 1 : a.tone === 'warn' ? 2 : 3);
+  return out.sort((a, b) => rank(a) - rank(b));
 }
 
-function pickupCard(plan, p, state, next = null) {
-  const { site, multi } = plan;
-  const { today, tz, registry, config } = state;
-  const reg = registry.get(regKey(site.id, p.date));
-  const msg = p.departures.length ? renderPickups([p], { site, items: config.items, multi }) : null;
-  let back;
-  if (p.returnBy && p.returnMode === 'auto' && p.returnFor) {
-    back = `au plus tard le <b>${esc(formatDay(p.returnBy))}</b> (arrivée de ${p.returnFor.setup.guests} pers.${multi ? `, ${esc(p.returnFor.propertyName)}` : ''})`;
-  } else if (p.returnBy) back = `au plus tard le <b>${esc(formatDay(p.returnBy))}</b> (date imposée)`;
-  else back = p.returnMode === 'none' ? 'pas de date imposée' : 'sans urgence';
-  const deps = p.departures
-    .map((s) => `${esc(formatDay(s.departure))}${multi ? ` – ${esc(s.propertyName)}` : ''} (${s.setup.guests} pers.${s.setup.assumed ? ', inconnu' : ''})`)
-    .join(', ');
+function inboxHtml(items) {
+  if (!items.length) return `<div class="card t-ok row">${icon('check', 20)}<b>Rien à faire : tout est à jour.</b></div>`;
+  return `<div class="card flat inbox">${items.map((a) => `<div class="item">
+    <span class="ico t-${a.tone}">${icon(a.icon, 18)}</span>
+    <div class="txt"><b>${esc(a.title)}</b>${a.text ? `<span>${esc(a.text)}</span>` : ''}</div>
+    <div class="row" style="flex:none">
+      ${a.drawer ? `<a class="btn small ghost" href="${a.drawer}" data-drawer>Détail</a>` : ''}
+      ${a.href ? `<a class="btn small" href="${a.href}">${esc(a.cta)}</a>` : ''}
+      ${a.send ? `<form method="post" action="/actions/envoyer?site=${encodeURIComponent(a.send.site)}&anchor=${encodeURIComponent(a.send.anchor)}" data-confirm="Envoyer ce mail à la blanchisserie maintenant ?"><button class="small primary">${icon('send', 16)}${esc(a.send.label)}</button></form>` : ''}
+    </div></div>`).join('')}</div>`;
+}
+
+export function pickupRow(plan, p, state, { pending = false } = {}) {
+  const { today } = state;
+  const href = `/ramassage?site=${encodeURIComponent(plan.site.id)}&anchor=${encodeURIComponent(p.anchor ?? '')}`;
+  const back = p.returnBy ? `retour avant le ${formatDay(p.returnBy)}` : p.returnMode === 'none' ? 'pas de date de retour' : 'retour sans urgence';
+  const deps = [...new Set(p.departures.map((s) => (plan.multi ? s.propertyName : formatDay(s.departure))))].join(', ');
+  const tags = [pickupChip(p, today, { pending })];
+  if (p.mergeId) tags.push(chip('neutral', 'merge', 'Fusionné'));
   const o = p.override;
-  const adjusted = o && (o.items && Object.keys(o.items).length || (o.returnMode && o.returnMode !== 'auto') || o.mailNote || o.mailText);
-  const q = (extra = '') => `site=${encodeURIComponent(site.id)}&anchor=${encodeURIComponent(p.anchor ?? '')}${extra}`;
-  const actions = [];
-  if (p.anchor) {
-    actions.push(`<a class="btn" href="/ramassage?${q()}">Ajuster</a>`);
-    actions.push(`<form method="post" action="/ramassage/manuel?${q()}"><button>${p.skipped ? 'Reprendre l’envoi automatique' : 'Gérer à la main (aucun mail)'}</button></form>`);
-  }
-  if (p.anchor && next?.anchor) {
-    actions.push(`<form method="post" action="/ramassage/fusionner?${q(`&with=${encodeURIComponent(next.anchor)}`)}"><button>Fusionner avec le ${esc(formatDay(next.date))}</button></form>`);
-  }
-  if (p.mergeId) actions.push(`<form method="post" action="/ramassage/separer?${q(`&merge=${encodeURIComponent(p.mergeId)}`)}"><button>Séparer la fusion</button></form>`);
-  if (reg) {
-    actions.push(`<form method="post" action="/actions/forget"><input type="hidden" name="key" value="${esc(regKey(site.id, p.date))}"><button>Oublier l'annonce</button></form>`);
-  }
-  return `<div class="card">
-    <div class="row"><h3>Ramassage du ${esc(formatDay(p.date))}</h3>${p.skipped ? badge('warn', 'Géré à la main') : pickupStatus(p, today)}${p.mergeId ? badge('info', 'Fusionné') : ''}${adjusted ? badge('info', 'Ajusté') : ''}</div>
-    <p class="mut" style="margin:4px 0 8px">${p.skipped ? 'aucun mail automatique pour ce ramassage' : reg ? `annoncé le ${esc(dt(reg.notifiedAt, tz))}` : `annonce le ${esc(formatDay(p.notifyBy))}`}</p>
-    <div><b>Départs :</b> ${deps || '<span class="low">aucun (annulation à envoyer)</span>'}</div>
-    <div><b>Retour du propre :</b> ${back}</div>
-    ${p.warnings.length ? `<ul>${p.warnings.map((w) => `<li class="low">${esc(w)}</li>`).join('')}</ul>` : ''}
-    ${msg ? `<details><summary>Contenu du mail${p.announced ? ' (version actuelle)' : ''}</summary>
-      <p class="mut" style="margin:8px 0 0"><b>À :</b> ${esc(site.laundry.to.join(', ') || 'aucune adresse')} · <b>Objet :</b> ${esc(msg.subject)}</p><pre>${esc(msg.text)}</pre></details>` : ''}
-    ${actions.length ? `<div class="actions">${actions.join('')}</div>` : ''}
-  </div>`;
+  if (o && ((o.items && Object.keys(o.items).length) || (o.returnMode && o.returnMode !== 'auto') || o.mailNote || o.mailText)) tags.push(chip('neutral', 'pencil', 'Ajusté'));
+  if (p.skipped && p.announced) tags.push(chip('neutral', 'hand', 'Manuel'));
+  const inner = `${dateBox(p.date, today)}
+    <div class="grow"><div class="row"><b>${plans1(state) ? '' : `${esc(plan.site.name)} · `}${total(p.items)} pièces</b>${tags.join('')}</div>
+      <div class="meta">${p.departures.length ? `${plan.multi ? 'Logements' : 'Départs'} : ${esc(deps)} · ${esc(back)}` : 'Toutes les réservations ont été annulées'}</div>
+      ${p.warnings.length ? `<div class="warnline">${icon('alert', 14)}${esc(p.warnings[0])}${p.warnings.length > 1 ? ` (+${p.warnings.length - 1})` : ''}</div>` : ''}</div>
+    <span class="go mut">${icon('arrow', 18)}</span>`;
+  return p.anchor ? `<a class="pk" href="${href}" data-drawer>${inner}</a>` : `<div class="pk">${inner}</div>`;
 }
+const plans1 = (state) => state.plans.length <= 1;
 
-function closureNotice(site, today) {
-  const soon = (site.closures ?? []).filter((c) => c.to >= today && c.from <= addDays(today, 30));
-  return soon.map((c) => `<div class="card warn">${c.from <= today ? 'Blanchisserie indisponible' : 'Indisponibilité prévue'} du ${esc(formatDay(c.from))} au ${esc(formatDay(c.to))}${c.label ? ` (${esc(c.label)})` : ''} : les ramassages et retours sont décalés en conséquence.</div>`).join('');
+function minProjection(state, horizon = 14) {
+  // Article le plus tendu sur la période : plus faible marge au-dessus de la réserve
+  const labels = Object.fromEntries(state.config.items.map((i) => [i.key, i.label]));
+  let worst = null;
+  for (const plan of state.plans) {
+    const days = dailyProjection(plan, state.today, horizon, labels);
+    for (const i of state.config.items) {
+      const values = days.map((d) => d.clean[i.key] ?? 0);
+      const reserve = plan.stockNow.reserve[i.key] ?? 0;
+      const min = Math.min(...values);
+      const margin = min - reserve;
+      if (!worst || margin < worst.margin) worst = { margin, min, reserve, label: i.label, site: plan.site.name, values, date: days[values.indexOf(min)]?.date };
+    }
+  }
+  return worst;
 }
 
 async function pageState(env, ctx) {
-  const [stateOrErr, lastRun] = await Promise.all([
+  const [stateOrErr, lastRun, log] = await Promise.all([
     loadState(env).catch((err) => ({ error: err })),
     env.STATE.get(LAST_RUN_KEY, 'json'),
+    loadLog(env, 1).catch(() => []),
   ]);
   if (stateOrErr.error) {
-    return page(ctx, 'État', `<h1>État</h1><div class="card bad">${esc(lodgifyErrorText(stateOrErr.error.message))}</div>`);
+    return page(ctx, 'Aujourd’hui', `<div class="head"><h1>Aujourd’hui</h1></div><div class="card t-bad">${esc(lodgifyErrorText(stateOrErr.error.message))}</div>`);
   }
   const state = stateOrErr;
-  const { plans, tz, config } = state;
+  const { plans, tz, config, today, registry } = state;
   if (!config.sites.length) {
-    return page(ctx, 'État', `<h1>Bienvenue</h1><div class="card">
-      <p>Pour commencer :</p><ol><li>renseigne l'expéditeur des mails dans <a href="/reglages">Réglages</a> ;</li>
-      <li>crée un <a href="/lieux">lieu</a> (une adresse, une blanchisserie, un stock) ;</li>
-      <li>rattache tes <a href="/logements">logements Lodgify</a> à ce lieu ;</li>
-      <li>saisis le <a href="/stock">stock</a> de linge.</li></ol></div>`);
+    return page(ctx, 'Bienvenue', `<div class="head"><div><h1>Bienvenue</h1><p class="sub">Quatre étapes pour démarrer.</p></div></div>
+      <div class="card flat inbox">${[
+    ['sliders', 'Expéditeur des mails', 'Adresse d’expédition authentifiée chez Brevo, destinataires des alertes.', '/reglages'],
+    ['map', 'Un lieu et sa blanchisserie', 'Une adresse, une blanchisserie, un stock de linge.', '/lieux'],
+    ['home', 'Tes logements Lodgify', 'Rattache-les au lieu et indique leurs lits.', '/logements'],
+    ['stock', 'Le stock de linge', 'Quantités totales par article.', '/stock'],
+  ].map(([ic, t, d, h], i) => `<div class="item"><span class="ico t-info">${icon(ic)}</span><div class="txt"><b>${i + 1}. ${t}</b><span>${d}</span></div><a class="btn small" href="${h}">Ouvrir</a></div>`).join('')}</div>`);
   }
-  const all = plans.flatMap((p) => p.pickups);
-  const alerts = [...new Set(plans.flatMap((pl) => [...pl.pickups.flatMap((p) => p.warnings), ...pl.shortages].map((w) => `${pl.site.name} : ${w}`)))];
-  const health = !lastRun ? badge('info', 'Aucun passage') : lastRun.ok ? badge('ok', 'Dernier passage OK') : badge('bad', 'Dernier passage en échec');
-  const next = all.filter((p) => p.date >= state.today).sort((a, b) => a.date.localeCompare(b.date))[0];
+  const items = actionItems(state, lastRun);
+  const pendingSet = new Set(plans.flatMap((pl) => classifyChanges(pl, registry).corrections.map((p) => `${pl.site.id}:${p.date}`)));
+  const all = plans.flatMap((plan) => plan.pickups.filter((p) => p.date >= today).map((p) => ({ plan, p }))).sort((a, b) => a.p.date.localeCompare(b.p.date));
+  const soon = all.filter(({ p }) => p.date <= addDays(today, 14));
+  const later = all.filter(({ p }) => p.date > addDays(today, 14));
+  const next = all.find(({ p }) => p.departures.length);
+  const worst = minProjection(state);
+  const unannounced = all.filter(({ p }) => !p.announced && !p.skipped && p.departures.length).length;
+  const lastMail = log[0];
+  const row = ({ plan, p }) => pickupRow(plan, p, state, { pending: pendingSet.has(`${plan.site.id}:${p.date}`) });
+  const daysTo = next ? Math.round((Date.parse(next.p.date) - Date.parse(today)) / 86400000) : null;
   const body = `
-  <h1>État</h1><p class="sub">Au ${esc(dt(state.now.toISOString(), tz))} · passage toutes les heures · annonces entre ${config.general.sendFrom} h et ${config.general.sendUntil} h les jours ouvrés · données Lodgify de ${esc(dt(state.lodgifyAt, tz))}</p>
-  ${state.lodgifyStale ? `<div class="card warn">Lodgify refuse pour l'instant : affichage des dernières données connues. ${esc(lodgifyErrorText(state.lodgifyStale))}</div>` : ''}
-  <div class="grid">
-    <div class="kpi"><span>Dernier passage</span><b>${esc(lastRun ? dt(lastRun.at, tz) : '—')}</b><span>${health}</span></div>
-    <div class="kpi"><span>Prochain ramassage</span><b>${next ? esc(formatDay(next.date)) : '—'}</b><span>${next ? pickupStatus(next, state.today) : 'aucun départ connu'}</span></div>
-    <div class="kpi"><span>Ramassages prévus</span><b>${all.length}</b><span>${all.filter((p) => p.announced).length} déjà annoncé(s)</span></div>
-    <div class="kpi"><span>Alertes</span><b>${alerts.length}</b><span>${alerts.length ? badge('warn', 'à vérifier') : badge('ok', 'rien à signaler')}</span></div>
+  <div class="head"><div><h1>Aujourd’hui</h1><p class="sub">${esc(formatDay(today))} · données Lodgify de ${esc(dt(state.lodgifyAt, tz))} · ${lastRun ? `dernier passage ${esc(dt(lastRun.at, tz))}${lastRun.ok ? '' : ' (échec)'}` : 'aucun passage'}</p></div>
+    <form method="post" action="/actions/run"><button>${icon('play', 16)}Lancer un passage</button></form></div>
+  <h2 style="margin-top:0">À faire ${items.length ? `<span class="chip t-warn">${items.filter((a) => a.tone !== 'neutral').length || items.length}</span>` : ''}</h2>
+  ${inboxHtml(items)}
+  <div class="grid" style="margin-top:16px">
+    <div class="kpi"><span>Prochain ramassage</span><b>${next ? (daysTo === 0 ? 'Aujourd’hui' : daysTo === 1 ? 'Demain' : `Dans ${daysTo} j`) : '—'}</b><small>${next ? `${esc(formatDay(next.p.date))} · ${total(next.p.items)} pièces` : 'aucun départ connu'}</small></div>
+    <div class="kpi"><span>Stock au plus bas · 14 j</span><b class="${worst && worst.min < worst.reserve ? 'low' : ''}">${worst ? `${worst.min} <span style="font-size:15px;font-weight:500;text-transform:none;letter-spacing:0;color:inherit">· ${esc(worst.label)}</span>` : '—'}</b>
+      <small>${worst ? `réserve ${worst.reserve}${worst.date ? ` · le ${esc(formatDay(worst.date))}` : ''}${plans.length > 1 ? ` · ${esc(worst.site)}` : ''}` : ''}</small>${worst ? sparkSvg(worst.values, { reserve: worst.reserve }) : ''}</div>
+    <div class="kpi"><span>Non annoncés</span><b>${unannounced}</b><small>ramassages à venir</small></div>
+    <div class="kpi"><span>Dernier envoi</span><b style="font-size:16px">${lastMail ? esc(dt(lastMail.at, tz)) : '—'}</b><small>${lastMail ? `${esc(lastMail.kind)} · ${esc(lastMail.subject)}` : 'aucun mail envoyé'}</small></div>
   </div>
-  ${lastRun && !lastRun.ok ? `<div class="card bad" style="margin-top:12px">${esc(lastRun.error)}</div>` : ''}
-  ${lastRun?.ok ? `<p class="mut">${esc(lastRun.mode)} · ${esc(lastRun.summary)}</p>` : ''}
-  <form method="post" action="/actions/run" class="actions"><button class="primary">Lancer un passage maintenant</button>
-    <span class="mut">Envoie ce qui est dû, même hors de la plage horaire.</span></form>
-  <h2>Alertes</h2>${alerts.length ? `<div class="card"><ul>${alerts.map((a) => `<li>${esc(a)}</li>`).join('')}</ul></div>` : '<div class="card mut">Aucune alerte.</div>'}
-  ${plans.map((plan) => `<h2>${esc(plan.site.name)} <span class="mut">· ${plan.properties.map((p) => esc(p.name)).join(', ') || 'aucun logement actif'}</span></h2>
-    ${closureNotice(plan.site, state.today)}${plan.pickups.length ? plan.pickups.map((p, i) => pickupCard(plan, p, state, plan.pickups.slice(i + 1).find((x) => x.anchor))).join('') : '<div class="card mut">Aucun départ connu.</div>'}`).join('')}`;
-  return page(ctx, 'État', body);
+  <div class="row between" style="margin-top:22px"><h2 style="margin:0">Prochains ramassages · 14 jours</h2><a class="btn small ghost" href="/planning">${icon('planning', 16)}Planning</a></div>
+  <div class="card flat plist" style="margin-top:10px">${soon.length ? soon.map(row).join('') : '<div class="pk"><span></span><span class="mut">Aucun ramassage dans les 14 jours.</span></div>'}</div>
+  ${later.length ? `<details><summary>Plus tard (${later.length})</summary><div class="card flat plist" style="margin-top:10px">${later.map(row).join('')}</div></details>` : ''}`;
+  return page(ctx, 'Aujourd’hui', body, { counts: { '/': items.filter((a) => a.tone !== 'neutral').length } });
 }
 
 // --- Stock -------------------------------------------------------------------------
@@ -220,24 +213,52 @@ async function pageState(env, ctx) {
 async function pageStock(env, ctx) {
   const state = await loadState(env).catch(() => null);
   const config = state?.config ?? await loadConfig(env);
-  if (!config.sites.length) return page(ctx, 'Stock', '<h1>Stock</h1><div class="card mut">Crée d’abord un <a href="/lieux">lieu</a>.</div>');
+  if (!config.sites.length) return page(ctx, 'Stock', '<div class="head"><h1>Stock</h1></div><div class="card mut">Crée d’abord un <a href="/lieux">lieu</a>.</div>');
+  const labels = Object.fromEntries(config.items.map((i) => [i.key, i.label]));
   const body = config.sites.map((site) => {
     const plan = state?.plans.find((p) => p.site.id === site.id);
     const s = plan?.stockNow;
+    const days = plan ? dailyProjection(plan, state.today, 30, labels) : [];
     const rows = config.items.map((i) => {
-      const live = s
-        ? `<td class="n">${s.out[i.key]}</td><td class="n">${s.clean[i.key]}</td><td class="n">${s.reserve[i.key]}</td>
-           <td class="n ${s.clean[i.key] - s.reserve[i.key] < 0 ? 'low' : ''}">${s.clean[i.key] - s.reserve[i.key]}</td>`
-        : '<td colspan="4" class="mut">—</td>';
-      return `<tr><td>${esc(i.label)}</td><td class="n">${num(`q_${i.key}`, site.stock[i.key] ?? 0)}</td>${live}</tr>`;
+      let live = '<td colspan="6" class="mut">—</td>';
+      if (s) {
+        const values = days.map((d) => d.clean[i.key] ?? 0);
+        const min = Math.min(...values);
+        const minDay = days[values.indexOf(min)];
+        const neg = days.find((d) => (d.clean[i.key] ?? 0) < 0);
+        const dispo = s.clean[i.key] - s.reserve[i.key];
+        live = `<td class="n">${s.out[i.key]}</td><td class="n">${s.clean[i.key]}</td><td class="n mut">${s.reserve[i.key]}</td>
+          <td class="n ${dispo < 0 ? 'negc' : ''}">${dispo}</td>
+          <td class="n ${min < 0 ? 'negc' : min < s.reserve[i.key] ? 'lowc' : ''}">${min}<div class="mut small">${minDay ? esc(formatDay(minDay.date)) : ''}</div></td>
+          <td>${neg ? chip('bad', 'alert', `rupture le ${formatDay(neg.date)}`) : chip('ok', 'check', 'aucune')}</td>
+          <td style="width:130px">${sparkSvg(values, { reserve: s.reserve[i.key], w: 130 })}</td>`;
+      }
+      return `<tr><td><b>${esc(i.label)}</b></td><td class="n">${num(`q_${i.key}`, site.stock[i.key] ?? 0, `aria-label="Total ${esc(i.label)}"`)}</td>${live}</tr>`;
     }).join('');
-    return `<h2>${esc(site.name)}</h2><form method="post" action="/stock?site=${encodeURIComponent(site.id)}" class="card">
-      <div class="scroll"><table><tr><th>Article</th><th class="n">Total</th><th class="n">Sorti</th><th class="n">Propre</th><th class="n">Rés.</th><th class="n">Dispo</th></tr>${rows}</table></div>
-      <p class="mut">Total : tout le linge du lieu (placard, lits, sale, blanchisserie). Sorti : dans les lits, sale ou à la blanchisserie. Dispo : propre moins la réserve (${site.reserveSets} jeu(x) du plus grand logement).</p>
-      <label>Motif de la modification</label><input name="reason" placeholder="Achat de 6 torchons, inventaire du 1er du mois…">
-      <div class="actions"><button class="primary">Enregistrer le stock</button></div></form>`;
+    return `<form method="post" action="/stock?site=${encodeURIComponent(site.id)}" class="card flat">
+      <div class="row between" style="padding:14px 16px 0"><h3>${esc(site.name)}</h3><span class="mut small">réserve : ${site.reserveSets} jeu(x) du plus grand logement</span></div>
+      <div class="scroll"><table><tr><th>Article</th><th class="n">Total</th><th class="n">Sorti</th><th class="n">Propre</th><th class="n">Réserve</th><th class="n">Dispo</th><th class="n">Min. 30 j</th><th>Rupture prévue</th><th>Projection 30 j</th></tr>${rows}</table></div>
+      <div style="padding:0 16px 16px"><div class="fields"><div><label>Motif de la modification</label><input name="reason" placeholder="Achat de 6 torchons, inventaire du 1er du mois…"></div></div>
+      <div class="actions"><button class="primary">${icon('check', 16)}Enregistrer le stock</button></div></div></form>`;
   }).join('');
-  return page(ctx, 'Stock', `<h1>Stock de linge</h1><p class="sub">Un stock par lieu. Mets-le à jour après un achat, une perte ou un inventaire : les dates de retour en dépendent.</p>${state ? '' : '<div class="card warn">Lodgify ne répond pas : colonnes en direct indisponibles.</div>'}${body}`);
+  return page(ctx, 'Stock', `<div class="head"><div><h1>Stock de linge</h1><p class="sub">Seule la colonne Total se modifie, après un achat, une perte ou un inventaire. Le reste est calculé.</p></div></div>
+    ${state ? '' : '<div class="card t-warn">Lodgify ne répond pas : colonnes calculées indisponibles.</div>'}${body}
+    <p class="mut small">Sorti : dans les lits, sale ou à la blanchisserie. Propre : au placard. Dispo : propre moins la réserve. Min. 30 j et projection : stock propre en fin de journée sur les 30 prochains jours.</p>`);
+}
+
+/** Accueil de la configuration. */
+async function pageConfigHub(env, ctx) {
+  const config = await loadConfig(env);
+  const counts = {
+    '/lieux': `${config.sites.length} lieu(x)`,
+    '/logements': `${Object.values(config.properties).filter((p) => p.enabled).length} suivi(s)`,
+    '/articles': `${config.items.length} article(s)`,
+    '/reglages': config.general.correctionMode === 'review' ? 'correctifs à valider' : 'correctifs automatiques',
+  };
+  return page(ctx, 'Configuration', `<div class="head"><div><h1>Configuration</h1><p class="sub">Tout ce qui se règle une fois, puis de temps en temps.</p></div></div>
+    <div class="grid">${CONFIG_NAV.map((c) => `<a class="card" href="${c.href}" style="text-decoration:none;color:inherit;display:flex;gap:12px;align-items:flex-start;margin:0">
+      <span class="ico t-info" style="width:40px;height:40px;border-radius:12px;display:grid;place-items:center;flex:none">${icon(c.icon, 20)}</span>
+      <span><b>${esc(c.label)}</b>${counts[c.href] ? ` <span class="chip t-neutral">${esc(counts[c.href])}</span>` : ''}<br><span class="mut">${esc(c.desc)}</span></span></a>`).join('')}</div>`);
 }
 
 async function postStock(env, ctx, form) {
@@ -587,45 +608,105 @@ async function findPickup(env, ctx) {
 }
 
 const RETURN_CHOICES = [2, 3, 5, 7];
+const safeBack = (v) => (/^\/[a-z]*$/.test(String(v ?? '')) ? String(v) : '/');
+
+/** Effet d'un ajustement sur le stock : minimum projeté sur 30 jours et première rupture. */
+function simulate(state, plan, p, patch) {
+  const announced = [...state.registry.values()].filter((e) => e.siteId === plan.site.id);
+  const base = p.override ? { ...p.override } : {};
+  delete base.anchor;
+  const overrides = { ...plan.adjust.overrides, [p.anchor]: { ...base, ...patch } };
+  const sim = planSite(state.bookings, {
+    site: plan.site, properties: plan.properties, items: state.config.items, today: state.today, announced,
+    includeTentative: state.config.general.includeTentative, calc: state.config.calc, adjust: { merges: plan.adjust.merges, overrides },
+  });
+  const days = dailyProjection(sim, state.today, 30);
+  let firstLow = null;
+  let firstNeg = null;
+  for (const d of days) {
+    for (const k of sim.keys) {
+      if (!firstNeg && d.clean[k] < 0) firstNeg = d.date;
+      if (!firstLow && d.clean[k] < (sim.stockNow.reserve[k] ?? 0)) firstLow = d.date;
+    }
+  }
+  return { firstLow, firstNeg };
+}
+
+function impactLabel(r) {
+  if (r.firstNeg) return `<small class="w">rupture le ${esc(formatDay(r.firstNeg))}</small>`;
+  if (r.firstLow) return `<small>réserve entamée le ${esc(formatDay(r.firstLow))}</small>`;
+  return '<small>stock suffisant</small>';
+}
 
 async function pageAdjust(env, ctx) {
   const { state, plan, pickup: p } = await findPickup(env, ctx);
-  if (!p) return page(ctx, 'Ramassage', '<h1>Ramassage introuvable</h1><p class="sub">Les réservations ont peut-être changé. <a href="/">Retour à l’état</a></p>');
+  if (!p) return page(ctx, 'Ramassage', '<h1>Ramassage introuvable</h1><p class="sub">Les réservations ont peut-être changé. <a href="/">Retour à l’accueil</a></p>');
   const { site, multi } = plan;
   const items = state.config.items;
   const o = p.override ?? {};
+  const pending = classifyChanges(plan, state.registry).corrections.includes(p);
+  const reg = state.registry.get(regKey(site.id, p.date));
+  const qs = `site=${encodeURIComponent(site.id)}&anchor=${encodeURIComponent(p.anchor)}`;
+  const back = ctx.url.searchParams.get('back') || '/';
+  // Quantités
   const rows = items.map((i) => {
     const calc = p.computedItems[i.key] ?? 0;
     const cur = p.items[i.key] ?? 0;
-    return `<tr class="${cur !== calc ? 'changed' : ''}"><td>${esc(i.label)}</td><td class="n mut">${calc}</td>
-      <td class="n"><span class="step"><button type="button" data-step="-1" aria-label="moins">−</button><input type="number" min="0" max="999" name="q_${esc(i.key)}" value="${cur}"><button type="button" data-step="1" aria-label="plus">+</button></span></td></tr>`;
+    return `<tr class="${cur !== calc ? 'changed' : ''}" data-calc="${calc}"><td>${esc(i.label)}</td><td class="n mut">${calc}</td>
+      <td class="n"><span class="step"><button type="button" data-step="-1" aria-label="Retirer un ${esc(i.label)}">${icon('minus', 16)}</button><input type="number" min="0" max="999" name="q_${esc(i.key)}" value="${cur}" aria-label="${esc(i.label)}"><button type="button" data-step="1" aria-label="Ajouter un ${esc(i.label)}">${icon('plus', 16)}</button></span></td></tr>`;
   }).join('');
+  // Retour : options annotées de leur effet sur le stock
   const mode = o.returnMode ?? 'auto';
   const ret = mode === 'days' ? `d${o.returnDays}` : mode;
-  const chip = (value, label) => `<label><input type="radio" name="ret" value="${value}" ${ret === value ? 'checked' : ''}> ${label}</label>`;
-  const auto = p.computedReturnBy ? `calcul : ${esc(formatDay(p.computedReturnBy))}` : 'calcul : sans urgence';
-  const deps = p.departures.map((s) => `${esc(formatDay(s.departure))}${multi ? ` – ${esc(s.propertyName)}` : ''} (${s.setup.guests} pers.)`).join(', ');
+  const options = [
+    ['auto', 'Automatique', p.computedReturnBy ? formatDay(p.computedReturnBy) : 'sans urgence', { returnMode: 'auto' }],
+    ...RETURN_CHOICES.map((n) => [`d${n}`, `J+${n} ouvrés`, null, { returnMode: 'days', returnDays: n }]),
+    ['none', 'Aucune date', null, { returnMode: 'none' }],
+  ];
+  const chipsHtml = options.map(([value, label, hint, patch]) => {
+    const r = simulate(state, plan, p, patch);
+    return `<label><input type="radio" name="ret" value="${value}" ${ret === value ? 'checked' : ''}><span>${esc(label)}${hint ? ` · ${esc(hint)}` : ''}</span>${impactLabel(r)}</label>`;
+  }).join('');
+  const deps = p.departures.map((s) => `<li>${esc(formatDay(s.departure))}${multi ? ` – ${esc(s.propertyName)}` : ''} · ${s.setup.guests} pers.${s.setup.assumed ? ' (inconnu)' : ''}</li>`).join('');
   const preview = renderPickups([p], { site, items, multi });
-  return page(ctx, 'Ramassage', `<h1>Ramassage du ${esc(formatDay(p.date))}</h1>
-    <p class="sub">${esc(site.name)} · départs : ${deps}${p.announced ? ' · déjà annoncé : un correctif partira au prochain passage si tu modifies quelque chose' : ''}</p>
-    <form method="post" action="/ramassage?site=${encodeURIComponent(site.id)}&anchor=${encodeURIComponent(p.anchor)}">
-    <div class="card"><h3>Linge à reprendre</h3>
-      <p class="mut" style="margin:4px 0 8px">Ajuste les quantités avec − et +. Les lignes modifiées sont surlignées ; les autres suivent le calcul.</p>
+  const next = plan.pickups.find((x) => x.date > p.date && x.anchor);
+  const log = (await loadLog(env, 200).catch(() => [])).filter((e) => e.siteName === site.name && String(e.subject ?? '').includes(formatDay(p.date))).slice(0, 5);
+  const canSend = !p.skipped && site.laundry.to.length && (!p.announced || pending);
+  const body = `
+  <div class="row" style="gap:6px">${pickupChip(p, state.today, { pending })}${p.mergeId ? chip('neutral', 'merge', 'Fusionné') : ''}${p.skipped && p.announced ? chip('neutral', 'hand', 'Manuel') : ''}</div>
+  <h1 style="margin-top:8px">Ramassage du ${esc(formatDay(p.date))}</h1>
+  <p class="sub">${esc(site.name)} · ${reg ? `annoncé le ${esc(dt(reg.notifiedAt, state.tz))}` : p.skipped ? 'géré à la main' : `annonce le ${esc(formatDay(p.notifyBy))}`}</p>
+  <div class="grid" style="margin-top:12px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
+    <div class="kpi" style="min-height:0"><span>Linge</span><b>${total(p.items)} pièces</b></div>
+    <div class="kpi" style="min-height:0"><span>Retour limite</span><b style="font-size:16px">${p.returnBy ? esc(formatDay(p.returnBy)) : p.returnMode === 'none' ? 'aucune date' : 'sans urgence'}</b></div>
+  </div>
+  ${p.warnings.length ? `<div class="card t-bad" style="margin-top:12px"><ul style="margin:0">${p.warnings.map((w) => `<li>${esc(w)}</li>`).join('')}</ul></div>` : ''}
+  <div class="actions" style="margin-top:12px">
+    ${canSend ? `<form method="post" action="/actions/envoyer?${qs}" data-confirm="Envoyer ce mail à la blanchisserie maintenant ?"><button class="primary">${icon('send', 16)}${p.announced ? 'Envoyer le correctif' : 'Envoyer l’annonce'}</button></form>` : ''}
+    <form method="post" action="/ramassage/manuel?${qs}"><button>${icon(p.skipped ? 'undo' : 'hand', 16)}${p.skipped ? 'Reprendre l’envoi auto' : 'Gérer à la main'}</button></form>
+    ${next ? `<form method="post" action="/ramassage/fusionner?${qs}&with=${encodeURIComponent(next.anchor)}" data-confirm="Fusionner avec le ramassage du ${esc(formatDay(next.date))} ?"><button>${icon('merge', 16)}Fusionner avec le ${esc(formatDay(next.date))}</button></form>` : ''}
+    ${p.mergeId ? `<form method="post" action="/ramassage/separer?${qs}&merge=${encodeURIComponent(p.mergeId)}"><button>${icon('split', 16)}Séparer</button></form>` : ''}
+    ${reg ? `<form method="post" action="/actions/forget" data-confirm="L’annonce sera renvoyée au prochain passage. Continuer ?"><input type="hidden" name="key" value="${esc(regKey(site.id, p.date))}"><button class="ghost">${icon('undo', 16)}Oublier l’annonce</button></form>` : ''}
+  </div>
+  <div class="section"><h3>Départs</h3><ul>${deps}</ul></div>
+  <form method="post" action="/ramassage?${qs}">
+    <input type="hidden" name="back" value="${esc(back)}">
+    <div class="section"><h3>Linge à reprendre</h3><p class="mut" style="margin:4px 0 6px">Les lignes modifiées sont surlignées ; les autres suivent le calcul.</p>
       <div class="scroll"><table><tr><th>Article</th><th class="n">Calcul</th><th class="n">À reprendre</th></tr>${rows}</table></div></div>
-    <div class="card"><h3>Retour du linge propre</h3>
-      <div class="chips">${chip('auto', `Automatique (${auto})`)}${chip('none', 'Aucune date')}</div>
-      <div class="chips">${RETURN_CHOICES.map((n) => chip(`d${n}`, `Dans ${n} jours ouvrés`)).join('')}</div>
-      <div class="chips">${chip('date', 'Date précise')}<input type="date" name="retDate" value="${esc(o.returnDate ?? '')}" min="${esc(p.date)}" style="width:auto"></div>
-      ${p.earliestReturn ? `<p class="mut">Délai convenu avec la blanchisserie : retour possible à partir du ${esc(formatDay(p.earliestReturn))}.</p>` : ''}</div>
-    <div class="card"><h3>Mail</h3>
-      <label>Note ajoutée au mail pour ce ramassage</label><textarea name="mailNote" rows="2" placeholder="Merci de passer avant 11 h, code du portail inchangé.">${esc(o.mailNote ?? '')}</textarea>
-      <label>Texte personnalisé (remplace le bloc de ce ramassage ; vide = modèle du lieu ; variables {date}, {linge}, {retour}…)</label>
-      <textarea name="mailText" rows="4">${esc(o.mailText ?? '')}</textarea>
-      <details><summary>Aperçu actuel</summary><pre>${esc(preview.subject)}\n\n${esc(preview.text)}</pre></details></div>
-    <div class="card"><label class="inline"><input type="checkbox" name="skip" ${o.skip ? 'checked' : ''}> Gérer ce ramassage à la main : aucun mail automatique (annonce, correctif, annulation)</label></div>
-    <div class="actions"><button class="primary">Enregistrer</button><button formaction="/ramassage/retablir?site=${encodeURIComponent(site.id)}&anchor=${encodeURIComponent(p.anchor)}">Tout rétablir</button><a class="btn" href="/">Annuler</a></div>
-    </form>
-    <script>document.addEventListener('click',(e)=>{const b=e.target.closest('[data-step]');if(!b)return;const i=b.parentElement.querySelector('input');i.value=Math.max(0,(parseInt(i.value,10)||0)+Number(b.dataset.step));i.closest('tr').classList.toggle('changed',i.value!==i.closest('tr').children[1].textContent.trim());});</script>`);
+    <div class="section"><h3>Retour du linge propre</h3><p class="mut" style="margin:4px 0 6px">Chaque choix indique son effet sur le stock des 30 prochains jours.</p>
+      <div class="chips">${chipsHtml}</div>
+      <div class="chips"><label><input type="radio" name="ret" value="date" ${ret === 'date' ? 'checked' : ''}><span>Date précise</span><small>choisir ci-contre</small></label>
+        <input type="date" name="retDate" value="${esc(o.returnDate ?? '')}" min="${esc(p.date)}" style="width:auto" aria-label="Date de retour"></div>
+      ${p.earliestReturn ? `<p class="mut">Délai convenu : retour possible à partir du ${esc(formatDay(p.earliestReturn))}.</p>` : ''}</div>
+    <div class="section"><h3>Mail</h3>
+      <label>Note ajoutée pour ce ramassage</label><textarea name="mailNote" rows="2" placeholder="Merci de passer avant 11 h.">${esc(o.mailNote ?? '')}</textarea>
+      <label>Texte personnalisé (remplace le bloc ; variables {date}, {linge}, {retour}…)</label><textarea name="mailText" rows="3">${esc(o.mailText ?? '')}</textarea>
+      <details${pending ? ' open' : ''}><summary>Aperçu du mail</summary><pre>${esc(preview.subject)}\n\n${esc(preview.text)}</pre></details></div>
+    <input type="hidden" name="skip" value="${o.skip ? 'on' : ''}">
+    <div class="actions"><button class="primary">${icon('check', 16)}Enregistrer</button><button formaction="/ramassage/retablir?${qs}" class="ghost">Tout rétablir</button></div>
+  </form>
+  ${log.length ? `<div class="section"><h3>Historique</h3><ul>${log.map((e) => `<li><span class="mut">${esc(dt(e.at, state.tz))}</span> · ${esc(e.kind)} · ${esc(e.subject)}</li>`).join('')}</ul></div>` : ''}`;
+  return page(ctx, `Ramassage du ${formatDay(p.date)}`, body);
 }
 
 /** Retire les ajustements portés par les autres réservations du même ramassage. */
@@ -651,13 +732,14 @@ async function postAdjust(env, ctx, form) {
   o.mailNote = String(form.get('mailNote') ?? '').trim().slice(0, 1000);
   o.mailText = String(form.get('mailText') ?? '').replace(/\r\n/g, '\n').trim().slice(0, 3000);
   o.skip = form.get('skip') === 'on';
+  const back = safeBack(form.get('back'));
   const empty = !Object.keys(items).length && o.returnMode === 'auto' && !o.mailNote && !o.mailText && !o.skip;
   dropSiblingOverrides(adjust, p, anchor);
   if (empty) delete adjust.overrides[anchor];
   else adjust.overrides[anchor] = { ...o, at: new Date().toISOString(), by: ctx.user };
   await saveAdjust(env, siteId, adjust);
   await saveConfig(env, await loadConfig(env), { by: ctx.user, what: `Ramassage du ${formatDay(p.date)} ajusté`, details: adjust.overrides[anchor] ?? null });
-  return redirect('/', `Ramassage du ${formatDay(p.date)} enregistré`);
+  return redirect(back, `Ramassage du ${formatDay(p.date)} enregistré`);
 }
 
 async function postResetAdjust(env, ctx) {
@@ -711,144 +793,195 @@ async function postSplit(env, ctx) {
   return redirect('/', 'Fusion annulée : les ramassages sont recalculés');
 }
 
-// --- Chronologie --------------------------------------------------------------------------
+// --- Planning --------------------------------------------------------------------------
 
 const DOW = ['di', 'lu', 'ma', 'me', 'je', 've', 'sa'];
 const dow = (d) => DOW[new Date(`${d}T12:00:00Z`).getUTCDay()];
 const pieces = (items) => Object.values(items).reduce((a, b) => a + b, 0);
+const SPANS = [7, 14, 30, 60];
+const toneColor = { neutral: 'var(--t-neutral-fg)', info: 'var(--t-info-fg)', ok: 'var(--t-ok-fg)', warn: 'var(--t-warn-fg)', bad: 'var(--t-bad-fg)' };
+const toneFill = { neutral: 'var(--t-neutral-bg)', info: 'var(--t-info-bg)', ok: 'var(--t-ok-bg)', warn: 'var(--t-warn-bg)', bad: 'var(--t-bad-bg)' };
 
-function ganttSvg(plan, days, today) {
-  const W = 34;
-  const L = 150;
-  const H = 26;
-  const rows = [...plan.properties.map((p) => ({ id: String(p.id), name: p.name })), { id: '_laundry', name: 'Blanchisserie' }];
-  const width = L + days.length * W;
-  const height = 34 + rows.length * H + 4;
-  const x = (d) => L + Math.round((Date.parse(d) - Date.parse(today)) / 86400000) * W;
-  const end = addDays(today, days.length);
+/** Frise : séjours par logement, ligne blanchisserie et bandes de stock, sur un même axe. */
+function planningSvg(state, windows, start, span, pendingSet) {
+  const { today, config } = state;
+  const W = span <= 7 ? 100 : span <= 14 ? 60 : span <= 30 ? 34 : 20;
+  const L = 180;
+  const width = L + span * W;
+  const dates = Array.from({ length: span }, (_, i) => addDays(start, i));
+  const x = (d) => L + Math.round((Date.parse(d) - Date.parse(start)) / 86400000) * W;
+  const end = addDays(start, span);
   const parts = [];
-  days.forEach((d, i) => {
-    const closed = closureOn(d.date, plan.rules);
-    const off = !isLaundryDay(d.date, plan.rules);
-    if (closed) parts.push(`<g><title>${esc(`Blanchisserie indisponible${closed.label ? ` : ${closed.label}` : ''}`)}</title><rect x="${L + i * W}" y="28" width="${W}" height="${rows.length * H}" fill="var(--warnbg)"/></g>`);
-    else if (off) parts.push(`<rect x="${L + i * W}" y="28" width="${W}" height="${rows.length * H}" fill="var(--bg)"/>`);
-    parts.push(`<text x="${L + i * W + W / 2}" y="12" text-anchor="middle" class="mutf">${dow(d.date)}</text><text x="${L + i * W + W / 2}" y="24" text-anchor="middle" ${d.date === today ? 'font-weight="700"' : 'class="mutf"'}>${Number(d.date.slice(8))}</text>`);
+  let y = 40;
+  // En-tête des jours
+  dates.forEach((d, i) => {
+    const big = span <= 30 || i % 2 === 0;
+    if (big) parts.push(`<text x="${L + i * W + W / 2}" y="16" text-anchor="middle" class="m">${dow(d)}</text><text x="${L + i * W + W / 2}" y="31" text-anchor="middle" class="${d === today ? 'h' : ''}"${d === today ? ' fill="var(--ll-accent-text)"' : ''}>${Number(d.slice(8))}</text>`);
   });
-  rows.forEach((r, j) => {
-    const y = 28 + j * H;
-    parts.push(`<line x1="0" x2="${width}" y1="${y + H}" y2="${y + H}" stroke="var(--line)"/><text x="6" y="${y + 17}">${esc(r.name.length > 22 ? `${r.name.slice(0, 21)}…` : r.name)}</text>`);
-    if (r.id === '_laundry') return;
-    for (const s of plan.stays.filter((st) => st.propertyId === r.id && st.departure > today && st.arrival < end)) {
-      const x1 = Math.max(L, x(s.arrival) + W / 2);
-      const x2 = Math.min(width, x(s.departure) + W / 2);
-      const label = `${s.setup.guests} pers.${s.setup.assumed ? ' ?' : ''}`;
-      parts.push(`<g><title>${esc(`Réservation ${s.id} : ${formatDay(s.arrival)} → ${formatDay(s.departure)}, ${s.setup.guests} pers. (${s.adults} ad., ${s.children} enf.)`)}</title>
-        <rect x="${x1}" y="${y + 4}" width="${Math.max(4, x2 - x1)}" height="${H - 8}" rx="5" fill="var(--infobg)" stroke="var(--info)"/>
-        ${x2 - x1 > 46 ? `<text x="${x1 + 6}" y="${y + 17}" fill="var(--info)">${esc(label)}</text>` : ''}</g>`);
+  const defs = `<defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--ll-closed)"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--ll-hatch)" stroke-width="3"/></pattern></defs>`;
+  for (const { plan, days } of windows) {
+    const { site } = plan;
+    const rowsStart = y;
+    const propRows = plan.properties.length;
+    const bandH = 30;
+    const items = config.items;
+    const blockH = 26 + propRows * 34 + 44 + 10 + items.length * bandH;
+    // Fond : jours non ouvrés, indisponibilités
+    dates.forEach((d, i) => {
+      const closed = closureOn(d, plan.rules);
+      if (closed) parts.push(`<rect x="${L + i * W}" y="${y}" width="${W}" height="${blockH}" fill="url(#hatch)"><title>${esc(`Blanchisserie indisponible${closed.label ? ` : ${closed.label}` : ''}`)}</title></rect>`);
+      else if (!isLaundryDay(d, plan.rules)) parts.push(`<rect x="${L + i * W}" y="${y}" width="${W}" height="${blockH}" fill="var(--ll-bg)"/>`);
+    });
+    parts.push(`<text x="12" y="${y + 17}" class="h">${esc(site.name)}</text>`);
+    y += 26;
+    for (const prop of plan.properties) {
+      parts.push(`<line x1="0" x2="${width}" y1="${y}" y2="${y}" stroke="var(--ll-line)"/><text x="12" y="${y + 21}">${esc(prop.name.length > 24 ? `${prop.name.slice(0, 23)}…` : prop.name)}</text>`);
+      for (const st of plan.stays.filter((v) => v.propertyId === String(prop.id) && v.departure > start && v.arrival < end)) {
+        const x1 = Math.max(L + 1, x(st.arrival) + W / 2);
+        const x2 = Math.min(width - 1, x(st.departure) + W / 2);
+        const label = `${st.setup.guests} pers.${st.setup.assumed ? ' ?' : ''}`;
+        parts.push(`<g><title>${esc(`Réservation ${st.id} · ${formatDay(st.arrival)} → ${formatDay(st.departure)} · ${st.setup.guests} pers. (${st.adults} ad., ${st.children} enf.)${st.setup.assumed ? ' · nombre inconnu' : ''}`)}</title>
+          <rect x="${x1}" y="${y + 6}" width="${Math.max(6, x2 - x1)}" height="22" rx="11" fill="var(--t-info-bg)" stroke="var(--t-info-fg)" stroke-width="1"${st.setup.assumed ? ' stroke-dasharray="4 3"' : ''}/>
+          ${x2 - x1 > 54 ? `<text x="${x1 + 10}" y="${y + 21}" fill="var(--t-info-fg)" font-weight="600">${esc(label)}</text>` : ''}</g>`);
+      }
+      for (const st of plan.stays.filter((v) => v.propertyId === String(prop.id) && v.prepDate >= start && v.prepDate < end && v.prepDate !== v.arrival)) {
+        parts.push(`<g><title>${esc(`Lits préparés le ${formatDay(st.prepDate)} pour la réservation ${st.id} : ${pieces(st.items)} pièces sorties du stock`)}</title><circle cx="${x(st.prepDate) + W / 2}" cy="${y + 17}" r="4" fill="var(--ll-card)" stroke="var(--ll-muted)" stroke-width="2"/></g>`);
+      }
+      y += 34;
     }
-    for (const s of plan.stays.filter((st) => st.propertyId === r.id && st.prepDate >= today && st.prepDate < end && st.prepDate !== st.arrival)) {
-      parts.push(`<g><title>${esc(`Lits préparés pour la réservation ${s.id} (${pieces(s.items)} pièces)`)}</title><circle cx="${x(s.prepDate) + W / 2}" cy="${y + H / 2}" r="3" fill="var(--mut)"/></g>`);
+    // Ligne blanchisserie
+    parts.push(`<line x1="0" x2="${width}" y1="${y}" y2="${y}" stroke="var(--ll-line)"/><text x="12" y="${y + 26}" font-weight="600">Blanchisserie</text>`);
+    for (const p of plan.pickups.filter((v) => v.date >= start && v.date < end || (v.returnBy && v.returnBy >= start && v.date < end))) {
+      const st = pickupState(p, today, { pending: pendingSet.has(`${site.id}:${p.date}`) });
+      const cx = x(p.date) + W / 2;
+      if (p.returnBy && p.returnBy > p.date) {
+        const rx = Math.min(x(p.returnBy) + W / 2, width - 2);
+        parts.push(`<line x1="${cx}" x2="${rx}" y1="${y + 22}" y2="${y + 22}" stroke="${toneColor[st.tone]}" stroke-dasharray="3 3" stroke-width="1.5"/>`);
+        if (p.returnBy < end) parts.push(`<g><title>${esc(`Retour du linge du ${formatDay(p.date)} au plus tard le ${formatDay(p.returnBy)}`)}</title><path d="M${rx - 7} ${y + 13} h14 l-7 10 z" fill="var(--t-info-fg)"/></g>`);
+      }
+      if (!p.announced && !p.skipped && p.departures.length && p.notifyBy >= start && p.notifyBy < end) {
+        const nx = x(p.notifyBy) + W / 2;
+        parts.push(`<g><title>${esc(`Annonce prévue le ${formatDay(p.notifyBy)}`)}</title><path d="M${nx} ${y + 15} l6 7 l-6 7 l-6 -7 z" fill="var(--ll-card)" stroke="var(--t-warn-fg)" stroke-width="2"/></g>`);
+      }
+      if (p.date < start || !p.anchor) continue;
+      const pw = Math.max(28, Math.min(W - 6, 76));
+      const label = W >= 56 ? `${pieces(p.items)}` : '';
+      const aria = `Ramassage du ${formatDay(p.date)}, ${st.label}, ${pieces(p.items)} pièces${p.returnBy ? `, retour avant le ${formatDay(p.returnBy)}` : ''}`;
+      parts.push(`<a href="/ramassage?site=${encodeURIComponent(site.id)}&anchor=${encodeURIComponent(p.anchor)}&back=/planning" data-drawer aria-label="${esc(aria)}"><title>${esc(aria)}</title>
+        <rect x="${cx - pw / 2}" y="${y + 10}" width="${pw}" height="24" rx="12" fill="${toneFill[st.tone]}" stroke="${toneColor[st.tone]}" stroke-width="1.5"${st.tone === 'neutral' ? ' stroke-dasharray="3 2"' : ''}/>
+        <path d="M${cx - (label ? 16 : 6)} ${y + 18} h8 v8 h-8 z M${cx - (label ? 8 : -2)} ${y + 21} h3 l2 2 v3 h-5 z" fill="${toneColor[st.tone]}"/>
+        ${label ? `<text x="${cx + 4}" y="${y + 26}" fill="${toneColor[st.tone]}" font-weight="700">${label}</text>` : ''}</a>`);
     }
-  });
-  const ly = 28 + (rows.length - 1) * H;
-  for (const p of plan.pickups.filter((pk) => pk.date >= today && pk.date < end)) {
-    const cx = x(p.date) + W / 2;
-    const color = p.skipped ? 'var(--mut)' : p.announced ? 'var(--ok)' : 'var(--warn)';
-    parts.push(`<g><title>${esc(`Ramassage du ${formatDay(p.date)} : ${pieces(p.items)} pièces${p.skipped ? ' (géré à la main)' : p.announced ? ' (annoncé)' : ''}`)}</title><path d="M${cx - 7} ${ly + 19} L${cx} ${ly + 6} L${cx + 7} ${ly + 19} Z" fill="${color}"/></g>`);
-    if (p.returnBy && p.returnBy < end) {
-      const rx = x(p.returnBy) + W / 2;
-      parts.push(`<line x1="${cx}" x2="${rx}" y1="${ly + 13}" y2="${ly + 13}" stroke="${color}" stroke-dasharray="3 3"/>`);
-      parts.push(`<g><title>${esc(`Retour du linge du ${formatDay(p.date)} au plus tard le ${formatDay(p.returnBy)}`)}</title><path d="M${rx - 7} ${ly + 7} L${rx} ${ly + 20} L${rx + 7} ${ly + 7} Z" fill="var(--info)"/></g>`);
+    y += 44;
+    // Bandes de stock
+    parts.push(`<line x1="0" x2="${width}" y1="${y}" y2="${y}" stroke="var(--ll-line)"/>`);
+    y += 10;
+    const reserve = plan.stockNow.reserve;
+    for (const it of items) {
+      const vals = days.map((d) => d.clean[it.key] ?? 0);
+      const r = reserve[it.key] ?? 0;
+      const max = Math.max(plan.stockNow.total[it.key] ?? 0, ...vals, r, 1);
+      const min = Math.min(0, ...vals);
+      const yy = (v) => y + 3 + (1 - (v - min) / (max - min || 1)) * (bandH - 8);
+      let path = `M${L},${yy(vals[0] ?? 0).toFixed(1)}`;
+      vals.forEach((v, i) => { path += `H${L + i * W}V${yy(v).toFixed(1)}H${L + (i + 1) * W}`; });
+      const lowMin = Math.min(...vals);
+      parts.push(`<text x="12" y="${y + 18}" class="m">${esc(it.label.length > 18 ? `${it.label.slice(0, 17)}…` : it.label)}</text>
+        <text x="${L - 8}" y="${y + 18}" text-anchor="end" font-weight="600" fill="${lowMin < 0 ? 'var(--t-bad-fg)' : lowMin < r ? 'var(--t-warn-fg)' : 'var(--ll-muted)'}">${lowMin}</text>`);
+      vals.forEach((v, i) => {
+        if (v < r) parts.push(`<rect x="${L + i * W}" y="${y + 1}" width="${W}" height="${bandH - 4}" fill="${v < 0 ? 'var(--t-bad-bg)' : 'var(--t-warn-bg)'}"/>`);
+      });
+      parts.push(`<line x1="${L}" x2="${width}" y1="${yy(r).toFixed(1)}" y2="${yy(r).toFixed(1)}" stroke="var(--t-warn-fg)" stroke-dasharray="3 3" stroke-width="1"/>
+        <path d="${path}" fill="none" stroke="var(--ll-accent)" stroke-width="1.75"/>`);
+      vals.forEach((v, i) => parts.push(`<rect x="${L + i * W}" y="${y}" width="${W}" height="${bandH}" fill="transparent"><title>${esc(`${it.label} · ${formatDay(dates[i])} · ${v} propre(s) en fin de journée (réserve ${r})`)}</title></rect>`));
+      y += bandH;
     }
-    if (!p.announced && !p.skipped && p.notifyBy >= today && p.notifyBy < end) {
-      parts.push(`<g><title>${esc(`Annonce prévue le ${formatDay(p.notifyBy)}`)}</title><rect x="${x(p.notifyBy) + W / 2 - 5}" y="${ly + 8}" width="10" height="10" rx="2" fill="none" stroke="var(--warn)" stroke-width="2"/></g>`);
-    }
+    y += 16;
+    parts.push(`<line x1="0" x2="${width}" y1="${y - 8}" y2="${y - 8}" stroke="var(--ll-line)" stroke-width="2"/>`);
+    void rowsStart;
   }
-  parts.push(`<line x1="${L + W / 2}" x2="${L + W / 2}" y1="28" y2="${28 + rows.length * H}" stroke="var(--bad)" stroke-width="1.5" stroke-dasharray="2 2"/>`);
-  return `<div class="gantt"><svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="Réservations et passages de la blanchisserie">${parts.join('')}</svg></div>
-    <div class="legend"><span><i style="background:var(--infobg);border:1px solid var(--info)"></i>séjour</span><span><i style="background:var(--mut);border-radius:50%"></i>lits préparés</span>
-    <span>▲ ramassage (<b style="color:var(--warn)">à annoncer</b> / <b style="color:var(--ok)">annoncé</b>)</span><span>□ annonce prévue</span><span><b style="color:var(--info)">▼</b> retour limite</span><span><i style="background:var(--bg);border:1px solid var(--line)"></i>jour non ouvré</span><span><i style="background:var(--warnbg);border:1px solid var(--warn)"></i>blanchisserie indisponible</span></div>`;
+  if (today >= start && today < end) parts.push(`<line x1="${x(today) + W / 2}" x2="${x(today) + W / 2}" y1="36" y2="${y - 8}" stroke="var(--ll-accent)" stroke-width="2" opacity=".6"/>`);
+  return `<div class="tl-wrap"><svg width="${width}" height="${y}" viewBox="0 0 ${width} ${y}" role="img" aria-label="Planning des séjours, des ramassages et du stock">${defs}${parts.join('')}</svg></div>`;
 }
 
-function sparkline(values, reserve, total) {
-  const w = 200;
-  const h = 56;
-  const max = Math.max(total, ...values, 1);
-  const min = Math.min(0, ...values);
-  const y = (v) => h - 4 - ((v - min) / (max - min || 1)) * (h - 8);
-  const step = values.length > 1 ? w / (values.length - 1) : w;
-  const pts = values.map((v, i) => `${(i * step).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
-  const dots = values.map((v, i) => (v < reserve ? `<circle cx="${(i * step).toFixed(1)}" cy="${y(v).toFixed(1)}" r="2.5" fill="${v < 0 ? 'var(--bad)' : 'var(--warn)'}"/>` : '')).join('');
-  return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><line x1="0" x2="${w}" y1="${y(reserve)}" y2="${y(reserve)}" stroke="var(--warn)" stroke-dasharray="4 3"/>
-    ${min < 0 ? `<line x1="0" x2="${w}" y1="${y(0)}" y2="${y(0)}" stroke="var(--bad)"/>` : ''}<polyline points="${pts}" fill="none" stroke="var(--acc)" stroke-width="2"/>${dots}</svg>`;
+const LEGEND = `<div class="legend"><span><i style="background:var(--t-info-bg);border:1px solid var(--t-info-fg);border-radius:6px"></i>séjour</span>
+  <span><i style="border:2px solid var(--ll-muted);border-radius:50%;width:10px"></i>lits préparés</span>
+  <span><i style="background:var(--t-warn-bg);border:1px solid var(--t-warn-fg);border-radius:6px"></i>ramassage à annoncer</span>
+  <span><i style="background:var(--t-info-bg);border:1px solid var(--t-info-fg);border-radius:6px"></i>annoncé</span>
+  <span>◇ annonce prévue</span><span style="color:var(--t-info-fg)">▼</span><span style="margin-left:-12px">retour limite</span>
+  <span><i style="background:var(--ll-bg);border:1px solid var(--ll-line)"></i>jour non ouvré</span><span><i style="background:repeating-linear-gradient(45deg,var(--ll-hatch) 0 3px,var(--ll-closed) 3px 6px)"></i>blanchisserie indisponible</span>
+  <span><i style="background:var(--t-warn-bg)"></i>stock sous la réserve</span><span><i style="background:var(--t-bad-bg)"></i>manque</span></div>`;
+
+function dayEvents(plan, d, items, today) {
+  const tag = (tone, ic, text, title = '') => chip(tone, ic, text, title);
+  const ev = [];
+  for (const st of d.departures) ev.push(tag('neutral', 'arrow', `Départ${plan.multi ? ` ${st.propertyName}` : ''} · ${st.setup.guests} pers.`));
+  for (const st of d.arrivals) ev.push(tag('info', 'home', `Arrivée${plan.multi ? ` ${st.propertyName}` : ''} · ${st.setup.guests} pers.${st.setup.assumed ? ' ?' : ''}`));
+  if (d.preps.length) ev.push(tag('neutral', 'shirt', `Lits préparés −${pieces(d.prepItems)}`, itemLines(d.prepItems, items).join(', ')));
+  for (const p of d.pickups) { const st = pickupState(p, today); ev.push(tag(st.tone, 'truck', `Ramassage ${pieces(p.items)} pièces · ${st.label}`, itemLines(p.items, items).join(', '))); }
+  if (d.returns.length) ev.push(tag('ok', 'undo', `Retour attendu +${pieces(d.returnItems)}`, itemLines(d.returnItems, items).join(', ')));
+  for (const p of d.deadlines) ev.push(tag('info', 'clock', `Retour limite (ramassage du ${formatDay(p.date)})`));
+  for (const p of d.announces) ev.push(tag('warn', 'send', `Annonce du ramassage du ${formatDay(p.date)}`));
+  const closedDay = closureOn(d.date, plan.rules);
+  if (closedDay && (d.date === today || closedDay.from === d.date)) ev.push(tag('warn', 'pause', `Blanchisserie indisponible jusqu’au ${formatDay(closedDay.to)}${closedDay.label ? ` (${closedDay.label})` : ''}`));
+  for (const a of d.alerts) ev.push(tag(a.level, 'alert', a.text));
+  return ev;
 }
 
 async function pageTimeline(env, ctx) {
   const state = await loadState(env).catch((err) => ({ error: err }));
-  if (state.error) return page(ctx, 'Chronologie', `<h1>Chronologie</h1><div class="card bad">${esc(lodgifyErrorText(state.error.message))}</div>`);
-  const { plans, today, config } = state;
-  if (!plans.length) return page(ctx, 'Chronologie', '<h1>Chronologie</h1><div class="card mut">Aucun lieu configuré.</div>');
+  if (state.error) return page(ctx, 'Planning', `<div class="head"><h1>Planning</h1></div><div class="card t-bad">${esc(lodgifyErrorText(state.error.message))}</div>`);
+  const { plans, today, config, registry } = state;
+  if (!plans.length) return page(ctx, 'Planning', '<div class="head"><h1>Planning</h1></div><div class="card mut">Aucun lieu configuré.</div>');
   const q = ctx.url.searchParams;
-  const plan = plans.find((p) => p.site.id === q.get('site')) ?? plans[0];
-  const horizon = [14, 28, 42, 60].includes(Number(q.get('jours'))) ? Number(q.get('jours')) : 28;
-  const allDays = q.get('tous') === '1';
+  const span = SPANS.includes(Number(q.get('jours'))) ? Number(q.get('jours')) : 14;
+  const offset = Math.max(0, Math.min(365, Number.parseInt(q.get('debut'), 10) || 0));
+  const view = ['frise', 'tableau', 'liste'].includes(q.get('vue')) ? q.get('vue') : 'frise';
+  const siteFilter = q.get('site');
+  const shown = siteFilter ? plans.filter((pl) => pl.site.id === siteFilter) : plans;
+  const start = addDays(today, offset);
   const items = config.items;
   const labels = Object.fromEntries(items.map((i) => [i.key, i.label]));
-  const days = dailyProjection(plan, today, horizon, labels);
-  const reserve = plan.stockNow.reserve;
+  const windows = shown.map((plan) => ({ plan, days: dailyProjection(plan, today, offset + span, labels).slice(offset) }));
+  const pendingSet = new Set(plans.flatMap((pl) => classifyChanges(pl, registry).corrections.map((p) => `${pl.site.id}:${p.date}`)));
   const link = (extra) => {
-    const u = new URLSearchParams({ site: plan.site.id, jours: String(horizon), ...(allDays ? { tous: '1' } : {}), ...extra });
-    return `/chronologie?${u}`;
+    const u = new URLSearchParams({ jours: String(span), debut: String(offset), vue: view, ...(siteFilter ? { site: siteFilter } : {}), ...extra });
+    if (u.get('debut') === '0') u.delete('debut');
+    return `/planning?${u}`;
   };
-  const chips = (list) => `<div class="chips">${list.join('')}</div>`;
-  const siteChips = plans.length > 1 ? chips(plans.map((p) => `<a class="btn" style="${p === plan ? 'background:var(--infobg);color:var(--info)' : ''}" href="${link({ site: p.site.id })}">${esc(p.site.name)}</a>`)) : '';
-  const horizonChips = chips([14, 28, 42, 60].map((n) => `<a class="btn" style="${n === horizon ? 'background:var(--infobg);color:var(--info)' : ''}" href="${link({ jours: String(n) })}">${n} jours</a>`));
-
-  const small = items.map((i) => {
-    const values = days.map((d) => d.clean[i.key] ?? 0);
-    const minV = Math.min(...values);
-    const minDay = days[values.indexOf(minV)];
-    const cls = minV < 0 ? 'negc' : minV < (reserve[i.key] ?? 0) ? 'lowc' : '';
-    return `<div class="card"><div class="row" style="justify-content:space-between"><b style="font-size:13px">${esc(i.label)}</b>
-      <span class="mut ${cls}" title="minimum sur la période">min ${minV}${minV < (reserve[i.key] ?? 0) ? ` le ${esc(formatDay(minDay.date))}` : ''}</span></div>
-      ${sparkline(values, reserve[i.key] ?? 0, plan.stockNow.total[i.key] ?? 0)}
-      <div class="mut" style="font-size:11px">réserve ${reserve[i.key] ?? 0} · total ${plan.stockNow.total[i.key] ?? 0}</div></div>`;
-  }).join('');
-
-  const tag = (cls, text, title = '') => `<span class="${cls}"${title ? ` title="${esc(title)}"` : ''}>${esc(text)}</span>`;
-  const rows = days.filter((d) => allDays || d.date === today || closureOn(d.date, plan.rules)?.from === d.date || d.arrivals.length || d.departures.length || d.preps.length || d.pickups.length
-    || d.returns.length || d.deadlines.length || d.announces.length || d.alerts.length).map((d) => {
-    const ev = [];
-    for (const s of d.departures) ev.push(tag('info', `Départ ${plan.multi ? `${s.propertyName} ` : ''}(${s.setup.guests} pers.)`));
-    for (const s of d.arrivals) ev.push(tag('info', `Arrivée ${plan.multi ? `${s.propertyName} ` : ''}(${s.setup.guests} pers.${s.setup.assumed ? ', inconnu' : ''})`));
-    if (d.preps.length) ev.push(tag('warn', `Lits préparés −${pieces(d.prepItems)}`, itemLines(d.prepItems, items).join(', ')));
-    for (const p of d.pickups) ev.push(tag(p.skipped ? 'info' : p.announced ? 'ok' : 'warn', `Ramassage ${pieces(p.items)} pièces${p.skipped ? ' (à la main)' : p.announced ? ' (annoncé)' : ''}`, itemLines(p.items, items).join(', ')));
-    if (d.returns.length) ev.push(tag('ok', `Retour attendu +${pieces(d.returnItems)}`, itemLines(d.returnItems, items).join(', ')));
-    for (const p of d.deadlines) ev.push(tag('bad', `Retour limite (ramassage du ${formatDay(p.date)})`));
-    for (const p of d.announces) ev.push(tag('warn', `Annonce du ramassage du ${formatDay(p.date)}`));
-    const closedDay = closureOn(d.date, plan.rules);
-    if (closedDay && (d.date === today || closedDay.from === d.date)) ev.push(tag('warn', `Blanchisserie indisponible jusqu’au ${formatDay(closedDay.to)}${closedDay.label ? ` (${closedDay.label})` : ''}`));
-    for (const a of d.alerts) ev.push(tag(a.level, `⚠ ${a.text}`));
-    const cells = items.map((i) => {
-      const v = d.clean[i.key] ?? 0;
-      return `<td class="n ${v < 0 ? 'negc' : v < (reserve[i.key] ?? 0) ? 'lowc' : ''}">${v}</td>`;
-    }).join('');
-    const off = !isLaundryDay(d.date, plan.rules);
-    return `<tr class="${d.alerts.length ? 'alert' : ''}"><td class="sticky"${off ? ' style="color:var(--mut)"' : ''}><b>${dow(d.date)} ${Number(d.date.slice(8))}/${Number(d.date.slice(5, 7))}</b>${d.date === today ? ' <span class="badge info">auj.</span>' : ''}</td>
-      <td class="ev">${ev.join('') || '<span class="mut">—</span>'}</td>${cells}</tr>`;
-  }).join('');
-
-  const alertDays = days.filter((d) => d.alerts.length);
-  return page(ctx, 'Chronologie', `<h1>Chronologie</h1>
-    <p class="sub">Réservations, linge consommé, passages de la blanchisserie et stock propre projeté en fin de journée, du ${esc(formatDay(today))} au ${esc(formatDay(addDays(today, horizon - 1)))}. Hypothèse : chaque lot revient à sa date limite (sinon au délai convenu, ou 7 jours après le ramassage).</p>
-    ${siteChips}${horizonChips}
-    ${alertDays.length ? `<div class="card bad"><b>${alertDays.length} jour(s) en alerte</b> : ${alertDays.slice(0, 6).map((d) => `${esc(formatDay(d.date))} (${esc(d.alerts.map((a) => a.text).join(' ; '))})`).join(' · ')}${alertDays.length > 6 ? '…' : ''}</div>` : '<div class="card ok">Aucune alerte de stock sur la période.</div>'}
-    <h2>Planning</h2><div class="card">${ganttSvg(plan, days, today)}</div>
-    <h2>Stock propre projeté</h2><div class="small">${small}</div>
-    <h2>Jour par jour</h2>
-    <div class="row"><a class="btn" href="${link({ tous: allDays ? '0' : '1' })}">${allDays ? 'Seulement les jours avec événement' : 'Afficher tous les jours'}</a></div>
-    <div class="card scroll tl" style="margin-top:10px"><table><tr><th class="sticky">Jour</th><th>Événements</th>${items.map((i) => `<th class="n" title="${esc(i.label)}">${esc(i.label.length > 12 ? `${i.label.slice(0, 11)}…` : i.label)}</th>`).join('')}</tr>${rows}</table></div>
-    <p class="mut">Chiffres : stock propre en fin de journée. <span style="color:var(--warn);font-weight:600">Orange</span> : sous la réserve. <span style="color:var(--bad);font-weight:700">Rouge</span> : manque.</p>`);
+  const seg = (list) => `<div class="seg">${list.map(([href, label, on, key]) => `<a href="${href}" class="${on ? 'on' : ''}"${key ? ` data-key="${key}"` : ''}>${label}</a>`).join('')}</div>`;
+  const toolbar = `<div class="row" style="margin-bottom:12px">
+    ${seg([[link({ debut: String(Math.max(0, offset - span)) }), icon('arrow', 16).replace('<svg', '<svg style="transform:rotate(180deg)"'), false, 'ArrowLeft'], [link({ debut: '0' }), 'Aujourd’hui', offset === 0, 't'], [link({ debut: String(offset + span) }), icon('arrow', 16), false, 'ArrowRight']])}
+    ${seg(SPANS.map((n) => [link({ jours: String(n) }), `${n} j`, n === span]))}
+    ${seg([[link({ vue: 'frise' }), 'Frise', view === 'frise'], [link({ vue: 'liste' }), 'Liste', view === 'liste'], [link({ vue: 'tableau' }), 'Tableau', view === 'tableau']])}
+    ${plans.length > 1 ? seg([[link({ site: '' }).replace(/&?site=/, ''), 'Tous les lieux', !siteFilter], ...plans.map((pl) => [link({ site: pl.site.id }), esc(pl.site.name), siteFilter === pl.site.id])]) : ''}
+  </div>`;
+  const alertDays = windows.flatMap(({ plan, days }) => days.filter((d) => d.alerts.length).map((d) => ({ plan, d })));
+  const banner = alertDays.length
+    ? `<div class="card t-bad"><div class="row">${icon('alert', 18)}<b>${alertDays.length} jour(s) en alerte</b><span>${[...new Set(alertDays.map(({ d }) => formatDay(d.date)))].slice(0, 6).map(esc).join(' · ')}</span></div>
+      <details style="margin-top:6px"><summary style="color:inherit">Détail</summary><ul style="margin:6px 0 0">${alertDays.map(({ plan, d }) => `<li><b>${esc(formatDay(d.date))}${plans.length > 1 ? ` · ${esc(plan.site.name)}` : ''}</b> : ${esc(d.alerts.map((a) => a.text).join(' ; '))}</li>`).join('')}</ul></details></div>`
+    : `<div class="card t-ok row">${icon('check', 18)}<b>Aucune alerte de stock sur la période.</b></div>`;
+  let content;
+  if (view === 'frise') {
+    content = `<div class="card flat" style="padding:8px 0 4px">${planningSvg(state, windows, start, span, pendingSet)}</div>${LEGEND}
+      <p class="mut small">Clique un ramassage pour l’ouvrir. Survole une bande de stock pour la valeur du jour. Hypothèse : chaque lot revient à sa date limite (sinon au délai convenu, ou 7 jours après le ramassage).</p>`;
+  } else if (view === 'liste') {
+    content = windows.map(({ plan, days }) => `${plans.length > 1 ? `<h2>${esc(plan.site.name)}</h2>` : ''}<div class="card flat daylist">${days.map((d) => {
+      const ev = dayEvents(plan, d, items, today);
+      if (!ev.length && d.date !== today) return '';
+      return `<div class="day">${dateBox(d.date, today)}<div class="grow ev">${ev.join('') || '<span class="mut">Rien de prévu</span>'}</div></div>`;
+    }).join('')}</div>`).join('');
+  } else {
+    content = windows.map(({ plan, days }) => {
+      const reserve = plan.stockNow.reserve;
+      const rows = days.map((d) => {
+        const cells = items.map((i) => { const v = d.clean[i.key] ?? 0; return `<td class="n ${v < 0 ? 'negc' : v < (reserve[i.key] ?? 0) ? 'lowc' : ''}">${v}</td>`; }).join('');
+        return `<tr><td style="white-space:nowrap"><b>${dow(d.date)} ${Number(d.date.slice(8))}/${Number(d.date.slice(5, 7))}</b></td><td><div class="ev row" style="gap:4px">${dayEvents(plan, d, items, today).join('')}</div></td>${cells}</tr>`;
+      }).join('');
+      return `${plans.length > 1 ? `<h2>${esc(plan.site.name)}</h2>` : ''}<div class="card flat scroll"><table><tr><th>Jour</th><th>Événements</th>${items.map((i) => `<th class="n" title="${esc(i.label)}">${esc(i.label.length > 10 ? `${i.label.slice(0, 9)}…` : i.label)}</th>`).join('')}</tr>${rows}</table></div>`;
+    }).join('') + '<p class="mut small">Chiffres : stock propre en fin de journée. Orange : sous la réserve. Rouge : manque.</p>';
+  }
+  return page(ctx, 'Planning', `<div class="head"><div><h1>Planning</h1><p class="sub">Du ${esc(formatDay(start))} au ${esc(formatDay(addDays(start, span - 1)))}</p></div></div>${toolbar}${banner}${content}`);
 }
 
 // --- Calendrier -------------------------------------------------------------------------
@@ -911,6 +1044,9 @@ async function pageSettings(env, ctx) {
       <div><label>Annonces jusqu’à (heure, exclue)</label>${num('sendUntil', g.sendUntil, 'max="24"')}</div>
     </div>
     <label class="inline" style="margin-top:12px"><input type="checkbox" name="includeTentative" ${g.includeTentative ? 'checked' : ''}> Compter aussi les réservations provisoires (tentative)</label>
+    <h3 style="margin-top:18px">Correctifs</h3><p class="mut" style="margin:4px 0">Quand un ramassage déjà annoncé change (réservation, ajustement, fusion).</p>
+    <label class="inline"><input type="radio" name="correctionMode" value="auto" ${g.correctionMode !== 'review' ? 'checked' : ''}> Envoyés automatiquement au passage suivant</label><br>
+    <label class="inline"><input type="radio" name="correctionMode" value="review" ${g.correctionMode === 'review' ? 'checked' : ''}> À valider : ils attendent dans « À faire » jusqu’à ce que tu cliques sur « Envoyer le correctif » (les annulations restent automatiques)</label>
     <div class="actions"><button class="primary">Enregistrer</button></div></form>`);
 }
 
@@ -923,6 +1059,7 @@ async function postSettings(env, ctx, form) {
     sendFrom: form.get('sendFrom'),
     sendUntil: form.get('sendUntil'),
     includeTentative: form.get('includeTentative') === 'on',
+    correctionMode: form.get('correctionMode') === 'review' ? 'review' : 'auto',
   };
   await saveConfig(env, config, { by: ctx.user, what: 'Réglages généraux', details: config.general });
   return redirect('/reglages', 'Réglages enregistrés');
@@ -956,6 +1093,16 @@ async function postRun(env, ctx) {
   }
 }
 
+async function postSendNow(env, ctx) {
+  try {
+    const r = await sendPickupNow(env, { siteId: ctx.url.searchParams.get('site'), anchor: ctx.url.searchParams.get('anchor') });
+    await saveConfig(env, await loadConfig(env), { by: ctx.user, what: `${r.kind === 'correctif' ? 'Correctif' : 'Annonce'} envoyé à la main : ramassage du ${formatDay(r.date)}` });
+    return redirect('/', `${r.kind === 'correctif' ? 'Correctif' : 'Annonce'} envoyé : ramassage du ${formatDay(r.date)}`);
+  } catch (err) {
+    return redirect('/', err.message, 'err');
+  }
+}
+
 async function postForget(env, ctx, form) {
   const key = String(form.get('key') ?? '');
   if (!/^[\w-]+:\d{4}-\d{2}-\d{2}$/.test(key)) return redirect('/', 'Ramassage inconnu', 'err');
@@ -970,13 +1117,16 @@ export const DEFAULT_DOCS_URL = 'https://github.com/kemathy/ha-lodgify-laundry-a
 
 export async function handleUi(request, env, _workerCtx, baseCtx) {
   const ctx = { ...baseCtx, docsUrl: env.DOCS_URL || DEFAULT_DOCS_URL };
+  ctx.partial = ctx.url.searchParams.get('partial') === '1';
   const route = `${request.method} ${ctx.url.pathname}`;
   const form = request.method === 'POST' ? await request.formData().catch(() => new FormData()) : null;
   if (form) await clearCalendarCache(env).catch(() => {});
   switch (route) {
     case 'GET /': return pageState(env, ctx);
+    case 'GET /planning': return pageTimeline(env, ctx);
     case 'GET /chronologie': return pageTimeline(env, ctx);
     case 'GET /stock': return pageStock(env, ctx);
+    case 'GET /configuration': return pageConfigHub(env, ctx);
     case 'POST /stock': return postStock(env, ctx, form);
     case 'GET /logements': return pageProperties(env, ctx);
     case 'POST /logements': return postProperty(env, ctx, form);
@@ -1004,6 +1154,7 @@ export async function handleUi(request, env, _workerCtx, baseCtx) {
     case 'GET /journal': return pageJournal(env, ctx);
     case 'POST /actions/run': return postRun(env, ctx);
     case 'POST /actions/forget': return postForget(env, ctx, form);
+    case 'POST /actions/envoyer': return postSendNow(env, ctx);
     case 'GET /api/plan':
       return new Response(JSON.stringify(await runPipeline(env, { dryRun: true }), null, 2), {
         headers: { 'content-type': 'application/json; charset=utf-8' },
