@@ -272,6 +272,17 @@ describe('interface', () => {
     expect(storedConfig(e).calc).toMatchObject({ pairAdults: true, smallGroupOneDouble: true, fillOrder: 'singles', unknownGuests: 0 });
   });
 
+  it('affiche la chronologie', async () => {
+    const html = await (await get(makeEnv(), '/chronologie?jours=14')).text();
+    expect(html).toContain('<h1>Chronologie</h1>');
+    expect(html).toContain('<svg');
+    expect(html).toContain('Ramassage 41 pièces');
+    expect(html).toContain('Départ (4 pers.)');
+    expect(html).toContain('Stock propre projeté');
+    const all = await (await get(makeEnv(), '/chronologie?jours=14&tous=1')).text();
+    expect((all.match(/<tr class=/g) || []).length).toBe(14);
+  });
+
   it('ajuste un ramassage depuis sa page', async () => {
     const e = makeEnv();
     const html = await (await get(e, '/ramassage?site=pins&anchor=1')).text();

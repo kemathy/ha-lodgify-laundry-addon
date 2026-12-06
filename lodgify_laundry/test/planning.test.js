@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_ITEMS } from '../src/config.js';
 import { normalizeBooking } from '../src/linen.js';
-import { duePickups, itemLines, planSite, renderPickupCancellation, renderPickups, reserveItems, stayItems, staySetup } from '../src/planning.js';
+import { dailyProjection, duePickups, itemLines, planSite, renderPickupCancellation, renderPickups, reserveItems, stayItems, staySetup } from '../src/planning.js';
 import { property, site } from './fixtures.js';
 import { raw } from './helpers.js';
 
@@ -226,5 +226,29 @@ describe('modèles de mail', () => {
     expect(msg.text).toContain('Code portail : 1234.');
     expect(msg.text).toContain('Le lundi 14 décembre, juste les serviettes.');
     expect(msg.html).toContain('<p>Voici le planning.</p>');
+  });
+});
+
+describe('chronologie', () => {
+  it('projette le stock propre jour par jour avec les événements et les alertes', () => {
+    const r = plan([A, B, C, D]);
+    const days = dailyProjection(r, TODAY, 21, { torchon: 'Torchon' });
+    expect(days).toHaveLength(21);
+    const day = (d) => days.find((x) => x.date === d);
+    expect(day('2026-12-04').departures.map((s) => s.id)).toEqual(['1']);
+    expect(day('2026-12-04').arrivals.map((s) => s.id)).toEqual(['2']);
+    expect(day('2026-12-07').pickups[0].date).toBe('2026-12-07');
+    expect(day('2026-12-11').deadlines.map((p) => p.date)).toEqual(['2026-12-07']);
+    expect(day('2026-12-11').returns).toHaveLength(1);
+    expect(day('2026-12-11').returnItems.torchon).toBe(6);
+    expect(day('2026-12-13').preps.map((s) => s.id)).toEqual(['4']);
+    expect(day('2026-12-13').prepItems.torchon).toBe(3);
+    expect(day('2026-12-03').clean.torchon).toBe(r.stockNow.clean.torchon);
+    const tight = plan([raw(1, '2026-12-04', '2026-12-05', { adults: 8 }), raw(2, '2026-12-05', '2026-12-06', { adults: 8 })], {
+      site: site('pins', { stock: { grande: 10, petite: 40, parure160: 9, drap160: 9, taie: 9, parure90: 9, drap90: 9, main: 9, tapis: 9, torchon: 9 } }),
+    });
+    const alerts = dailyProjection(tight, TODAY, 7, { grande: 'Grande serviette' }).find((d) => d.date === '2026-12-05').alerts;
+    expect(alerts[0]).toEqual({ level: 'bad', text: 'stock insuffisant : Grande serviette' });
+    expect(day('2026-12-10').announces.map((p) => p.date)).toEqual(['2026-12-14']);
   });
 });

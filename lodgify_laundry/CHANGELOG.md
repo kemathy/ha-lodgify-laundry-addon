@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.0
+
+- Nouvelle page Chronologie : planning des séjours et des passages de la
+  blanchisserie, stock propre projeté par article (courbes), tableau jour par
+  jour (réservations, linge consommé, ramassages, retours, annonces, alertes).
+
 ## 1.1.0
 
 - Calculs : option « un adulte et un enfant peuvent partager un lit double ».

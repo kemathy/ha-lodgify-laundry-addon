@@ -12,7 +12,8 @@ enregistré dans [Lodgify](https://www.lodgify.com) :
 - gère **plusieurs logements**, regroupés en lieux (une adresse = un stock,
   une blanchisserie) ;
 - s'utilise depuis une **interface web** intégrée à Home Assistant : état,
-  stock, logements, lieux, articles, règles de calcul, calendrier, journal ;
+  chronologie (séjours, stock projeté, alertes), stock, logements, lieux,
+  articles, règles de calcul, calendrier, journal ;
 - publie un **calendrier** pour l'intégration « Calendrier distant » ;
 - envoie un signal à **healthchecks.io** à chaque passage horaire.
 

@@ -31,8 +31,8 @@ import {
   tracked,
 } from './app.js';
 import { clearCalendarCache, createToken, listTokens, revokeToken } from './calendar.js';
-import { esc, formatDay } from './linen.js';
-import { TEMPLATE_VARS, itemLines, renderPickups, stayItems, staySetup } from './planning.js';
+import { addDays, esc, formatDay, isLaundryDay } from './linen.js';
+import { TEMPLATE_VARS, dailyProjection, itemLines, renderPickups, stayItems, staySetup } from './planning.js';
 
 // --- Gabarit ---------------------------------------------------------------------
 
@@ -43,7 +43,7 @@ const CSS = `
 --ok:#8fd694;--okbg:#1d3320;--warn:#f0c46c;--warnbg:#3a2e14;--bad:#f29a9a;--badbg:#3b1d1d;--info:#9cc4f2;--infobg:#17283c}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
 header{background:var(--card);border-bottom:1px solid var(--line)}header .in{max-width:960px;margin:0 auto;padding:10px 16px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}
-header b{font-size:16px;margin-right:8px}nav{display:flex;flex-wrap:wrap;gap:4px}nav a{color:var(--txt);text-decoration:none;padding:5px 10px;border-radius:8px;font-size:14px}
+header b{font-size:16px;margin-right:4px}nav{display:flex;flex-wrap:wrap;gap:4px}nav a{color:var(--txt);text-decoration:none;padding:5px 10px;border-radius:8px;font-size:14px}
 nav a.on{background:var(--infobg);color:var(--info);font-weight:600}nav a:hover{background:var(--bg)}
 main{max-width:960px;margin:0 auto;padding:18px 16px 48px}h1{font-size:21px;font-weight:600;margin:0 0 4px}h2{font-size:17px;font-weight:600;margin:26px 0 10px}
 h3{font-size:15px;font-weight:600;margin:0}.sub{color:var(--mut);font-size:13px;margin:0 0 14px}
@@ -68,10 +68,18 @@ a.btn{display:inline-block;font-weight:600;border:1px solid var(--line);backgrou
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0}.chips label{display:inline-flex;align-items:center;gap:6px;margin:0;border:1px solid var(--line);border-radius:999px;padding:5px 12px;color:var(--txt);font-size:14px;cursor:pointer;background:var(--card)}
 .chips label:has(input:checked){background:var(--infobg);border-color:var(--info);color:var(--info);font-weight:600}.chips input{width:auto;margin:0}
 tr.changed td{background:var(--warnbg)}
+.gantt{overflow-x:auto;-webkit-overflow-scrolling:touch}.gantt svg{display:block}.gantt text{font:11px system-ui,sans-serif;fill:var(--txt)}
+.gantt .mutf{fill:var(--mut)}.small{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px}
+.small .card{padding:10px 12px;margin:0}.small svg{width:100%;height:56px;display:block}
+.tl td,.tl th{white-space:nowrap}.tl td.ev{white-space:normal;min-width:220px}.tl .sticky{position:sticky;left:0;background:var(--card);z-index:1}
+.tl td.lowc{color:var(--warn);font-weight:600}.tl td.negc{color:var(--bad);font-weight:700;background:var(--badbg)}.tl tr.alert td.sticky{box-shadow:inset 3px 0 var(--bad)}
+.ev span{display:inline-block;margin:1px 4px 1px 0;padding:1px 7px;border-radius:999px;font-size:12px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:var(--mut);margin:6px 0}.legend i{display:inline-block;width:12px;height:10px;border-radius:3px;margin-right:4px;vertical-align:middle}
 footer{max-width:960px;margin:0 auto;padding:0 16px 30px;color:var(--mut);font-size:12px}footer a{color:var(--mut)}`;
 
 const NAV = [
   ['/', 'État'],
+  ['/chronologie', 'Chronologie'],
   ['/stock', 'Stock'],
   ['/logements', 'Logements'],
   ['/lieux', 'Lieux'],
@@ -658,6 +666,142 @@ async function postSplit(env, ctx) {
   return redirect('/', 'Fusion annulée : les ramassages sont recalculés');
 }
 
+// --- Chronologie --------------------------------------------------------------------------
+
+const DOW = ['di', 'lu', 'ma', 'me', 'je', 've', 'sa'];
+const dow = (d) => DOW[new Date(`${d}T12:00:00Z`).getUTCDay()];
+const pieces = (items) => Object.values(items).reduce((a, b) => a + b, 0);
+
+function ganttSvg(plan, days, today) {
+  const W = 34;
+  const L = 150;
+  const H = 26;
+  const rows = [...plan.properties.map((p) => ({ id: String(p.id), name: p.name })), { id: '_laundry', name: 'Blanchisserie' }];
+  const width = L + days.length * W;
+  const height = 34 + rows.length * H + 4;
+  const x = (d) => L + Math.round((Date.parse(d) - Date.parse(today)) / 86400000) * W;
+  const end = addDays(today, days.length);
+  const parts = [];
+  days.forEach((d, i) => {
+    const off = !isLaundryDay(d.date, plan.rules);
+    if (off) parts.push(`<rect x="${L + i * W}" y="28" width="${W}" height="${rows.length * H}" fill="var(--bg)"/>`);
+    parts.push(`<text x="${L + i * W + W / 2}" y="12" text-anchor="middle" class="mutf">${dow(d.date)}</text><text x="${L + i * W + W / 2}" y="24" text-anchor="middle" ${d.date === today ? 'font-weight="700"' : 'class="mutf"'}>${Number(d.date.slice(8))}</text>`);
+  });
+  rows.forEach((r, j) => {
+    const y = 28 + j * H;
+    parts.push(`<line x1="0" x2="${width}" y1="${y + H}" y2="${y + H}" stroke="var(--line)"/><text x="6" y="${y + 17}">${esc(r.name.length > 22 ? `${r.name.slice(0, 21)}…` : r.name)}</text>`);
+    if (r.id === '_laundry') return;
+    for (const s of plan.stays.filter((st) => st.propertyId === r.id && st.departure > today && st.arrival < end)) {
+      const x1 = Math.max(L, x(s.arrival) + W / 2);
+      const x2 = Math.min(width, x(s.departure) + W / 2);
+      const label = `${s.setup.guests} pers.${s.setup.assumed ? ' ?' : ''}`;
+      parts.push(`<g><title>${esc(`Réservation ${s.id} : ${formatDay(s.arrival)} → ${formatDay(s.departure)}, ${s.setup.guests} pers. (${s.adults} ad., ${s.children} enf.)`)}</title>
+        <rect x="${x1}" y="${y + 4}" width="${Math.max(4, x2 - x1)}" height="${H - 8}" rx="5" fill="var(--infobg)" stroke="var(--info)"/>
+        ${x2 - x1 > 46 ? `<text x="${x1 + 6}" y="${y + 17}" fill="var(--info)">${esc(label)}</text>` : ''}</g>`);
+    }
+    for (const s of plan.stays.filter((st) => st.propertyId === r.id && st.prepDate >= today && st.prepDate < end && st.prepDate !== st.arrival)) {
+      parts.push(`<g><title>${esc(`Lits préparés pour la réservation ${s.id} (${pieces(s.items)} pièces)`)}</title><circle cx="${x(s.prepDate) + W / 2}" cy="${y + H / 2}" r="3" fill="var(--mut)"/></g>`);
+    }
+  });
+  const ly = 28 + (rows.length - 1) * H;
+  for (const p of plan.pickups.filter((pk) => pk.date >= today && pk.date < end)) {
+    const cx = x(p.date) + W / 2;
+    const color = p.skipped ? 'var(--mut)' : p.announced ? 'var(--ok)' : 'var(--warn)';
+    parts.push(`<g><title>${esc(`Ramassage du ${formatDay(p.date)} : ${pieces(p.items)} pièces${p.skipped ? ' (géré à la main)' : p.announced ? ' (annoncé)' : ''}`)}</title><path d="M${cx - 7} ${ly + 19} L${cx} ${ly + 6} L${cx + 7} ${ly + 19} Z" fill="${color}"/></g>`);
+    if (p.returnBy && p.returnBy < end) {
+      const rx = x(p.returnBy) + W / 2;
+      parts.push(`<line x1="${cx}" x2="${rx}" y1="${ly + 13}" y2="${ly + 13}" stroke="${color}" stroke-dasharray="3 3"/>`);
+      parts.push(`<g><title>${esc(`Retour du linge du ${formatDay(p.date)} au plus tard le ${formatDay(p.returnBy)}`)}</title><path d="M${rx - 7} ${ly + 7} L${rx} ${ly + 20} L${rx + 7} ${ly + 7} Z" fill="var(--info)"/></g>`);
+    }
+    if (!p.announced && !p.skipped && p.notifyBy >= today && p.notifyBy < end) {
+      parts.push(`<g><title>${esc(`Annonce prévue le ${formatDay(p.notifyBy)}`)}</title><rect x="${x(p.notifyBy) + W / 2 - 5}" y="${ly + 8}" width="10" height="10" rx="2" fill="none" stroke="var(--warn)" stroke-width="2"/></g>`);
+    }
+  }
+  parts.push(`<line x1="${L + W / 2}" x2="${L + W / 2}" y1="28" y2="${28 + rows.length * H}" stroke="var(--bad)" stroke-width="1.5" stroke-dasharray="2 2"/>`);
+  return `<div class="gantt"><svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="Réservations et passages de la blanchisserie">${parts.join('')}</svg></div>
+    <div class="legend"><span><i style="background:var(--infobg);border:1px solid var(--info)"></i>séjour</span><span><i style="background:var(--mut);border-radius:50%"></i>lits préparés</span>
+    <span>▲ ramassage (<b style="color:var(--warn)">à annoncer</b> / <b style="color:var(--ok)">annoncé</b>)</span><span>□ annonce prévue</span><span><b style="color:var(--info)">▼</b> retour limite</span><span><i style="background:var(--bg);border:1px solid var(--line)"></i>jour non ouvré</span></div>`;
+}
+
+function sparkline(values, reserve, total) {
+  const w = 200;
+  const h = 56;
+  const max = Math.max(total, ...values, 1);
+  const min = Math.min(0, ...values);
+  const y = (v) => h - 4 - ((v - min) / (max - min || 1)) * (h - 8);
+  const step = values.length > 1 ? w / (values.length - 1) : w;
+  const pts = values.map((v, i) => `${(i * step).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
+  const dots = values.map((v, i) => (v < reserve ? `<circle cx="${(i * step).toFixed(1)}" cy="${y(v).toFixed(1)}" r="2.5" fill="${v < 0 ? 'var(--bad)' : 'var(--warn)'}"/>` : '')).join('');
+  return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><line x1="0" x2="${w}" y1="${y(reserve)}" y2="${y(reserve)}" stroke="var(--warn)" stroke-dasharray="4 3"/>
+    ${min < 0 ? `<line x1="0" x2="${w}" y1="${y(0)}" y2="${y(0)}" stroke="var(--bad)"/>` : ''}<polyline points="${pts}" fill="none" stroke="var(--acc)" stroke-width="2"/>${dots}</svg>`;
+}
+
+async function pageTimeline(env, ctx) {
+  const state = await loadState(env).catch((err) => ({ error: err }));
+  if (state.error) return page(ctx, 'Chronologie', `<h1>Chronologie</h1><div class="card bad">${esc(lodgifyErrorText(state.error.message))}</div>`);
+  const { plans, today, config } = state;
+  if (!plans.length) return page(ctx, 'Chronologie', '<h1>Chronologie</h1><div class="card mut">Aucun lieu configuré.</div>');
+  const q = ctx.url.searchParams;
+  const plan = plans.find((p) => p.site.id === q.get('site')) ?? plans[0];
+  const horizon = [14, 28, 42, 60].includes(Number(q.get('jours'))) ? Number(q.get('jours')) : 28;
+  const allDays = q.get('tous') === '1';
+  const items = config.items;
+  const labels = Object.fromEntries(items.map((i) => [i.key, i.label]));
+  const days = dailyProjection(plan, today, horizon, labels);
+  const reserve = plan.stockNow.reserve;
+  const link = (extra) => {
+    const u = new URLSearchParams({ site: plan.site.id, jours: String(horizon), ...(allDays ? { tous: '1' } : {}), ...extra });
+    return `/chronologie?${u}`;
+  };
+  const chips = (list) => `<div class="chips">${list.join('')}</div>`;
+  const siteChips = plans.length > 1 ? chips(plans.map((p) => `<a class="btn" style="${p === plan ? 'background:var(--infobg);color:var(--info)' : ''}" href="${link({ site: p.site.id })}">${esc(p.site.name)}</a>`)) : '';
+  const horizonChips = chips([14, 28, 42, 60].map((n) => `<a class="btn" style="${n === horizon ? 'background:var(--infobg);color:var(--info)' : ''}" href="${link({ jours: String(n) })}">${n} jours</a>`));
+
+  const small = items.map((i) => {
+    const values = days.map((d) => d.clean[i.key] ?? 0);
+    const minV = Math.min(...values);
+    const minDay = days[values.indexOf(minV)];
+    const cls = minV < 0 ? 'negc' : minV < (reserve[i.key] ?? 0) ? 'lowc' : '';
+    return `<div class="card"><div class="row" style="justify-content:space-between"><b style="font-size:13px">${esc(i.label)}</b>
+      <span class="mut ${cls}" title="minimum sur la période">min ${minV}${minV < (reserve[i.key] ?? 0) ? ` le ${esc(formatDay(minDay.date))}` : ''}</span></div>
+      ${sparkline(values, reserve[i.key] ?? 0, plan.stockNow.total[i.key] ?? 0)}
+      <div class="mut" style="font-size:11px">réserve ${reserve[i.key] ?? 0} · total ${plan.stockNow.total[i.key] ?? 0}</div></div>`;
+  }).join('');
+
+  const tag = (cls, text, title = '') => `<span class="${cls}"${title ? ` title="${esc(title)}"` : ''}>${esc(text)}</span>`;
+  const rows = days.filter((d) => allDays || d.date === today || d.arrivals.length || d.departures.length || d.preps.length || d.pickups.length
+    || d.returns.length || d.deadlines.length || d.announces.length || d.alerts.length).map((d) => {
+    const ev = [];
+    for (const s of d.departures) ev.push(tag('info', `Départ ${plan.multi ? `${s.propertyName} ` : ''}(${s.setup.guests} pers.)`));
+    for (const s of d.arrivals) ev.push(tag('info', `Arrivée ${plan.multi ? `${s.propertyName} ` : ''}(${s.setup.guests} pers.${s.setup.assumed ? ', inconnu' : ''})`));
+    if (d.preps.length) ev.push(tag('warn', `Lits préparés −${pieces(d.prepItems)}`, itemLines(d.prepItems, items).join(', ')));
+    for (const p of d.pickups) ev.push(tag(p.skipped ? 'info' : p.announced ? 'ok' : 'warn', `Ramassage ${pieces(p.items)} pièces${p.skipped ? ' (à la main)' : p.announced ? ' (annoncé)' : ''}`, itemLines(p.items, items).join(', ')));
+    if (d.returns.length) ev.push(tag('ok', `Retour attendu +${pieces(d.returnItems)}`, itemLines(d.returnItems, items).join(', ')));
+    for (const p of d.deadlines) ev.push(tag('bad', `Retour limite (ramassage du ${formatDay(p.date)})`));
+    for (const p of d.announces) ev.push(tag('warn', `Annonce du ramassage du ${formatDay(p.date)}`));
+    for (const a of d.alerts) ev.push(tag(a.level, `⚠ ${a.text}`));
+    const cells = items.map((i) => {
+      const v = d.clean[i.key] ?? 0;
+      return `<td class="n ${v < 0 ? 'negc' : v < (reserve[i.key] ?? 0) ? 'lowc' : ''}">${v}</td>`;
+    }).join('');
+    const off = !isLaundryDay(d.date, plan.rules);
+    return `<tr class="${d.alerts.length ? 'alert' : ''}"><td class="sticky"${off ? ' style="color:var(--mut)"' : ''}><b>${dow(d.date)} ${Number(d.date.slice(8))}/${Number(d.date.slice(5, 7))}</b>${d.date === today ? ' <span class="badge info">auj.</span>' : ''}</td>
+      <td class="ev">${ev.join('') || '<span class="mut">—</span>'}</td>${cells}</tr>`;
+  }).join('');
+
+  const alertDays = days.filter((d) => d.alerts.length);
+  return page(ctx, 'Chronologie', `<h1>Chronologie</h1>
+    <p class="sub">Réservations, linge consommé, passages de la blanchisserie et stock propre projeté en fin de journée, du ${esc(formatDay(today))} au ${esc(formatDay(addDays(today, horizon - 1)))}. Hypothèse : chaque lot revient à sa date limite (sinon au délai convenu, ou 7 jours après le ramassage).</p>
+    ${siteChips}${horizonChips}
+    ${alertDays.length ? `<div class="card bad"><b>${alertDays.length} jour(s) en alerte</b> : ${alertDays.slice(0, 6).map((d) => `${esc(formatDay(d.date))} (${esc(d.alerts.map((a) => a.text).join(' ; '))})`).join(' · ')}${alertDays.length > 6 ? '…' : ''}</div>` : '<div class="card ok">Aucune alerte de stock sur la période.</div>'}
+    <h2>Planning</h2><div class="card">${ganttSvg(plan, days, today)}</div>
+    <h2>Stock propre projeté</h2><div class="small">${small}</div>
+    <h2>Jour par jour</h2>
+    <div class="row"><a class="btn" href="${link({ tous: allDays ? '0' : '1' })}">${allDays ? 'Seulement les jours avec événement' : 'Afficher tous les jours'}</a></div>
+    <div class="card scroll tl" style="margin-top:10px"><table><tr><th class="sticky">Jour</th><th>Événements</th>${items.map((i) => `<th class="n" title="${esc(i.label)}">${esc(i.label.length > 12 ? `${i.label.slice(0, 11)}…` : i.label)}</th>`).join('')}</tr>${rows}</table></div>
+    <p class="mut">Chiffres : stock propre en fin de journée. <span style="color:var(--warn);font-weight:600">Orange</span> : sous la réserve. <span style="color:var(--bad);font-weight:700">Rouge</span> : manque.</p>`);
+}
+
 // --- Calendrier -------------------------------------------------------------------------
 
 async function pageCalendar(env, ctx, created = null) {
@@ -782,6 +926,7 @@ export async function handleUi(request, env, _workerCtx, baseCtx) {
   if (form) await clearCalendarCache(env).catch(() => {});
   switch (route) {
     case 'GET /': return pageState(env, ctx);
+    case 'GET /chronologie': return pageTimeline(env, ctx);
     case 'GET /stock': return pageStock(env, ctx);
     case 'POST /stock': return postStock(env, ctx, form);
     case 'GET /logements': return pageProperties(env, ctx);

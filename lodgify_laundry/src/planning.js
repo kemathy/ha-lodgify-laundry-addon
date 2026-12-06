@@ -237,12 +237,12 @@ export function returnDeadlines(pickups, stays, past, today, rules, { stock, res
   for (const p of past) {
     if (p.returnBy && p.returnBy >= today) {
       out = plus(keys, out, p.items ?? {});
-      returns.push({ date: p.returnBy, items: p.items ?? {} });
+      returns.push({ date: p.returnBy, items: p.items ?? {}, past: p });
     }
   }
   const preps = stays.filter((s) => s.prepDate > today).sort((x, y) => x.prepDate.localeCompare(y.prepDate));
   const timeline = (extra) => [
-    ...extra.map((r) => ({ date: r.date, kind: 0, items: r.items })),
+    ...extra.map((r) => ({ ...r, kind: 0 })),
     ...preps.map((s) => ({ date: s.prepDate, kind: 1, items: s.items, stay: s })),
   ].sort((x, y) => x.date.localeCompare(y.date) || x.kind - y.kind);
 
@@ -294,17 +294,20 @@ export function returnDeadlines(pickups, stays, past, today, rules, { stock, res
     if (mode !== 'auto' && p.returnBy && p.earliestReturn && p.returnBy < p.earliestReturn) {
       p.warnings.push(`retour demandé le ${formatDay(p.returnBy)}, avant le délai convenu (${formatDay(p.earliestReturn)})`);
     }
-    returns.push({ date: p.returnBy ?? p.earliestReturn ?? addDays(p.date, 7), items: p.items });
+    p.expectedReturn = p.returnBy ?? p.earliestReturn ?? addDays(p.date, 7);
+    returns.push({ date: p.expectedReturn, items: p.items, pickup: p });
   }
 
   const shortages = new Set();
   let clean = plus(keys, stock, out, -1);
+  const projection = [];
   for (const e of timeline(returns)) {
     clean = plus(keys, clean, e.items, e.kind === 0 ? 1 : -1);
+    projection.push({ date: e.date, kind: e.kind === 0 ? 'return' : 'prep', items: e.items, stay: e.stay, pickup: e.pickup, past: e.past, clean });
     const neg = keys.filter((k) => clean[k] < 0);
     if (neg.length) shortages.add(`stock insuffisant le ${formatDay(e.date)} : ${neg.map((k) => labels[k]).join(', ')}`);
   }
-  return { shortages: [...shortages], stockNow: { total: { ...stock }, out, clean: plus(keys, stock, out, -1), reserve } };
+  return { shortages: [...shortages], stockNow: { total: { ...stock }, out, clean: plus(keys, stock, out, -1), reserve }, projection };
 }
 
 // --- Plan d'un lieu ----------------------------------------------------------------------
@@ -330,7 +333,7 @@ export function planSite(bookings, { site, properties, items, today, announced =
   const reserve = reserveItems(properties, items, site.reserveSets);
   const stock = Object.fromEntries(keys.map((k) => [k, site.stock?.[k] ?? 0]));
   const past = announced.filter((p) => p.date < today);
-  const { shortages, stockNow } = returnDeadlines(pickups, stays, past, today, rules, {
+  const { shortages, stockNow, projection } = returnDeadlines(pickups, stays, past, today, rules, {
     stock, reserve, keys, labels, returnDays: site.returnDays ?? 0, overrides,
   });
   for (const p of pickups) {
@@ -346,7 +349,7 @@ export function planSite(bookings, { site, properties, items, today, announced =
       p.warnings.push(`nombre de voyageurs inconnu pour la réservation ${p.returnFor.id} (${p.returnFor.propertyName}) : capacité maximale retenue`);
     }
   }
-  return { site, rules, pickups, shortages, stockNow, stays };
+  return { site, rules, pickups, shortages, stockNow, stays, projection, keys };
 }
 
 /** Ramassages à annoncer aujourd'hui : préavis atteint, pas encore passés. */
@@ -455,4 +458,60 @@ export function renderPickupCancellation(dates, { site }) {
     html: `<p>${esc(greeting)}</p><p>${lines.map(esc).join('<br>')}</p><p>Merci,${signature ? `<br>${esc(signature)}` : ''}</p>`,
     sms: `ANNULATION ${site.name} : ${lines.join(' ')}`,
   };
+}
+
+// --- Chronologie -------------------------------------------------------------------------
+
+/**
+ * Vue jour par jour d'un lieu : réservations, linge sorti du stock pour
+ * préparer les lits, ramassages, retours attendus, stock propre projeté en fin
+ * de journée et alertes.
+ * @param plan  résultat de planSite
+ * @param days  nombre de jours à partir d'aujourd'hui
+ */
+export function dailyProjection(plan, today, days, labels = {}) {
+  const { stays, pickups, projection, stockNow, keys } = plan;
+  const reserve = stockNow.reserve;
+  let clean = { ...stockNow.clean };
+  let i = 0;
+  const events = [...projection].sort((x, y) => x.date.localeCompare(y.date));
+  while (i < events.length && events[i].date < today) { clean = events[i].clean; i += 1; }
+  const out = [];
+  let prevNeg = new Set();
+  let prevLow = new Set();
+  for (let n = 0; n < days; n += 1) {
+    const date = addDays(today, n);
+    const dayEvents = [];
+    while (i < events.length && events[i].date === date) { dayEvents.push(events[i]); clean = events[i].clean; i += 1; }
+    const sum = (list) => list.reduce((acc, e) => plus(keys, acc, e.items), zero(keys));
+    const preps = dayEvents.filter((e) => e.kind === 'prep');
+    const returns = dayEvents.filter((e) => e.kind === 'return');
+    const alerts = [];
+    // Alerte le jour où un article passe sous la réserve ou manque (pas les jours suivants)
+    const negAll = keys.filter((k) => clean[k] < 0);
+    const lowAll = keys.filter((k) => clean[k] >= 0 && clean[k] < (reserve[k] ?? 0));
+    const neg = negAll.filter((k) => !prevNeg.has(k));
+    const low = lowAll.filter((k) => !prevLow.has(k) && !prevNeg.has(k));
+    prevNeg = new Set(negAll);
+    prevLow = new Set(lowAll);
+    if (neg.length) alerts.push({ level: 'bad', text: `stock insuffisant : ${neg.map((k) => labels[k] ?? k).join(', ')}` });
+    if (low.length) alerts.push({ level: 'warn', text: `passe sous la réserve : ${low.map((k) => labels[k] ?? k).join(', ')}` });
+    const dayPickups = pickups.filter((p) => p.date === date);
+    for (const p of dayPickups) for (const w of p.warnings) alerts.push({ level: 'bad', text: w });
+    out.push({
+      date,
+      arrivals: stays.filter((s) => s.arrival === date),
+      departures: stays.filter((s) => s.departure === date),
+      preps: preps.map((e) => e.stay),
+      prepItems: sum(preps),
+      pickups: dayPickups,
+      returns: returns.map((e) => e.pickup ?? e.past),
+      returnItems: sum(returns),
+      deadlines: pickups.filter((p) => p.returnBy === date),
+      announces: pickups.filter((p) => !p.announced && !p.skipped && p.departures.length && p.notifyBy === date),
+      clean: { ...clean },
+      alerts,
+    });
+  }
+  return out;
 }

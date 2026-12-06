@@ -18,7 +18,7 @@ calendrier.
 1. [À quoi sert l'application](#1-à-quoi-sert-lapplication)
 2. [Ouvrir l'interface](#2-ouvrir-linterface)
 3. [Ce qui se passe automatiquement](#3-ce-qui-se-passe-automatiquement)
-4. [Page État](#4-page-état)
+4. [Page État](#4-page-état) (et [Chronologie](#page-chronologie))
 5. [Page Stock](#5-page-stock)
 6. [Page Logements](#6-page-logements)
 7. [Page Lieux](#7-page-lieux)
@@ -172,6 +172,31 @@ rattachés à ses réservations.
 Sur téléphone, la page s'affiche sur une colonne :
 
 <img src="https://raw.githubusercontent.com/kemathy/ha-lodgify-laundry-addon/main/docs/captures/etat-mobile.png" alt="Page État sur mobile" width="320">
+
+### Page Chronologie
+
+Vue d'ensemble d'un lieu, jour par jour, sur 14, 28, 42 ou 60 jours (boutons en
+haut ; un bouton par lieu s'il y en a plusieurs).
+
+![Page Chronologie](https://raw.githubusercontent.com/kemathy/ha-lodgify-laundry-addon/main/docs/captures/chronologie.png)
+
+- **Bandeau d'alertes** : les jours où un article passe sous la réserve ou
+  manque, et les avertissements des ramassages.
+- **Planning** : un rang par logement avec les séjours (nombre de voyageurs,
+  « ? » si inconnu) et les jours où les lits sont préparés ; un rang
+  Blanchisserie avec les ramassages (▲ orange à annoncer, vert annoncé, gris
+  géré à la main), les annonces prévues (□) et les retours limites (▼). Les
+  jours non ouvrés sont grisés. Survole un élément pour son détail.
+- **Stock propre projeté** : une courbe par article sur la période, avec la
+  réserve en pointillés et le minimum atteint.
+- **Jour par jour** : départs, arrivées, linge sorti pour préparer les lits,
+  ramassages, retours attendus, annonces, alertes, et le stock propre de chaque
+  article en fin de journée (orange sous la réserve, rouge en manque).
+  « Afficher tous les jours » montre aussi les jours sans événement.
+
+Hypothèse de la projection : chaque lot de linge revient à sa date limite,
+sinon à la fin du délai convenu avec la blanchisserie, sinon 7 jours après le
+ramassage.
 
 ## 5. Page Stock
 
