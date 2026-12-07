@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.6.3
+
+- Correctif (ordinateur) : le menu « Actions » s’affichait en doublon des boutons et son panneau était masqué par la carte. Sur grand écran, seuls les boutons restent ; le menu ne s’ouvre plus jamais coupé (et s’ouvre vers le haut s’il manque de place).
+
 ## 2.6.2
 
 - Correctif : toucher une notification ouvrait l’accueil de Home Assistant au lieu du panneau Blanchisserie. L’adresse du panneau est désormais lue auprès du Supervisor (`/<slug>` si le module est dans la barre latérale, sinon `/hassio/ingress/<slug>`).

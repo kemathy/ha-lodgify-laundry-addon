@@ -113,7 +113,7 @@ h1{font-size:22px;font-weight:600;margin:0;letter-spacing:-.01em}h2{font-size:16
 .head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px}.sub{color:var(--ll-muted);font-size:13px;margin:2px 0 0}
 .mut{color:var(--ll-muted);font-size:13px}.small{font-size:12px}
 .card{background:var(--ll-card);border:1px solid var(--ll-line);border-radius:var(--ll-radius);padding:16px;margin:0 0 12px}
-.card.flat{padding:0;overflow:hidden}.card.t-bad{background:var(--t-bad-bg);color:var(--t-bad-fg);border-color:transparent}
+.card.flat{padding:0;overflow:hidden}.card.flat:has(details.menu){overflow:visible}.card.flat:has(details.menu[open]){position:relative;z-index:36}.card.t-bad{background:var(--t-bad-bg);color:var(--t-bad-fg);border-color:transparent}
 .card.t-warn{background:var(--t-warn-bg);color:var(--t-warn-fg);border-color:transparent}.card.t-ok{background:var(--t-ok-bg);color:var(--t-ok-fg);border-color:transparent}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.between{justify-content:space-between}.grow{flex:1;min-width:0}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
@@ -218,12 +218,13 @@ footer{max-width:1180px;margin:0 auto;padding:0 16px 30px;color:var(--ll-muted);
 .only-mobile{display:none}
 /* Menu « Actions » */
 .menu{position:relative;margin:0}.menu summary{list-style:none}.menu summary::-webkit-details-marker{display:none}
+.menu.up .menu-pop{top:auto;bottom:calc(100% + 6px)}
 .menu-pop{position:absolute;right:0;top:calc(100% + 6px);z-index:35;min-width:260px;max-width:340px;background:var(--ll-raised);border:1px solid var(--ll-line);border-radius:14px;box-shadow:0 12px 32px rgba(0,0,0,.18);padding:6px}
 .menu-head{padding:10px 12px 8px;border-bottom:1px solid var(--ll-line);margin-bottom:4px}.menu-head b{display:block;font-size:14px;font-weight:600}.menu-head span{display:block;color:var(--ll-muted);font-size:13px;margin-top:4px}
 .menu-pop a,.menu-pop button{display:flex;align-items:center;gap:12px;width:100%;min-height:46px;padding:8px 12px;border:0;border-radius:10px;background:none;color:var(--ll-text);font:inherit;font-weight:500;text-decoration:none;justify-content:flex-start;text-align:left;white-space:normal}
 .menu-pop a:hover,.menu-pop button:hover{background:var(--t-neutral-bg)}.menu-pop form{margin:0;display:block}.menu-pop button small{display:block;color:var(--ll-muted);font-weight:400;font-size:12px}
 .menu-pop button{flex-wrap:wrap}.menu-pop button small{flex-basis:100%;margin:-6px 0 0 30px}
-.acts-m{flex:none;display:flex;gap:6px;align-items:center}
+.acts-m{flex:none;gap:6px;align-items:center}
 /* Mobile : onglets en bas, cibles de 44 px */
 @media (max-width:720px){
  .top .in{min-height:48px}.tabs{position:fixed;left:0;right:0;bottom:0;background:var(--ll-card);border-top:1px solid var(--ll-line);z-index:30;padding-bottom:env(safe-area-inset-bottom)}
@@ -298,7 +299,7 @@ d.addEventListener('keydown',function(e){var typing=/INPUT|TEXTAREA|SELECT/.test
  else if(e.key==='?'){help&&help.classList.add('on');}
  else{var k=d.querySelector('[data-key="'+e.key+'"]');if(k){e.preventDefault();k.click();}}});
 // Menus « Actions » : un seul ouvert à la fois, fermeture par Échap ou après une action
-d.addEventListener('toggle',function(e){var m=e.target;if(m.classList&&m.classList.contains('menu')&&m.open){d.querySelectorAll('details.menu[open]').forEach(function(o){if(o!==m)o.open=false;});}},true);
+d.addEventListener('toggle',function(e){var m=e.target;if(m.classList&&m.classList.contains('menu')&&m.open){m.classList.remove('up');var p=m.querySelector('.menu-pop');if(p&&innerWidth>720){var r=p.getBoundingClientRect();if(r.bottom>innerHeight&&r.height<m.getBoundingClientRect().top)m.classList.add('up');}d.querySelectorAll('details.menu[open]').forEach(function(o){if(o!==m)o.open=false;});}},true);
 d.addEventListener('click',function(e){if(e.target.closest('.menu-pop a[data-drawer]')){var m=e.target.closest('details.menu');if(m)m.open=false;}});
 d.addEventListener('keydown',function(e){if(e.key==='Escape')d.querySelectorAll('details.menu[open]').forEach(function(o){o.open=false;});});
 // Toasts
