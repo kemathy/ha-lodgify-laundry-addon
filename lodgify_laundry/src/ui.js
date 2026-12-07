@@ -179,25 +179,49 @@ function actionButton(a, primary = false) {
   return `<a class="${cls}" href="${a.href}"${a.external ? ' target="_blank" rel="noopener noreferrer"' : ''}>${icon(a.icon, 16)}${esc(a.label)}${a.external ? ' ↗' : ''}</a>`;
 }
 
+function menuItem(a) {
+  if (a.post) return `<form method="post" action="${a.post}"><button type="submit">${icon(a.icon, 18)}${esc(a.label)}</button></form>`;
+  if (a.drawer) return `<a href="${a.drawer}" data-drawer>${icon(a.icon, 18)}${esc(a.label)}</a>`;
+  return `<a href="${a.href}"${a.external ? ' target="_blank" rel="noopener noreferrer"' : ''}>${icon(a.icon, 18)}${esc(a.label)}${a.external ? ' ↗' : ''}</a>`;
+}
+
+/** Menu « Actions » (feuille en bas d'écran sur téléphone, menu déroulant sur ordinateur). */
+function actionMenu(title, help, actions, ack) {
+  return `<details class="menu"><summary class="btn small" aria-label="Actions">${icon('dots', 18)}<span>Actions</span></summary>
+    <div class="menu-pop" role="menu"><div class="menu-head"><b>${esc(title)}</b>${help ? `<span>${esc(help)}</span>` : ''}</div>
+    ${actions.map(menuItem).join('')}${ack ?? ''}</div></details>`;
+}
+
 function inboxItem(a, tz) {
   const acts = [];
+  let ackForm = '';
+  let ackMenu = '';
+  if (a.ackId) {
+    ackForm = a.acked
+      ? `<form method="post" action="/alertes/reactiver"><input type="hidden" name="id" value="${a.ackId}"><button class="small ghost">${icon('undo', 16)}Réactiver</button></form>`
+      : `<form method="post" action="/alertes/acquitter"><input type="hidden" name="id" value="${a.ackId}"><input type="hidden" name="site" value="${esc(a.ackSite)}"><input type="hidden" name="text" value="${esc(a.rawText)}"><button class="small ghost" title="Ne plus afficher cette alerte ni l’envoyer par mail tant qu’elle ne change pas">${icon('check', 16)}Acquitter</button></form>`;
+    ackMenu = a.acked
+      ? `<form method="post" action="/alertes/reactiver"><input type="hidden" name="id" value="${a.ackId}"><button type="submit">${icon('undo', 18)}Réactiver l’alerte</button></form>`
+      : `<form method="post" action="/alertes/acquitter"><input type="hidden" name="id" value="${a.ackId}"><input type="hidden" name="site" value="${esc(a.ackSite)}"><input type="hidden" name="text" value="${esc(a.rawText)}"><button type="submit">${icon('check', 18)}Acquitter<small>ne plus l’afficher tant qu’elle ne change pas</small></button></form>`;
+  }
+  let mobile = '';
   if (a.send) {
     if (a.drawer) acts.push(`<a class="btn small ghost" href="${a.drawer}" data-drawer>Détail</a>`);
     acts.push(`<form method="post" action="/actions/envoyer?site=${encodeURIComponent(a.send.site)}&anchor=${encodeURIComponent(a.send.anchor)}" data-confirm="Envoyer ce mail à la blanchisserie maintenant ?"><button class="small primary">${icon('send', 16)}${esc(a.send.label)}</button></form>`);
+    mobile = acts.join('');
   } else {
     (a.actions ?? []).forEach((x, i) => acts.push(actionButton(x, i === 0 && a.tone === 'bad' && !a.acked)));
-  }
-  if (a.ackId) {
-    acts.push(a.acked
-      ? `<form method="post" action="/alertes/reactiver"><input type="hidden" name="id" value="${a.ackId}"><button class="small ghost">${icon('undo', 16)}Réactiver</button></form>`
-      : `<form method="post" action="/alertes/acquitter"><input type="hidden" name="id" value="${a.ackId}"><input type="hidden" name="site" value="${esc(a.ackSite)}"><input type="hidden" name="text" value="${esc(a.rawText)}"><button class="small ghost" title="Ne plus afficher cette alerte ni l’envoyer par mail tant qu’elle ne change pas">${icon('check', 16)}Acquitter</button></form>`);
+    if (ackForm) acts.push(ackForm);
+    const list = a.acked ? [] : (a.actions ?? []);
+    mobile = list.length || ackMenu ? actionMenu(a.title, a.acked ? '' : a.help, list, ackMenu) : '';
   }
   return `<div class="item${a.acked ? ' acked' : ''}">
     <span class="ico t-${a.acked ? 'neutral' : a.tone}">${icon(a.acked ? 'check' : a.icon, 18)}</span>
     <div class="txt"><b>${esc(a.title)}</b>${a.text ? `<span>${esc(a.text)}</span>` : ''}
-      ${a.help && !a.acked ? `<span class="help">${esc(a.help)}</span>` : ''}
+      ${a.help && !a.acked ? `<span class="help only-desktop">${esc(a.help)}</span>` : ''}
       ${a.acked && a.ackInfo ? `<span>Acquittée le ${esc(dt(a.ackInfo.at, tz))}${a.ackInfo.by ? ` par ${esc(a.ackInfo.by)}` : ''}</span>` : ''}</div>
-    ${acts.length ? `<div class="row acts">${acts.join('')}</div>` : ''}</div>`;
+    ${acts.length ? `<div class="row acts only-desktop">${acts.join('')}</div>` : ''}
+    ${mobile ? `<div class="acts-m only-mobile">${mobile}</div>` : ''}</div>`;
 }
 
 function inboxHtml(items, tz) {

@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.3.1
+
+- Téléphone : un bouton « ⋯ » par alerte ouvre une feuille d'actions en bas
+  de l'écran (explication, actions, acquitter) au lieu d'une rangée de
+  boutons ; sur ordinateur, menu déroulant équivalent disponible.
+- Téléphone : en-tête de l'interface masqué (Home Assistant affiche déjà le
+  titre), boutons « Détail » et « Envoyer » alignés.
+
 ## 2.3.0
 
 - Alertes : actions proposées pour remédier, selon la nature de l'alerte

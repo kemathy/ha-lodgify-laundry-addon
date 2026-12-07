@@ -178,9 +178,12 @@ Chaque statut a une couleur, une icône et un libellé :
 
 Badges complémentaires : **Fusionné**, **Ajusté**, **Manuel**.
 
-Sur téléphone :
+Sur téléphone, chaque alerte n'affiche qu'un bouton **⋯** : il ouvre en bas
+de l'écran l'explication et les actions disponibles (dont Acquitter). Touche
+en dehors pour fermer. L'en-tête de l'interface est masqué, Home Assistant
+affichant déjà le titre du panneau.
 
-<img src="https://raw.githubusercontent.com/kemathy/ha-lodgify-laundry-addon/main/docs/captures/etat-mobile.png" alt="Aujourd'hui sur téléphone" width="320">
+<img src="https://raw.githubusercontent.com/kemathy/ha-lodgify-laundry-addon/main/docs/captures/etat-mobile.png" alt="Aujourd'hui sur téléphone" width="300"> <img src="https://raw.githubusercontent.com/kemathy/ha-lodgify-laundry-addon/main/docs/captures/etat-mobile-actions.png" alt="Menu des actions" width="300">
 
 ## 5. Le panneau d'un ramassage
 

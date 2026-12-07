@@ -185,13 +185,28 @@ body.drawer-open .scrim{opacity:1;pointer-events:auto}body.drawer-open .drawer{t
 .toast.t-bad{background:var(--t-bad-fg);color:#fff}
 footer{max-width:1180px;margin:0 auto;padding:0 16px 30px;color:var(--ll-muted);font-size:12px}footer a{color:var(--ll-muted)}
 .only-mobile{display:none}
+/* Menu « Actions » */
+.menu{position:relative;margin:0}.menu summary{list-style:none}.menu summary::-webkit-details-marker{display:none}
+.menu-pop{position:absolute;right:0;top:calc(100% + 6px);z-index:35;min-width:260px;max-width:340px;background:var(--ll-raised);border:1px solid var(--ll-line);border-radius:14px;box-shadow:0 12px 32px rgba(0,0,0,.18);padding:6px}
+.menu-head{padding:10px 12px 8px;border-bottom:1px solid var(--ll-line);margin-bottom:4px}.menu-head b{display:block;font-size:14px;font-weight:600}.menu-head span{display:block;color:var(--ll-muted);font-size:13px;margin-top:4px}
+.menu-pop a,.menu-pop button{display:flex;align-items:center;gap:12px;width:100%;min-height:46px;padding:8px 12px;border:0;border-radius:10px;background:none;color:var(--ll-text);font:inherit;font-weight:500;text-decoration:none;justify-content:flex-start;text-align:left;white-space:normal}
+.menu-pop a:hover,.menu-pop button:hover{background:var(--t-neutral-bg)}.menu-pop form{margin:0;display:block}.menu-pop button small{display:block;color:var(--ll-muted);font-weight:400;font-size:12px}
+.menu-pop button{flex-wrap:wrap}.menu-pop button small{flex-basis:100%;margin:-6px 0 0 30px}
+.acts-m{flex:none;display:flex;gap:6px;align-items:center}
 /* Mobile : onglets en bas, cibles de 44 px */
 @media (max-width:720px){
  .top .in{min-height:48px}.tabs{position:fixed;left:0;right:0;bottom:0;background:var(--ll-card);border-top:1px solid var(--ll-line);z-index:30;padding-bottom:env(safe-area-inset-bottom)}
  .tabs a{flex:1;flex-direction:column;gap:2px;height:56px;justify-content:center;font-size:11px;padding:0;border-bottom:0;border-top:2px solid transparent}.tabs a.on{border-top-color:var(--ll-accent)}
  .tabs .count{position:absolute;margin:-30px 0 0 22px}.brand span{display:none}main{padding-bottom:96px}
  .pk{grid-template-columns:56px 1fr}.pk .go{display:none}.btn,button{min-height:44px}.step button{width:44px;min-height:44px}
- .inbox .item{flex-wrap:wrap;align-items:flex-start}.inbox .txt{min-width:calc(100% - 50px)}.inbox .item>.row{width:100%;max-width:none;justify-content:flex-end}
+ .inbox .item{align-items:flex-start}.inbox .txt{min-width:0}
+ .inbox .item:has(.acts-m form button.primary){flex-wrap:wrap}.inbox .item:has(.acts-m form button.primary) .acts-m{width:100%;justify-content:flex-end}
+ .inbox .txt .only-desktop{display:none}.acts-m.only-mobile{display:flex}
+ .menu summary span{display:none}.menu summary{width:40px;padding:0;border-radius:50%}
+ .menu[open] summary::before{content:'';position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:34}
+ .menu-pop{position:fixed;left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom));top:auto;max-width:none;border-radius:18px;padding:8px 8px 10px;max-height:70vh;overflow:auto}
+ /* En-tête : Home Assistant affiche déjà le titre du panneau */
+ .top{position:static;border:0;background:none}.top .in{min-height:0;padding:0}.brand,.topact{display:none}
  .only-desktop{display:none}.only-mobile{display:block}.drawer{width:100%}.kpi b{font-size:19px}
  footer{padding-bottom:90px}
 }
@@ -248,6 +263,10 @@ d.addEventListener('keydown',function(e){var typing=/INPUT|TEXTAREA|SELECT/.test
  if(e.key==='/'){e.preventDefault();openPal();}
  else if(e.key==='?'){help&&help.classList.add('on');}
  else{var k=d.querySelector('[data-key="'+e.key+'"]');if(k){e.preventDefault();k.click();}}});
+// Menus « Actions » : un seul ouvert à la fois, fermeture par Échap ou après une action
+d.addEventListener('toggle',function(e){var m=e.target;if(m.classList&&m.classList.contains('menu')&&m.open){d.querySelectorAll('details.menu[open]').forEach(function(o){if(o!==m)o.open=false;});}},true);
+d.addEventListener('click',function(e){if(e.target.closest('.menu-pop a[data-drawer]')){var m=e.target.closest('details.menu');if(m)m.open=false;}});
+d.addEventListener('keydown',function(e){if(e.key==='Escape')d.querySelectorAll('details.menu[open]').forEach(function(o){o.open=false;});});
 // Toasts
 var t=d.querySelector('.toast');if(t)setTimeout(function(){t.remove();},6000);
 d.querySelectorAll('[data-open-drawer]').forEach(function(a){openDrawer(a.getAttribute('href'));});
