@@ -167,7 +167,10 @@ code{font:12px ui-monospace,Menlo,monospace;background:var(--t-neutral-bg);paddi
 .tl-wrap a{cursor:pointer}.tl-wrap a:focus-visible rect,.tl-wrap a:focus-visible path{stroke:var(--ll-accent);stroke-width:3}
 .legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:12px;color:var(--ll-muted);margin:10px 0 0}.legend i{display:inline-block;width:14px;height:10px;border-radius:3px;margin-right:5px;vertical-align:middle}
 .daylist .day{display:flex;gap:12px;padding:12px 16px;border-top:1px solid var(--ll-line)}.daylist .day:first-child{border-top:0}
-.daylist .ev{display:flex;flex-wrap:wrap;gap:4px}
+.daylist .ev{display:flex;flex-wrap:wrap;gap:4px}.daylist .chip,.ev .chip{white-space:normal;border-radius:12px;text-align:left;align-items:flex-start;line-height:18px;padding:4px 10px 4px 8px}.daylist .chip .ic,.ev .chip .ic{margin-top:2px}
+a.chiplink{text-decoration:none;max-width:100%}a.chiplink .chip{cursor:pointer}a.chiplink:hover .chip{filter:brightness(.96)}
+.filters{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}.filter{display:inline-flex;align-items:center;gap:6px;padding:5px 12px 5px 9px;border-radius:999px;border:1px solid var(--ll-line);background:var(--ll-card);color:var(--ll-muted);font-size:13px;font-weight:500;text-decoration:none;min-height:34px}
+.filter.on{background:var(--t-info-bg);color:var(--t-info-fg);border-color:transparent}
 /* Panneau latéral */
 .scrim{position:fixed;inset:0;background:rgba(0,0,0,.35);opacity:0;pointer-events:none;transition:opacity .2s;z-index:40}
 .drawer{position:fixed;top:0;right:0;bottom:0;width:min(560px,100%);background:var(--ll-card);border-left:1px solid var(--ll-line);transform:translateX(100%);transition:transform .22s ease;z-index:41;display:flex;flex-direction:column}

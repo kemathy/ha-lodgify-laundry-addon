@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.4.0
+
+- Retours du linge : section « Retours attendus », panneau pour marquer un
+  retour comme effectué (date) ou le reporter (+1 à +5 jours ouvrés, autre
+  date) ; pris en compte dans le stock, la projection et les alertes. Le
+  linge sans date limite est attendu au délai convenu (sinon 7 jours).
+- Planning : filtres « Afficher » (ramassages et retours, annonces, stock,
+  alertes, séjours, lits préparés), mémorisés sur l'appareil ; séjours et lits
+  masqués par défaut ; Liste par défaut sur téléphone ; étiquettes cliquables.
+- Planning : libellés complets sur téléphone (retour à la ligne), « Lits
+  préparés » sans nombre de pièces.
+
 ## 2.3.1
 
 - Téléphone : un bouton « ⋯ » par alerte ouvre une feuille d'actions en bas

@@ -281,3 +281,28 @@ describe('indisponibilités de la blanchisserie', () => {
     expect(pickups[0].earliestReturn).toBe('2026-12-11');
   });
 });
+
+describe('retours du linge déjà ramassé', () => {
+  const past = { date: '2026-12-01', departures: ['9'], items: { torchon: 3, grande: 4 }, returnBy: '2026-12-08' };
+  it('compte le linge dehors jusqu’à son retour attendu', () => {
+    const r = plan([A, B], { announced: [past] });
+    expect(r.awaiting.map((x) => [x.date, x.expectedReturn])).toEqual([['2026-12-01', '2026-12-08']]);
+    expect(r.stockNow.out.torchon).toBe(plan([A, B]).stockNow.out.torchon + 3);
+  });
+  it('linge revenu : de nouveau propre, plus attendu', () => {
+    const r = plan([A, B], { announced: [{ ...past, returnedAt: '2026-12-03' }] });
+    expect(r.awaiting).toEqual([]);
+    expect(r.stockNow.out.torchon).toBe(plan([A, B]).stockNow.out.torchon);
+  });
+  it('retour reporté : attendu à la nouvelle date', () => {
+    const r = plan([A, B], { announced: [{ ...past, returnDelayTo: '2026-12-15' }] });
+    expect(r.awaiting[0].expectedReturn).toBe('2026-12-15');
+    const days = dailyProjection(r, TODAY, 14);
+    expect(days.find((d) => d.date === '2026-12-15').returns).toHaveLength(1);
+  });
+  it('sans date limite : attendu au délai convenu, sinon 7 jours après', () => {
+    expect(plan([A, B], { announced: [{ ...past, returnBy: null }] }).awaiting[0].expectedReturn).toBe('2026-12-08');
+    expect(plan([A, B], { site: site('pins', { returnDays: 2 }), announced: [{ ...past, returnBy: null }] }).awaiting[0].expectedReturn).toBe('2026-12-03');
+    expect(plan([A, B], { site: site('pins', { returnDays: 1 }), announced: [{ ...past, returnBy: null }] }).awaiting).toEqual([]); // revenu hier
+  });
+});

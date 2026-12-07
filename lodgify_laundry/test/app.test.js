@@ -332,6 +332,25 @@ describe('interface', () => {
     expect(html).toContain('Clé API Brevo refusée');
   });
 
+  it('marque un retour comme revenu ou le reporte', async () => {
+    const e = makeEnv();
+    e.STATE.data.set('pickup:pins:2026-12-01', JSON.stringify({ siteId: 'pins', date: '2026-12-01', departures: ['9'], items: { torchon: 3 }, returnBy: '2026-12-08', notifiedAt: '2026-11-27T09:00:00Z' }));
+    let html = await (await get(e, '/')).text();
+    expect(html).toContain('Retours attendus');
+    expect(html).toContain('Linge du ramassage du mardi 1 décembre');
+    html = await (await get(e, '/retour?site=pins&date=2026-12-01')).text();
+    expect(html).toContain('Attendu le mardi 8 décembre');
+    expect(html).toContain('Marquer comme revenu');
+    await post(e, '/retour?site=pins&date=2026-12-01', { mode: 'reporter', to: '2026-12-10' });
+    expect(JSON.parse(e.STATE.data.get('pickup:pins:2026-12-01')).returnDelayTo).toBe('2026-12-10');
+    expect(await (await get(e, '/')).text()).toContain('Reporté');
+    await post(e, '/retour?site=pins&date=2026-12-01', { mode: 'revenu', date: '2026-12-03' });
+    const entry = JSON.parse(e.STATE.data.get('pickup:pins:2026-12-01'));
+    expect(entry.returnedAt).toBe('2026-12-03');
+    expect(entry.returnDelayTo).toBeUndefined();
+    expect(await (await get(e, '/')).text()).not.toContain('Retours attendus');
+  });
+
   it('affiche le stock projeté et la configuration', async () => {
     const e = makeEnv();
     const stock = await (await get(e, '/stock')).text();
@@ -387,8 +406,13 @@ describe('interface', () => {
     expect(html).toContain('aria-label="Ramassage du lundi 7 décembre, À annoncer, 41 pièces');
     expect(html).toContain('data-drawer');
     const list = await (await get(makeEnv(), '/planning?jours=14&vue=liste')).text();
-    expect(list).toContain('Ramassage 41 pièces');
-    expect(list).toContain('Départ · 4 pers.');
+    expect(list).toContain('Ramassage · 41 pièces');
+    expect(list).not.toContain('Départ · 4 pers.'); // séjours masqués par défaut
+    expect(list).not.toContain('Lits préparés</span>');
+    const all = await (await get(makeEnv(), '/planning?jours=14&vue=liste&voir=ramassages,sejours,lits')).text();
+    expect(all).toContain('Départ · 4 pers.');
+    expect(all).toContain('Lits préparés</span>');
+    expect(all).toContain('aria-pressed="true"');
     const table = await (await get(makeEnv(), '/planning?jours=7&vue=tableau')).text();
     expect((table.match(/<tr><td style/g) || []).length).toBe(7);
     expect((await get(makeEnv(), '/chronologie')).status).toBe(200);

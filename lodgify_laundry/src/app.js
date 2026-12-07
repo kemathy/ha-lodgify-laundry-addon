@@ -338,6 +338,26 @@ export async function loadState(env, now = new Date(), { fresh = false } = {}) {
     lodgifyAt: lodgify.fetchedAt, lodgifyStale: lodgify.stale ? lodgify.error : null };
 }
 
+// --- Retours du linge (ramassages passés) ---------------------------------------------------
+
+/**
+ * Retour du linge d'un ramassage déjà fait : revenu (date) ou reporté (nouvelle
+ * date attendue). Aucun mail : c'est une information pour le stock.
+ * @param change { returnedAt } | { returnDelayTo } | { clear: true }
+ */
+export async function setReturnStatus(env, siteId, date, change) {
+  const key = PICKUP_PREFIX + regKey(siteId, date);
+  const entry = await env.STATE.get(key, 'json');
+  if (!entry) throw new Error('Ramassage introuvable dans le registre');
+  delete entry.returnedAt;
+  delete entry.returnDelayTo;
+  if (change.returnedAt) entry.returnedAt = change.returnedAt;
+  if (change.returnDelayTo) entry.returnDelayTo = change.returnDelayTo;
+  const expiration = Math.floor(Date.parse(`${addDays(entry.returnDelayTo ?? entry.date, 30)}T00:00:00Z`) / 1000);
+  await env.STATE.put(key, JSON.stringify(entry), { expiration });
+  return entry;
+}
+
 // --- Alertes acquittées ---------------------------------------------------------------------
 
 export const ACK_PREFIX = 'ack:';

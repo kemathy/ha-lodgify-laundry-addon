@@ -245,10 +245,17 @@ export function returnDeadlines(pickups, stays, past, today, rules, { stock, res
     if (inBeds || dirtyWaiting) out = plus(keys, out, s.items);
   }
   const returns = [];
+  const awaiting = [];
   for (const p of past) {
-    if (p.returnBy && p.returnBy >= today) {
+    // Linge déjà ramassé : revenu (marqué à la main), sinon attendu à la date
+    // reportée, à la date limite, au délai convenu ou 7 jours après.
+    if (p.returnedAt) continue;
+    const expected = p.returnDelayTo ?? p.returnBy ?? (returnDays > 0 ? laundryDaysAfter(p.date, returnDays, rules) : addDays(p.date, 7));
+    if (expected >= today) {
       out = plus(keys, out, p.items ?? {});
-      returns.push({ date: p.returnBy, items: p.items ?? {}, past: p });
+      const entry = { ...p, expectedReturn: expected };
+      awaiting.push(entry);
+      returns.push({ date: expected, items: p.items ?? {}, past: entry });
     }
   }
   const preps = stays.filter((s) => s.prepDate > today).sort((x, y) => x.prepDate.localeCompare(y.prepDate));
@@ -321,7 +328,7 @@ export function returnDeadlines(pickups, stays, past, today, rules, { stock, res
     const neg = keys.filter((k) => clean[k] < 0);
     if (neg.length) shortages.add(`stock insuffisant le ${formatDay(e.date)} : ${neg.map((k) => labels[k]).join(', ')}`);
   }
-  return { shortages: [...shortages], stockNow: { total: { ...stock }, out, clean: plus(keys, stock, out, -1), reserve }, projection };
+  return { shortages: [...shortages], stockNow: { total: { ...stock }, out, clean: plus(keys, stock, out, -1), reserve }, projection, awaiting };
 }
 
 // --- Plan d'un lieu ----------------------------------------------------------------------
@@ -347,7 +354,7 @@ export function planSite(bookings, { site, properties, items, today, announced =
   const reserve = reserveItems(properties, items, site.reserveSets);
   const stock = Object.fromEntries(keys.map((k) => [k, site.stock?.[k] ?? 0]));
   const past = announced.filter((p) => p.date < today);
-  const { shortages, stockNow, projection } = returnDeadlines(pickups, stays, past, today, rules, {
+  const { shortages, stockNow, projection, awaiting } = returnDeadlines(pickups, stays, past, today, rules, {
     stock, reserve, keys, labels, returnDays: site.returnDays ?? 0, overrides,
   });
   for (const p of pickups) {
@@ -363,7 +370,7 @@ export function planSite(bookings, { site, properties, items, today, announced =
       p.warnings.push(`nombre de voyageurs inconnu pour la réservation ${p.returnFor.id} (${p.returnFor.propertyName}) : capacité maximale retenue`);
     }
   }
-  return { site, rules, pickups, shortages, stockNow, stays, projection, keys };
+  return { site, rules, pickups, shortages, stockNow, stays, projection, keys, awaiting };
 }
 
 /** Ramassages à annoncer aujourd'hui : préavis atteint, pas encore passés. */

@@ -20,6 +20,7 @@ import {
 } from './config.js';
 import {
   LAST_RUN_KEY,
+  setReturnStatus,
   ackAlert,
   alertId,
   loadAcks,
@@ -42,7 +43,7 @@ import {
 } from './app.js';
 import { clearCalendarCache, createToken, listTokens, revokeToken } from './calendar.js';
 import { CONFIG_NAV, chip, icon, layout, pickupChip, pickupState, sparkSvg } from './uikit.js';
-import { addDays, closureOn, esc, formatDay, isLaundryDay } from './linen.js';
+import { addDays, closureOn, esc, formatDay, isLaundryDay, laundryDaysAfter, todayIn } from './linen.js';
 import { TEMPLATE_VARS, dailyProjection, itemLines, planSite, renderPickups, stayItems, staySetup } from './planning.js';
 
 // --- Gabarit ---------------------------------------------------------------------
@@ -252,6 +253,15 @@ export function pickupRow(plan, p, state, { pending = false } = {}) {
 }
 const plans1 = (state) => state.plans.length <= 1;
 
+function awaitingHtml(state) {
+  const list = state.plans.flatMap((plan) => (plan.awaiting ?? []).map((r) => ({ plan, r }))).sort((a, b) => a.r.expectedReturn.localeCompare(b.r.expectedReturn));
+  if (!list.length) return '';
+  return `<h2 style="margin-top:22px">Retours attendus</h2><div class="card flat plist">${list.map(({ plan, r }) => `<a class="pk" href="${returnHref(plan.site.id, r.date)}" data-drawer>
+    ${dateBox(r.expectedReturn, state.today)}<div class="grow"><div class="row"><b>${plans1(state) ? '' : `${esc(plan.site.name)} · `}${total(r.items ?? {})} pièces</b>${r.returnDelayTo ? chip('warn', 'clock', 'Reporté') : chip('info', 'undo', 'Attendu')}</div>
+    <div class="meta">Linge du ramassage du ${esc(formatDay(r.date))}${r.returnBy ? ` · retour demandé avant le ${esc(formatDay(r.returnBy))}` : ''} · touche pour le marquer revenu ou le reporter</div></div>
+    <span class="go mut">${icon('arrow', 18)}</span></a>`).join('')}</div>`;
+}
+
 function minProjection(state, horizon = 14) {
   // Article le plus tendu sur la période : plus faible marge au-dessus de la réserve
   const labels = Object.fromEntries(state.config.items.map((i) => [i.key, i.label]));
@@ -314,6 +324,7 @@ async function pageState(env, ctx) {
     <div class="kpi"><span>Non annoncés</span><b>${unannounced}</b><small>ramassages à venir</small></div>
     <div class="kpi"><span>Dernier envoi</span><b style="font-size:16px">${lastMail ? esc(dt(lastMail.at, tz)) : '—'}</b><small>${lastMail ? `${esc(lastMail.kind)} · ${esc(lastMail.subject)}` : 'aucun mail envoyé'}</small></div>
   </div>
+  ${awaitingHtml(state)}
   <div class="row between" style="margin-top:22px"><h2 style="margin:0">Prochains ramassages · 14 jours</h2><a class="btn small ghost" href="/planning">${icon('planning', 16)}Planning</a></div>
   <div class="card flat plist" style="margin-top:10px">${soon.length ? soon.map(row).join('') : '<div class="pk"><span></span><span class="mut">Aucun ramassage dans les 14 jours.</span></div>'}</div>
   ${later.length ? `<details><summary>Plus tard (${later.length})</summary><div class="card flat plist" style="margin-top:10px">${later.map(row).join('')}</div></details>` : ''}`;
@@ -919,7 +930,7 @@ const toneColor = { neutral: 'var(--t-neutral-fg)', info: 'var(--t-info-fg)', ok
 const toneFill = { neutral: 'var(--t-neutral-bg)', info: 'var(--t-info-bg)', ok: 'var(--t-ok-bg)', warn: 'var(--t-warn-bg)', bad: 'var(--t-bad-bg)' };
 
 /** Frise : séjours par logement, ligne blanchisserie et bandes de stock, sur un même axe. */
-function planningSvg(state, windows, start, span, pendingSet) {
+function planningSvg(state, windows, start, span, pendingSet, show = new Set(DEFAULT_SHOW)) {
   const { today, config } = state;
   const W = span <= 7 ? 100 : span <= 14 ? 60 : span <= 30 ? 34 : 20;
   const L = 180;
@@ -938,9 +949,10 @@ function planningSvg(state, windows, start, span, pendingSet) {
   for (const { plan, days } of windows) {
     const { site } = plan;
     const rowsStart = y;
-    const propRows = plan.properties.length;
+    const props = show.has('sejours') || show.has('lits') ? plan.properties : [];
+    const propRows = props.length;
     const bandH = 30;
-    const items = config.items;
+    const items = show.has('stock') ? config.items : [];
     const blockH = 26 + propRows * 34 + 44 + 10 + items.length * bandH;
     // Fond : jours non ouvrés, indisponibilités
     dates.forEach((d, i) => {
@@ -950,9 +962,9 @@ function planningSvg(state, windows, start, span, pendingSet) {
     });
     parts.push(`<text x="12" y="${y + 17}" class="h">${esc(site.name)}</text>`);
     y += 26;
-    for (const prop of plan.properties) {
+    for (const prop of props) {
       parts.push(`<line x1="0" x2="${width}" y1="${y}" y2="${y}" stroke="var(--ll-line)"/><text x="12" y="${y + 21}">${esc(prop.name.length > 24 ? `${prop.name.slice(0, 23)}…` : prop.name)}</text>`);
-      for (const st of plan.stays.filter((v) => v.propertyId === String(prop.id) && v.departure > start && v.arrival < end)) {
+      for (const st of show.has('sejours') ? plan.stays.filter((v) => v.propertyId === String(prop.id) && v.departure > start && v.arrival < end) : []) {
         const x1 = Math.max(L + 1, x(st.arrival) + W / 2);
         const x2 = Math.min(width - 1, x(st.departure) + W / 2);
         const label = `${st.setup.guests} pers.${st.setup.assumed ? ' ?' : ''}`;
@@ -960,14 +972,21 @@ function planningSvg(state, windows, start, span, pendingSet) {
           <rect x="${x1}" y="${y + 6}" width="${Math.max(6, x2 - x1)}" height="22" rx="11" fill="var(--t-info-bg)" stroke="var(--t-info-fg)" stroke-width="1"${st.setup.assumed ? ' stroke-dasharray="4 3"' : ''}/>
           ${x2 - x1 > 54 ? `<text x="${x1 + 10}" y="${y + 21}" fill="var(--t-info-fg)" font-weight="600">${esc(label)}</text>` : ''}</g>`);
       }
-      for (const st of plan.stays.filter((v) => v.propertyId === String(prop.id) && v.prepDate >= start && v.prepDate < end && v.prepDate !== v.arrival)) {
-        parts.push(`<g><title>${esc(`Lits préparés le ${formatDay(st.prepDate)} pour la réservation ${st.id} : ${pieces(st.items)} pièces sorties du stock`)}</title><circle cx="${x(st.prepDate) + W / 2}" cy="${y + 17}" r="4" fill="var(--ll-card)" stroke="var(--ll-muted)" stroke-width="2"/></g>`);
+      for (const st of show.has('lits') ? plan.stays.filter((v) => v.propertyId === String(prop.id) && v.prepDate >= start && v.prepDate < end && v.prepDate !== v.arrival) : []) {
+        parts.push(`<g><title>${esc(`Lits préparés le ${formatDay(st.prepDate)} pour la réservation ${st.id}`)}</title><circle cx="${x(st.prepDate) + W / 2}" cy="${y + 17}" r="4" fill="var(--ll-card)" stroke="var(--ll-muted)" stroke-width="2"/></g>`);
       }
       y += 34;
     }
     // Ligne blanchisserie
     parts.push(`<line x1="0" x2="${width}" y1="${y}" y2="${y}" stroke="var(--ll-line)"/><text x="12" y="${y + 26}" font-weight="600">Blanchisserie</text>`);
-    for (const p of plan.pickups.filter((v) => v.date >= start && v.date < end || (v.returnBy && v.returnBy >= start && v.date < end))) {
+    // Linge déjà ramassé, attendu en retour
+    for (const r of show.has('ramassages') ? plan.awaiting ?? [] : []) {
+      if (r.expectedReturn < start || r.expectedReturn >= end) continue;
+      const rx = x(r.expectedReturn) + W / 2;
+      const aria = `Retour attendu du linge du ${formatDay(r.date)}${r.returnDelayTo ? ' (reporté)' : ''}, ${pieces(r.items ?? {})} pièces`;
+      parts.push(`<a href="${returnHref(site.id, r.date)}" data-drawer aria-label="${esc(aria)}"><title>${esc(aria)}</title><path d="M${rx - 8} ${y + 12} h16 l-8 12 z" fill="${r.returnDelayTo ? 'var(--t-warn-fg)' : 'var(--t-ok-fg)'}"/></a>`);
+    }
+    for (const p of !show.has('ramassages') ? [] : plan.pickups.filter((v) => v.date >= start && v.date < end || (v.returnBy && v.returnBy >= start && v.date < end))) {
       const st = pickupState(p, today, { pending: pendingSet.has(`${site.id}:${p.date}`) });
       const cx = x(p.date) + W / 2;
       if (p.returnBy && p.returnBy > p.date) {
@@ -975,7 +994,7 @@ function planningSvg(state, windows, start, span, pendingSet) {
         parts.push(`<line x1="${cx}" x2="${rx}" y1="${y + 22}" y2="${y + 22}" stroke="${toneColor[st.tone]}" stroke-dasharray="3 3" stroke-width="1.5"/>`);
         if (p.returnBy < end) parts.push(`<g><title>${esc(`Retour du linge du ${formatDay(p.date)} au plus tard le ${formatDay(p.returnBy)}`)}</title><path d="M${rx - 7} ${y + 13} h14 l-7 10 z" fill="var(--t-info-fg)"/></g>`);
       }
-      if (!p.announced && !p.skipped && p.departures.length && p.notifyBy >= start && p.notifyBy < end) {
+      if (show.has('annonces') && !p.announced && !p.skipped && p.departures.length && p.notifyBy >= start && p.notifyBy < end) {
         const nx = x(p.notifyBy) + W / 2;
         parts.push(`<g><title>${esc(`Annonce prévue le ${formatDay(p.notifyBy)}`)}</title><path d="M${nx} ${y + 15} l6 7 l-6 7 l-6 -7 z" fill="var(--ll-card)" stroke="var(--t-warn-fg)" stroke-width="2"/></g>`);
       }
@@ -1028,19 +1047,45 @@ const LEGEND = `<div class="legend"><span><i style="background:var(--t-info-bg);
   <span><i style="background:var(--ll-bg);border:1px solid var(--ll-line)"></i>jour non ouvré</span><span><i style="background:repeating-linear-gradient(45deg,var(--ll-hatch) 0 3px,var(--ll-closed) 3px 6px)"></i>blanchisserie indisponible</span>
   <span><i style="background:var(--t-warn-bg)"></i>stock sous la réserve</span><span><i style="background:var(--t-bad-bg)"></i>manque</span></div>`;
 
-function dayEvents(plan, d, items, today) {
-  const tag = (tone, ic, text, title = '') => chip(tone, ic, text, title);
+const FILTERS = [
+  ['ramassages', 'Ramassages et retours', 'truck', true],
+  ['annonces', 'Annonces', 'send', true],
+  ['stock', 'Stock', 'stock', true],
+  ['alertes', 'Alertes', 'alert', true],
+  ['sejours', 'Séjours', 'home', false],
+  ['lits', 'Lits préparés', 'shirt', false],
+];
+const DEFAULT_SHOW = FILTERS.filter((f) => f[3]).map((f) => f[0]);
+
+const returnHref = (siteId, date) => `/retour?site=${encodeURIComponent(siteId)}&date=${encodeURIComponent(date)}`;
+const pickupHref = (siteId, anchor) => `/ramassage?site=${encodeURIComponent(siteId)}&anchor=${encodeURIComponent(anchor)}`;
+
+function dayEvents(plan, d, items, today, show = new Set(DEFAULT_SHOW)) {
+  const tag = (tone, ic, text, title = '', href = '') => {
+    const c = chip(tone, ic, text, title);
+    return href ? `<a href="${href}" data-drawer class="chiplink">${c}</a>` : c;
+  };
   const ev = [];
-  for (const st of d.departures) ev.push(tag('neutral', 'arrow', `Départ${plan.multi ? ` ${st.propertyName}` : ''} · ${st.setup.guests} pers.`));
-  for (const st of d.arrivals) ev.push(tag('info', 'home', `Arrivée${plan.multi ? ` ${st.propertyName}` : ''} · ${st.setup.guests} pers.${st.setup.assumed ? ' ?' : ''}`));
-  if (d.preps.length) ev.push(tag('neutral', 'shirt', `Lits préparés −${pieces(d.prepItems)}`, itemLines(d.prepItems, items).join(', ')));
-  for (const p of d.pickups) { const st = pickupState(p, today); ev.push(tag(st.tone, 'truck', `Ramassage ${pieces(p.items)} pièces · ${st.label}`, itemLines(p.items, items).join(', '))); }
-  if (d.returns.length) ev.push(tag('ok', 'undo', `Retour attendu +${pieces(d.returnItems)}`, itemLines(d.returnItems, items).join(', ')));
-  for (const p of d.deadlines) ev.push(tag('info', 'clock', `Retour limite (ramassage du ${formatDay(p.date)})`));
-  for (const p of d.announces) ev.push(tag('warn', 'send', `Annonce du ramassage du ${formatDay(p.date)}`));
+  const sid = plan.site.id;
+  if (show.has('ramassages')) {
+    for (const p of d.pickups) { const st = pickupState(p, today); ev.push(tag(st.tone, 'truck', `Ramassage · ${pieces(p.items)} pièces · ${st.label}`, itemLines(p.items, items).join(', '), p.anchor ? pickupHref(sid, p.anchor) : '')); }
+    for (const r of d.returns) {
+      const past = !r.departures; // ramassage déjà fait (registre)
+      const delayed = past && r.returnDelayTo;
+      ev.push(tag(delayed ? 'warn' : 'ok', 'undo', `Retour attendu · ${pieces(r.items ?? {})} pièces${delayed ? ' · reporté' : ''} (ramassage du ${formatDay(r.date)})`, itemLines(r.items ?? {}, items).join(', '),
+        past ? returnHref(sid, r.date) : r.anchor ? pickupHref(sid, r.anchor) : ''));
+    }
+    for (const p of d.deadlines) ev.push(tag('info', 'clock', `Retour limite du linge du ${formatDay(p.date)}`, '', p.anchor ? pickupHref(sid, p.anchor) : ''));
+  }
+  if (show.has('annonces')) for (const p of d.announces) ev.push(tag('warn', 'send', `Annonce du ramassage du ${formatDay(p.date)}`, '', p.anchor ? pickupHref(sid, p.anchor) : ''));
+  if (show.has('sejours')) {
+    for (const st of d.departures) ev.push(tag('neutral', 'arrow', `Départ${plan.multi ? ` ${st.propertyName}` : ''} · ${st.setup.guests} pers.`));
+    for (const st of d.arrivals) ev.push(tag('info', 'home', `Arrivée${plan.multi ? ` ${st.propertyName}` : ''} · ${st.setup.guests} pers.${st.setup.assumed ? ' ?' : ''}`));
+  }
+  if (show.has('lits') && d.preps.length) ev.push(tag('neutral', 'shirt', 'Lits préparés', itemLines(d.prepItems, items).join(', ')));
   const closedDay = closureOn(d.date, plan.rules);
   if (closedDay && (d.date === today || closedDay.from === d.date)) ev.push(tag('warn', 'pause', `Blanchisserie indisponible jusqu’au ${formatDay(closedDay.to)}${closedDay.label ? ` (${closedDay.label})` : ''}`));
-  for (const a of d.alerts) ev.push(tag(a.level, 'alert', a.text));
+  if (show.has('alertes')) for (const a of d.alerts) if (show.has('stock') || !/réserve|stock/.test(a.text)) ev.push(tag(a.level, 'alert', a.text));
   return ev;
 }
 
@@ -1055,13 +1100,15 @@ async function pageTimeline(env, ctx) {
   const view = ['frise', 'tableau', 'liste'].includes(q.get('vue')) ? q.get('vue') : 'frise';
   const siteFilter = q.get('site');
   const shown = siteFilter ? plans.filter((pl) => pl.site.id === siteFilter) : plans;
+  const voir = q.has('voir') ? q.get('voir').split(',').filter((k) => FILTERS.some((f) => f[0] === k)) : DEFAULT_SHOW;
+  const show = new Set(voir);
   const start = addDays(today, offset);
   const items = config.items;
   const labels = Object.fromEntries(items.map((i) => [i.key, i.label]));
   const windows = shown.map((plan) => ({ plan, days: dailyProjection(plan, today, offset + span, labels).slice(offset) }));
   const pendingSet = new Set(plans.flatMap((pl) => classifyChanges(pl, registry).corrections.map((p) => `${pl.site.id}:${p.date}`)));
   const link = (extra) => {
-    const u = new URLSearchParams({ jours: String(span), debut: String(offset), vue: view, ...(siteFilter ? { site: siteFilter } : {}), ...extra });
+    const u = new URLSearchParams({ jours: String(span), debut: String(offset), vue: view, ...(siteFilter ? { site: siteFilter } : {}), voir: voir.join(','), ...extra });
     if (u.get('debut') === '0') u.delete('debut');
     return `/planning?${u}`;
   };
@@ -1071,19 +1118,30 @@ async function pageTimeline(env, ctx) {
     ${seg(SPANS.map((n) => [link({ jours: String(n) }), `${n} j`, n === span]))}
     ${seg([[link({ vue: 'frise' }), 'Frise', view === 'frise'], [link({ vue: 'liste' }), 'Liste', view === 'liste'], [link({ vue: 'tableau' }), 'Tableau', view === 'tableau']])}
     ${plans.length > 1 ? seg([[link({ site: '' }).replace(/&?site=/, ''), 'Tous les lieux', !siteFilter], ...plans.map((pl) => [link({ site: pl.site.id }), esc(pl.site.name), siteFilter === pl.site.id])]) : ''}
-  </div>`;
-  const alertDays = windows.flatMap(({ plan, days }) => days.filter((d) => d.alerts.length).map((d) => ({ plan, d })));
-  const banner = alertDays.length
+  </div>
+  <div class="filters" role="group" aria-label="Afficher">${FILTERS.map(([k, label, ic]) => {
+    const on = show.has(k);
+    const next = on ? voir.filter((x) => x !== k) : [...voir, k];
+    return `<a href="${link({ voir: next.join(',') })}" class="filter${on ? ' on' : ''}" data-voir="${next.join(',')}" aria-pressed="${on}">${icon(on ? 'check' : ic, 15)}${esc(label)}</a>`;
+  }).join('')}</div>
+  <script>(function(){try{var k='ll_planning_voir',kv='ll_planning_vue',u=new URL(location.href),go=false;
+    if(!u.searchParams.has('voir')){var v=localStorage.getItem(k);if(v!==null&&v!=='${DEFAULT_SHOW.join(',')}'){u.searchParams.set('voir',v);go=true;}}
+    else localStorage.setItem(k,u.searchParams.get('voir'));
+    if(!u.searchParams.has('vue')){var w=localStorage.getItem(kv)||(window.innerWidth<720?'liste':'frise');if(w!=='frise'){u.searchParams.set('vue',w);go=true;}}
+    else localStorage.setItem(kv,u.searchParams.get('vue'));
+    if(go)location.replace(u);}catch(e){}})();</script>`;
+  const alertDays = show.has('alertes') ? windows.flatMap(({ plan, days }) => days.filter((d) => d.alerts.length).map((d) => ({ plan, d }))) : [];
+  const banner = !show.has('alertes') ? '' : alertDays.length
     ? `<div class="card t-bad"><div class="row">${icon('alert', 18)}<b>${alertDays.length} jour(s) en alerte</b><span>${[...new Set(alertDays.map(({ d }) => formatDay(d.date)))].slice(0, 6).map(esc).join(' · ')}</span></div>
       <details style="margin-top:6px"><summary style="color:inherit">Détail</summary><ul style="margin:6px 0 0">${alertDays.map(({ plan, d }) => `<li><b>${esc(formatDay(d.date))}${plans.length > 1 ? ` · ${esc(plan.site.name)}` : ''}</b> : ${esc(d.alerts.map((a) => a.text).join(' ; '))}</li>`).join('')}</ul></details></div>`
     : `<div class="card t-ok row">${icon('check', 18)}<b>Aucune alerte de stock sur la période.</b></div>`;
   let content;
   if (view === 'frise') {
-    content = `<div class="card flat" style="padding:8px 0 4px">${planningSvg(state, windows, start, span, pendingSet)}</div>${LEGEND}
+    content = `<div class="card flat" style="padding:8px 0 4px">${planningSvg(state, windows, start, span, pendingSet, show)}</div>${LEGEND}
       <p class="mut small">Clique un ramassage pour l’ouvrir. Survole une bande de stock pour la valeur du jour. Hypothèse : chaque lot revient à sa date limite (sinon au délai convenu, ou 7 jours après le ramassage).</p>`;
   } else if (view === 'liste') {
     content = windows.map(({ plan, days }) => `${plans.length > 1 ? `<h2>${esc(plan.site.name)}</h2>` : ''}<div class="card flat daylist">${days.map((d) => {
-      const ev = dayEvents(plan, d, items, today);
+      const ev = dayEvents(plan, d, items, today, show);
       if (!ev.length && d.date !== today) return '';
       return `<div class="day">${dateBox(d.date, today)}<div class="grow ev">${ev.join('') || '<span class="mut">Rien de prévu</span>'}</div></div>`;
     }).join('')}</div>`).join('');
@@ -1092,12 +1150,80 @@ async function pageTimeline(env, ctx) {
       const reserve = plan.stockNow.reserve;
       const rows = days.map((d) => {
         const cells = items.map((i) => { const v = d.clean[i.key] ?? 0; return `<td class="n ${v < 0 ? 'negc' : v < (reserve[i.key] ?? 0) ? 'lowc' : ''}">${v}</td>`; }).join('');
-        return `<tr><td style="white-space:nowrap"><b>${dow(d.date)} ${Number(d.date.slice(8))}/${Number(d.date.slice(5, 7))}</b></td><td><div class="ev row" style="gap:4px">${dayEvents(plan, d, items, today).join('')}</div></td>${cells}</tr>`;
+        return `<tr><td style="white-space:nowrap"><b>${dow(d.date)} ${Number(d.date.slice(8))}/${Number(d.date.slice(5, 7))}</b></td><td><div class="ev row" style="gap:4px">${dayEvents(plan, d, items, today, show).join('')}</div></td>${show.has('stock') ? cells : ''}</tr>`;
       }).join('');
-      return `${plans.length > 1 ? `<h2>${esc(plan.site.name)}</h2>` : ''}<div class="card flat scroll"><table><tr><th>Jour</th><th>Événements</th>${items.map((i) => `<th class="n" title="${esc(i.label)}">${esc(i.label.length > 10 ? `${i.label.slice(0, 9)}…` : i.label)}</th>`).join('')}</tr>${rows}</table></div>`;
+      return `${plans.length > 1 ? `<h2>${esc(plan.site.name)}</h2>` : ''}<div class="card flat scroll"><table><tr><th>Jour</th><th>Événements</th>${show.has('stock') ? items.map((i) => `<th class="n" title="${esc(i.label)}">${esc(i.label.length > 10 ? `${i.label.slice(0, 9)}…` : i.label)}</th>`).join('') : ''}</tr>${rows}</table></div>`;
     }).join('') + '<p class="mut small">Chiffres : stock propre en fin de journée. Orange : sous la réserve. Rouge : manque.</p>';
   }
   return page(ctx, 'Planning', `<div class="head"><div><h1>Planning</h1><p class="sub">Du ${esc(formatDay(start))} au ${esc(formatDay(addDays(start, span - 1)))}</p></div></div>${toolbar}${banner}${content}`);
+}
+
+// --- Retour du linge d'un ramassage déjà fait ----------------------------------------------
+
+async function findReturn(env, ctx) {
+  const state = await loadState(env);
+  const siteId = ctx.url.searchParams.get('site');
+  const date = ctx.url.searchParams.get('date');
+  const plan = state.plans.find((pl) => pl.site.id === siteId);
+  const entry = state.registry.get(regKey(siteId, date));
+  const awaiting = plan?.awaiting.find((r) => r.date === date);
+  return { state, plan, entry, awaiting, siteId, date };
+}
+
+async function pageReturn(env, ctx) {
+  const { state, plan, entry, awaiting, siteId, date } = await findReturn(env, ctx);
+  if (!plan || !entry) return page(ctx, 'Retour', '<h1>Ramassage introuvable</h1><p class="sub"><a href="/">Retour à l’accueil</a></p>');
+  const items = state.config.items;
+  const qs = `site=${encodeURIComponent(siteId)}&date=${encodeURIComponent(date)}`;
+  const expected = awaiting?.expectedReturn;
+  const status = entry.returnedAt ? chip('ok', 'check', `Revenu le ${formatDay(entry.returnedAt)}`)
+    : entry.returnDelayTo ? chip('warn', 'clock', `Reporté au ${formatDay(entry.returnDelayTo)}`)
+      : expected ? chip('info', 'undo', `Attendu le ${formatDay(expected)}`) : chip('neutral', 'check', 'Considéré comme revenu');
+  const base = entry.returnDelayTo ?? expected ?? state.today;
+  const delays = [1, 2, 3, 5].map((n) => laundryDaysAfter(base, n, plan.rules));
+  const body = `<div class="row">${status}</div>
+  <h1 style="margin-top:8px">Linge du ramassage du ${esc(formatDay(date))}</h1>
+  <p class="sub">${esc(plan.site.name)} · ${total(entry.items ?? {})} pièces${entry.returnBy ? ` · retour demandé avant le ${esc(formatDay(entry.returnBy))}` : ''}</p>
+  <details><summary>Détail du linge</summary><ul>${itemLines(entry.items ?? {}, items).map((l) => `<li>${esc(l)}</li>`).join('')}</ul></details>
+  <div class="section"><h3>Le linge est revenu</h3><p class="mut" style="margin:4px 0 8px">Il repasse dans le stock propre à cette date (les calculs et alertes sont mis à jour).</p>
+    <form method="post" action="/retour?${qs}" class="row" style="align-items:flex-end"><input type="hidden" name="mode" value="revenu">
+      <div><label style="margin-top:0">Date de retour</label><input type="date" name="date" value="${esc(state.today)}" max="${esc(state.today)}" min="${esc(date)}" style="width:auto"></div>
+      <button class="primary">${icon('check', 16)}Marquer comme revenu</button></form></div>
+  <div class="section"><h3>Retard annoncé par la blanchisserie</h3><p class="mut" style="margin:4px 0 8px">Nouvelle date attendue (aucun mail n’est envoyé).</p>
+    <form method="post" action="/retour?${qs}"><input type="hidden" name="mode" value="reporter">
+      <div class="chips">${delays.map((d, i) => `<label><input type="radio" name="to" value="${d}" ${i === 0 ? 'checked' : ''}><span>+${[1, 2, 3, 5][i]} j ouvré${i ? 's' : ''}</span><small>${esc(formatDay(d))}</small></label>`).join('')}
+        <label><input type="radio" name="to" value="custom"><span>Autre date</span><small>ci-contre</small></label><input type="date" name="custom" min="${esc(addDays(state.today, 1))}" style="width:auto" aria-label="Autre date"></div>
+      <div class="actions"><button>${icon('clock', 16)}Reporter le retour</button></div></form></div>
+  ${entry.returnedAt || entry.returnDelayTo ? `<div class="section"><form method="post" action="/retour?${qs}"><input type="hidden" name="mode" value="annuler"><button class="ghost">${icon('undo', 16)}Revenir à la date prévue</button></form></div>` : ''}`;
+  return page(ctx, 'Retour du linge', body);
+}
+
+async function postReturn(env, ctx, form) {
+  const siteId = ctx.url.searchParams.get('site');
+  const date = ctx.url.searchParams.get('date');
+  const mode = String(form.get('mode'));
+  const iso = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v ?? '')) ? String(v) : null);
+  try {
+    let msg;
+    if (mode === 'revenu') {
+      const d = iso(form.get('date')) ?? todayIn(env.TZ || 'Europe/Paris');
+      await setReturnStatus(env, siteId, date, { returnedAt: d });
+      msg = `Linge du ${formatDay(date)} revenu le ${formatDay(d)}`;
+    } else if (mode === 'reporter') {
+      const to = form.get('to') === 'custom' ? iso(form.get('custom')) : iso(form.get('to'));
+      if (!to) return redirect('/', 'Choisis une date', 'err');
+      await setReturnStatus(env, siteId, date, { returnDelayTo: to });
+      msg = `Retour du linge du ${formatDay(date)} reporté au ${formatDay(to)}`;
+    } else {
+      await setReturnStatus(env, siteId, date, { clear: true });
+      msg = `Retour du linge du ${formatDay(date)} : date prévue rétablie`;
+    }
+    await clearCalendarCache(env).catch(() => {});
+    await saveConfig(env, await loadConfig(env), { by: ctx.user, what: msg });
+    return redirect('/', msg);
+  } catch (err) {
+    return redirect('/', err.message, 'err');
+  }
 }
 
 // --- Calendrier -------------------------------------------------------------------------
@@ -1320,6 +1446,8 @@ export async function handleUi(request, env, _workerCtx, baseCtx) {
     case 'GET /articles': return pageItems(env, ctx);
     case 'POST /articles': return postItems(env, ctx, form);
     case 'GET /ramassage': return pageAdjust(env, ctx);
+    case 'GET /retour': return pageReturn(env, ctx);
+    case 'POST /retour': return postReturn(env, ctx, form);
     case 'POST /ramassage': return postAdjust(env, ctx, form);
     case 'POST /ramassage/retablir': return postResetAdjust(env, ctx);
     case 'POST /ramassage/manuel': return postToggleManual(env, ctx);

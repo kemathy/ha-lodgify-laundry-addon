@@ -225,6 +225,23 @@ même si sa date change.
 
 **Historique** : les mails déjà envoyés pour ce ramassage.
 
+### Retours du linge
+
+Une fois le linge ramassé, il apparaît dans **Retours attendus** (page
+Aujourd'hui) et dans le Planning, à sa date de retour attendue (date limite
+demandée, sinon fin du délai convenu, sinon 7 jours après le ramassage).
+Touche-le pour :
+
+- **Marquer comme revenu** (aujourd'hui ou une date passée) : le linge repasse
+  dans le stock propre à cette date, les calculs et alertes se mettent à jour ;
+- **Reporter le retour** si la blanchisserie annonce un retard : +1, +2, +3 ou
+  +5 jours ouvrés, ou une autre date. Aucun mail n'est envoyé ;
+- **Revenir à la date prévue** pour annuler l'un ou l'autre.
+
+Sans action de ta part, le linge est considéré comme revenu à sa date attendue.
+
+<img src="https://raw.githubusercontent.com/kemathy/ha-lodgify-laundry-addon/main/docs/captures/retour-mobile.png" alt="Retour du linge" width="300"> <img src="https://raw.githubusercontent.com/kemathy/ha-lodgify-laundry-addon/main/docs/captures/planning-mobile.png" alt="Planning en liste sur téléphone" width="300">
+
 ## 6. Planning
 
 ![Planning](https://raw.githubusercontent.com/kemathy/ha-lodgify-laundry-addon/main/docs/captures/planning.png)
@@ -232,6 +249,13 @@ même si sa date change.
 **Barre d'outils** : période précédente / Aujourd'hui / suivante ; durée 7, 14,
 30 ou 60 jours ; vue **Frise**, **Liste** ou **Tableau** ; tous les lieux ou un
 seul.
+
+**Filtres « Afficher »** : Ramassages et retours, Annonces, Stock, Alertes
+(affichés par défaut), Séjours et Lits préparés (masqués par défaut : la vue
+se concentre sur la blanchisserie). Touche un filtre pour l'activer ou le
+désactiver ; ton choix et la vue sont mémorisés sur l'appareil. Sur téléphone,
+la vue Liste s'ouvre par défaut. Chaque étiquette de ramassage, de retour ou
+d'annonce ouvre son panneau.
 
 **Bandeau d'alertes** : les jours où un article passe sous la réserve ou
 manque, et les avertissements des ramassages (détail dépliable).
