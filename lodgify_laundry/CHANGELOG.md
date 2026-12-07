@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.6.1
+
+- Correctif : les boutons « Envoyer une notification de test », « Tout rétablir » (ramassage) et « Supprimer » (lieu) renvoyaient une erreur 404 dans Home Assistant (adresse non adaptée à l’Ingress).
+
 ## 2.6.0
 
 - Intégration Home Assistant (Réglages → Home Assistant) :

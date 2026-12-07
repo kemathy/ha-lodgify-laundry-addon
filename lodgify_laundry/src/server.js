@@ -34,7 +34,7 @@ async function toRequest(req, origin) {
  */
 export function withIngressPath(html, base) {
   if (!base) return html;
-  return html.replace(/(\s(?:href|action))="\/(?!\/)/g, `$1="${base}/`);
+  return html.replace(/(\s(?:href|action|formaction|src))="\/(?!\/)/g, `$1="${base}/`);
 }
 
 async function send(res, response, base = '') {

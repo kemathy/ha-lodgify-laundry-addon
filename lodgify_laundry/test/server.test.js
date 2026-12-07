@@ -23,6 +23,11 @@ describe('serveur Ingress', () => {
     expect(withIngressPath(html, BASE)).toBe(`<a href="${BASE}/stock">S</a><form action="${BASE}/lieux"><a href="https://x.fr/">X</a><a href="//cdn">C</a>`);
   });
 
+  it('préfixe aussi formaction et src', () => {
+    const html = '<button formaction="/reglages/ha/test">T</button><img src="/logo.png">';
+    expect(withIngressPath(html, BASE)).toBe(`<button formaction="${BASE}/reglages/ha/test">T</button><img src="${BASE}/logo.png">`);
+  });
+
   it('refuse les requêtes qui ne viennent pas de Home Assistant', async () => {
     const { url } = await start();
     expect((await fetch(`${url}/`)).status).toBe(403);
