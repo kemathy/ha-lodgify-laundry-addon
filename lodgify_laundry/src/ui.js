@@ -44,7 +44,7 @@ import {
 } from './app.js';
 import { clearCalendarCache, createToken, listTokens, revokeToken } from './calendar.js';
 import { CONFIG_NAV, chip, icon, layout, pickupChip, pickupState, sparkSvg } from './uikit.js';
-import { haAvailable, haNotify, notifyServices, panelUrl, publishSensors } from './homeassistant.js';
+import { haAvailable, haNotify, notifyServices, resolvePanelUrl, publishSensors } from './homeassistant.js';
 import { addDays, closureOn, esc, formatDay, isLaundryDay, laundryDaysAfter, todayIn } from './linen.js';
 import { TEMPLATE_VARS, dailyProjection, itemLines, planSite, renderPickups, stayItems, staySetup } from './planning.js';
 
@@ -1491,7 +1491,7 @@ async function postHaTest(env, ctx) {
       title: 'Blanchisserie : test', message: `Les notifications de Lodgify Laundry arrivent bien${ctx.user ? ` (test demandé par ${ctx.user})` : ''}.`,
       tag: 'll-test', actions: config.general.ha.actions ? [{ action: 'LL|TEST', title: 'Bouton de test' }] : [],
     });
-    return pageSettings(env, ctx, { ha: { ok: true, message: `Notification envoyée via ${svc}. Touche-la : elle ouvre le panneau Blanchisserie (${panelUrl(env)}).` } });
+    return pageSettings(env, ctx, { ha: { ok: true, message: `Notification envoyée via ${svc}. Touche-la : elle ouvre le panneau Blanchisserie (${await resolvePanelUrl(env)}).` } });
   } catch (err) {
     return pageSettings(env, ctx, { ha: { ok: false, message: err.message } });
   }

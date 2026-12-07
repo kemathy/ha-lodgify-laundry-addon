@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.6.2
+
+- Correctif : toucher une notification ouvrait l’accueil de Home Assistant au lieu du panneau Blanchisserie. L’adresse du panneau est désormais lue auprès du Supervisor (`/<slug>` si le module est dans la barre latérale, sinon `/hassio/ingress/<slug>`).
+- Le module demande l’accès à l’API du Supervisor (`hassio_api`), en lecture de ses propres informations.
+
 ## 2.6.1
 
 - Correctif : les boutons « Envoyer une notification de test », « Tout rétablir » (ramassage) et « Supprimer » (lieu) renvoyaient une erreur 404 dans Home Assistant (adresse non adaptée à l’Ingress).

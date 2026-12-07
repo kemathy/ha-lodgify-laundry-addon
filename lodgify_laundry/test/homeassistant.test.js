@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { listenActions, panelUrl } from '../src/homeassistant.js';
+import { afterEach, describe, expect, it } from 'vitest';
+import { listenActions, panelUrl, resolvePanelUrl } from '../src/homeassistant.js';
 
 class FakeWS {
   static last = null;
@@ -37,5 +37,26 @@ describe('Home Assistant', () => {
 
   it('construit l’adresse du panneau', () => {
     expect(panelUrl({ ADDON_SLUG: 'a1b2_lodgify_laundry' })).toBe('/hassio/ingress/a1b2_lodgify_laundry');
+  });
+});
+
+describe('adresse du panneau', () => {
+  const stub = (data, ok = true) => { globalThis.fetch = async () => ({ ok, json: async () => ({ data }) }); };
+  const real = globalThis.fetch;
+  afterEach(() => { globalThis.fetch = real; });
+
+  it('utilise le panneau de la barre latérale quand il est affiché', async () => {
+    stub({ slug: 'abcd1234_lodgify_laundry', ingress_panel: true });
+    expect(await resolvePanelUrl({ SUPERVISOR_TOKEN: 't' })).toBe('/abcd1234_lodgify_laundry');
+  });
+
+  it('sinon l’interface Ingress du module', async () => {
+    stub({ slug: 'abcd1234_lodgify_laundry', ingress_panel: false });
+    expect(await resolvePanelUrl({ SUPERVISOR_TOKEN: 't' })).toBe('/hassio/ingress/abcd1234_lodgify_laundry');
+  });
+
+  it('retombe sur l’adresse devinée si le Supervisor ne répond pas', async () => {
+    stub({}, false);
+    expect(await resolvePanelUrl({ SUPERVISOR_TOKEN: 't', ADDON_SLUG: 'x_lodgify_laundry' })).toBe('/hassio/ingress/x_lodgify_laundry');
   });
 });

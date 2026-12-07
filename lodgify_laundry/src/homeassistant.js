@@ -37,10 +37,33 @@ export async function notifyServices(env) {
   return Object.keys(notify?.services ?? {}).filter((s) => s !== 'send_message').sort().map((s) => `notify.${s}`);
 }
 
-/** Adresse du panneau du module dans Home Assistant (le nom d'hôte du conteneur porte son identifiant). */
+/** Adresse de secours, devinée depuis le nom d'hôte du conteneur. */
 export function panelUrl(env) {
   const slug = env.ADDON_SLUG || hostname().replace(/-/g, '_');
   return `/hassio/ingress/${slug}`;
+}
+
+/**
+ * Adresse du panneau, lue auprès du Supervisor (/addons/self/info) :
+ * le panneau de la barre latérale est servi sous /<slug> ; sans lui,
+ * l'interface du module s'ouvre sous /hassio/ingress/<slug>.
+ */
+export async function resolvePanelUrl(env) {
+  if (env._panelUrl) return env._panelUrl;
+  try {
+    const res = await fetch(`${env.SUPERVISOR_URL || 'http://supervisor'}/addons/self/info`, {
+      headers: { Authorization: `Bearer ${env.SUPERVISOR_TOKEN}` },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (res.ok) {
+      const info = (await res.json())?.data ?? {};
+      if (info.slug) {
+        env._panelUrl = info.ingress_panel ? `/${info.slug}` : `/hassio/ingress/${info.slug}`;
+        return env._panelUrl;
+      }
+    }
+  } catch { /* adresse de secours */ }
+  return panelUrl(env);
 }
 
 /**
@@ -50,7 +73,7 @@ export function panelUrl(env) {
 export async function haNotify(env, service, { title, message, tag, actions = [] }) {
   if (!haAvailable(env) || !service) return false;
   const [domain, name] = service.split('.');
-  const url = panelUrl(env);
+  const url = await resolvePanelUrl(env);
   const data = { tag, group: 'lodgify-laundry', url, clickAction: url };
   if (actions.length) data.actions = [...actions, { action: 'URI', title: 'Ouvrir', uri: url }].slice(0, 3);
   await ha(env, `/services/${domain}/${name}`, { title, message, data });
