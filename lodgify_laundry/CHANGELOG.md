@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.3.0
+
+- Alertes : actions proposées pour remédier, selon la nature de l'alerte
+  (gérer à la main, consigne dans le mail, indisponibilités, stock, retour,
+  Lodgify, règle des voyageurs inconnus, séparer une fusion, relancer, tester
+  Brevo), avec une explication.
+- Alertes : acquittement (retirée du compteur et des mails « point à
+  vérifier », revient si elle change), réactivation, liste des alertes
+  acquittées.
+
 ## 2.2.0
 
 - Règles de calcul : « un adulte seul dort en priorité dans un lit double

@@ -20,6 +20,10 @@ import {
 } from './config.js';
 import {
   LAST_RUN_KEY,
+  ackAlert,
+  alertId,
+  loadAcks,
+  unackAlert,
   brevoErrorText,
   checkBrevo,
   sendTestMail,
@@ -75,18 +79,68 @@ const dateBox = (d, today) => {
 };
 const total = (items) => Object.values(items ?? {}).reduce((a, b) => a + b, 0);
 
+/**
+ * Actions proposées pour remédier à une alerte, d'après sa nature.
+ * Chaque action : { label, icon, href?, drawer?, post?, external? }.
+ */
+function remedies(text, { plan = null, p = null } = {}) {
+  const site = plan?.site;
+  const drawer = p?.anchor ? `/ramassage?site=${encodeURIComponent(site.id)}&anchor=${encodeURIComponent(p.anchor)}` : null;
+  const qs = p?.anchor ? `site=${encodeURIComponent(site.id)}&anchor=${encodeURIComponent(p.anchor)}` : '';
+  const open = (label = 'Ouvrir le ramassage', ic = 'arrow') => (drawer ? [{ label, icon: ic, drawer }] : []);
+  const t = text.toLowerCase();
+  if (t.startsWith('blanchisserie indisponible') && t.includes('attendra')) {
+    return { help: 'La blanchisserie est fermée : le linge sale attendra sa réouverture. Tu peux organiser le ramassage toi-même, ajouter une consigne au mail ou revoir la période.',
+      actions: [...(qs && !p.skipped ? [{ label: 'Gérer à la main', icon: 'hand', post: `/ramassage/manuel?${qs}` }] : []), ...open('Ajouter une consigne', 'pencil'), { label: 'Voir les indisponibilités', icon: 'pause', href: '/lieux' }] };
+  }
+  if (t.includes('aucun jour ouvré dans les')) {
+    return { help: 'Aucun jour ouvré dans l’attente maximale du linge sale : le ramassage est repoussé.', actions: [{ label: 'Allonger l’attente maximale', icon: 'sliders', href: '/lieux' }, ...open()] };
+  }
+  if (t.startsWith('nombre de voyageurs inconnu')) {
+    return { help: 'La réservation ne précise pas le nombre de voyageurs : le linge est prévu pour le logement plein (ou selon la règle « voyageurs inconnus »). Corrige la réservation dans Lodgify : le calcul se mettra à jour au prochain passage.',
+      actions: [{ label: 'Ouvrir Lodgify', icon: 'arrow', href: 'https://app.lodgify.com/', external: true }, ...open('Ajuster le linge', 'pencil'), { label: 'Règle des voyageurs inconnus', icon: 'calc', href: '/calculs' }] };
+  }
+  if (t.startsWith('linge propre nécessaire') || t.includes('retour impossible à temps') || t.startsWith('délai de retour convenu')) {
+    return { help: 'Le linge propre manquerait avant son retour possible. Augmente le stock (achat), demande un retour plus rapide, ou puise dans la réserve.',
+      actions: [{ label: 'Mettre à jour le stock', icon: 'stock', href: '/stock' }, ...open('Ajuster le retour', 'clock')] };
+  }
+  if (t.startsWith('retour demandé') && t.includes('manquerait')) {
+    return { help: 'La date de retour imposée est plus tardive que le besoin calculé.', actions: open('Revenir au retour automatique', 'undo') };
+  }
+  if (t.startsWith('retour demandé') && t.includes('avant le délai convenu')) {
+    return { help: 'La date de retour imposée est plus tôt que le délai convenu avec la blanchisserie.', actions: open('Ajuster le retour', 'clock') };
+  }
+  if (t.startsWith('fusion :')) {
+    return { help: 'La fusion fait attendre le linge sale plus longtemps que l’attente maximale du lieu.',
+      actions: [...(qs && p.mergeId ? [{ label: 'Séparer la fusion', icon: 'split', post: `/ramassage/separer?${qs}&merge=${encodeURIComponent(p.mergeId)}` }] : []), ...open()] };
+  }
+  if (t.startsWith('stock insuffisant')) {
+    return { help: 'Même si tout le linge revient à temps, il n’y en a pas assez pour les arrivées prévues.', actions: [{ label: 'Mettre à jour le stock', icon: 'stock', href: '/stock' }, { label: 'Planning', icon: 'planning', href: '/planning' }] };
+  }
+  return { help: '', actions: open() };
+}
+
 /** Ce que l'utilisateur doit savoir ou faire, tous lieux confondus. */
-function actionItems(state, lastRun) {
+function actionItems(state, lastRun, acks = new Map()) {
   const { plans, today, config, registry } = state;
   const review = config.general.correctionMode === 'review';
   const out = [];
   const q = (plan, p) => `/ramassage?site=${encodeURIComponent(plan.site.id)}&anchor=${encodeURIComponent(p.anchor ?? '')}`;
-  if (lastRun && !lastRun.ok) out.push({ tone: 'bad', icon: 'alert', title: 'Le dernier passage a échoué', text: lastRun.error });
+  const cap = (w) => `${w.charAt(0).toUpperCase()}${w.slice(1)}`;
+  const alert = (siteId, text, extra) => {
+    const id = alertId(siteId, text);
+    out.push({ tone: 'bad', icon: 'alert', title: cap(text), ackId: id, ackSite: siteId, acked: acks.has(id), ackInfo: acks.get(id), rawText: text, ...extra });
+  };
+  if (lastRun && !lastRun.ok) {
+    out.push({ tone: 'bad', icon: 'alert', title: 'Le dernier passage a échoué', text: lastRun.error,
+      help: /brevo/i.test(lastRun.error ?? '') ? 'L’envoi par Brevo a échoué : vérifie la connexion depuis les Réglages.' : 'Relance un passage ; si l’erreur persiste, consulte le journal du module dans Home Assistant.',
+      actions: [{ label: 'Relancer un passage', icon: 'play', post: '/actions/run' }, ...(/brevo/i.test(lastRun.error ?? '') ? [{ label: 'Tester Brevo', icon: 'check', post: '/reglages/brevo/verifier' }] : [])] });
+  }
   if (state.lodgifyStale) out.push({ tone: 'warn', icon: 'alert', title: 'Lodgify refuse pour l’instant', text: 'Affichage des dernières données connues.' });
   for (const plan of plans) {
     const { site } = plan;
     const tag = plans.length > 1 ? ` · ${site.name}` : '';
-    if (!site.laundry.to.length && plan.pickups.length) out.push({ tone: 'bad', icon: 'alert', title: `Aucune adresse de blanchisserie${tag}`, text: 'Rien ne peut être envoyé.', href: '/lieux', cta: 'Configurer' });
+    if (!site.laundry.to.length && plan.pickups.length) out.push({ tone: 'bad', icon: 'alert', title: `Aucune adresse de blanchisserie${tag}`, text: 'Rien ne peut être envoyé.', actions: [{ label: 'Configurer le lieu', icon: 'map', href: '/lieux' }] });
     const { corrections, cancellations } = classifyChanges(plan, registry);
     for (const p of corrections) {
       out.push({ tone: 'warn', icon: 'pencil', title: `Correctif à envoyer : ramassage du ${formatDay(p.date)}${tag}`,
@@ -102,28 +156,57 @@ function actionItems(state, lastRun) {
       for (const w of p.warnings) {
         if (seen.has(w)) continue;
         seen.add(w);
-        out.push({ tone: 'bad', icon: 'alert', title: `${w.charAt(0).toUpperCase()}${w.slice(1)}`, text: `Ramassage du ${formatDay(p.date)}${tag}`, drawer: p.anchor ? q(plan, p) : null });
+        const r = remedies(w, { plan, p });
+        alert(site.id, w, { text: `Ramassage du ${formatDay(p.date)}${tag}`, help: r.help, actions: r.actions });
       }
     }
-    for (const sh of plan.shortages) out.push({ tone: 'bad', icon: 'alert', title: `${sh.charAt(0).toUpperCase()}${sh.slice(1)}`, text: `Stock${tag}`, href: '/stock', cta: 'Voir le stock' });
+    for (const sh of plan.shortages) {
+      const r = remedies(sh, { plan });
+      alert(site.id, sh, { text: `Stock${tag}`, help: r.help, actions: r.actions });
+    }
     for (const c of (site.closures ?? []).filter((x) => x.to >= today && x.from <= addDays(today, 30))) {
-      out.push({ tone: 'neutral', icon: 'pause', title: `Blanchisserie indisponible du ${formatDay(c.from)} au ${formatDay(c.to)}${tag}`, text: c.label || 'Ramassages et retours décalés en conséquence.', href: '/planning', cta: 'Planning' });
+      out.push({ tone: 'neutral', icon: 'pause', title: `Blanchisserie indisponible du ${formatDay(c.from)} au ${formatDay(c.to)}${tag}`, text: c.label || 'Ramassages et retours décalés en conséquence.', actions: [{ label: 'Planning', icon: 'planning', href: '/planning' }] });
     }
   }
   const rank = (a) => (a.send ? 0 : a.tone === 'bad' ? 1 : a.tone === 'warn' ? 2 : 3);
   return out.sort((a, b) => rank(a) - rank(b));
 }
 
-function inboxHtml(items) {
-  if (!items.length) return `<div class="card t-ok row">${icon('check', 20)}<b>Rien à faire : tout est à jour.</b></div>`;
-  return `<div class="card flat inbox">${items.map((a) => `<div class="item">
-    <span class="ico t-${a.tone}">${icon(a.icon, 18)}</span>
-    <div class="txt"><b>${esc(a.title)}</b>${a.text ? `<span>${esc(a.text)}</span>` : ''}</div>
-    <div class="row" style="flex:none">
-      ${a.drawer ? `<a class="btn small ghost" href="${a.drawer}" data-drawer>Détail</a>` : ''}
-      ${a.href ? `<a class="btn small" href="${a.href}">${esc(a.cta)}</a>` : ''}
-      ${a.send ? `<form method="post" action="/actions/envoyer?site=${encodeURIComponent(a.send.site)}&anchor=${encodeURIComponent(a.send.anchor)}" data-confirm="Envoyer ce mail à la blanchisserie maintenant ?"><button class="small primary">${icon('send', 16)}${esc(a.send.label)}</button></form>` : ''}
-    </div></div>`).join('')}</div>`;
+function actionButton(a, primary = false) {
+  const cls = `btn small${primary ? ' primary' : ''}`;
+  if (a.post) return `<form method="post" action="${a.post}"><button class="${cls}">${icon(a.icon, 16)}${esc(a.label)}</button></form>`;
+  if (a.drawer) return `<a class="${cls}" href="${a.drawer}" data-drawer>${icon(a.icon, 16)}${esc(a.label)}</a>`;
+  return `<a class="${cls}" href="${a.href}"${a.external ? ' target="_blank" rel="noopener noreferrer"' : ''}>${icon(a.icon, 16)}${esc(a.label)}${a.external ? ' ↗' : ''}</a>`;
+}
+
+function inboxItem(a, tz) {
+  const acts = [];
+  if (a.send) {
+    if (a.drawer) acts.push(`<a class="btn small ghost" href="${a.drawer}" data-drawer>Détail</a>`);
+    acts.push(`<form method="post" action="/actions/envoyer?site=${encodeURIComponent(a.send.site)}&anchor=${encodeURIComponent(a.send.anchor)}" data-confirm="Envoyer ce mail à la blanchisserie maintenant ?"><button class="small primary">${icon('send', 16)}${esc(a.send.label)}</button></form>`);
+  } else {
+    (a.actions ?? []).forEach((x, i) => acts.push(actionButton(x, i === 0 && a.tone === 'bad' && !a.acked)));
+  }
+  if (a.ackId) {
+    acts.push(a.acked
+      ? `<form method="post" action="/alertes/reactiver"><input type="hidden" name="id" value="${a.ackId}"><button class="small ghost">${icon('undo', 16)}Réactiver</button></form>`
+      : `<form method="post" action="/alertes/acquitter"><input type="hidden" name="id" value="${a.ackId}"><input type="hidden" name="site" value="${esc(a.ackSite)}"><input type="hidden" name="text" value="${esc(a.rawText)}"><button class="small ghost" title="Ne plus afficher cette alerte ni l’envoyer par mail tant qu’elle ne change pas">${icon('check', 16)}Acquitter</button></form>`);
+  }
+  return `<div class="item${a.acked ? ' acked' : ''}">
+    <span class="ico t-${a.acked ? 'neutral' : a.tone}">${icon(a.acked ? 'check' : a.icon, 18)}</span>
+    <div class="txt"><b>${esc(a.title)}</b>${a.text ? `<span>${esc(a.text)}</span>` : ''}
+      ${a.help && !a.acked ? `<span class="help">${esc(a.help)}</span>` : ''}
+      ${a.acked && a.ackInfo ? `<span>Acquittée le ${esc(dt(a.ackInfo.at, tz))}${a.ackInfo.by ? ` par ${esc(a.ackInfo.by)}` : ''}</span>` : ''}</div>
+    ${acts.length ? `<div class="row acts">${acts.join('')}</div>` : ''}</div>`;
+}
+
+function inboxHtml(items, tz) {
+  const open = items.filter((a) => !a.acked);
+  const acked = items.filter((a) => a.acked);
+  const main = open.length
+    ? `<div class="card flat inbox">${open.map((a) => inboxItem(a, tz)).join('')}</div>`
+    : `<div class="card t-ok row">${icon('check', 20)}<b>Rien à faire : tout est à jour.</b></div>`;
+  return main + (acked.length ? `<details><summary>Alertes acquittées (${acked.length})</summary><div class="card flat inbox" style="margin-top:10px">${acked.map((a) => inboxItem(a, tz)).join('')}</div></details>` : '');
 }
 
 export function pickupRow(plan, p, state, { pending = false } = {}) {
@@ -163,10 +246,11 @@ function minProjection(state, horizon = 14) {
 }
 
 async function pageState(env, ctx) {
-  const [stateOrErr, lastRun, log] = await Promise.all([
+  const [stateOrErr, lastRun, log, acks] = await Promise.all([
     loadState(env).catch((err) => ({ error: err })),
     env.STATE.get(LAST_RUN_KEY, 'json'),
     loadLog(env, 1).catch(() => []),
+    loadAcks(env).catch(() => new Map()),
   ]);
   if (stateOrErr.error) {
     return page(ctx, 'Aujourd’hui', `<div class="head"><h1>Aujourd’hui</h1></div><div class="card t-bad">${esc(lodgifyErrorText(stateOrErr.error.message))}</div>`);
@@ -182,7 +266,8 @@ async function pageState(env, ctx) {
     ['stock', 'Le stock de linge', 'Quantités totales par article.', '/stock'],
   ].map(([ic, t, d, h], i) => `<div class="item"><span class="ico t-info">${icon(ic)}</span><div class="txt"><b>${i + 1}. ${t}</b><span>${d}</span></div><a class="btn small" href="${h}">Ouvrir</a></div>`).join('')}</div>`);
   }
-  const items = actionItems(state, lastRun);
+  const items = actionItems(state, lastRun, acks);
+  const openItems = items.filter((a) => !a.acked);
   const pendingSet = new Set(plans.flatMap((pl) => classifyChanges(pl, registry).corrections.map((p) => `${pl.site.id}:${p.date}`)));
   const all = plans.flatMap((plan) => plan.pickups.filter((p) => p.date >= today).map((p) => ({ plan, p }))).sort((a, b) => a.p.date.localeCompare(b.p.date));
   const soon = all.filter(({ p }) => p.date <= addDays(today, 14));
@@ -196,8 +281,8 @@ async function pageState(env, ctx) {
   const body = `
   <div class="head"><div><h1>Aujourd’hui</h1><p class="sub">${esc(formatDay(today))} · données Lodgify de ${esc(dt(state.lodgifyAt, tz))} · ${lastRun ? `dernier passage ${esc(dt(lastRun.at, tz))}${lastRun.ok ? '' : ' (échec)'}` : 'aucun passage'}</p></div>
     <form method="post" action="/actions/run"><button>${icon('play', 16)}Lancer un passage</button></form></div>
-  <h2 style="margin-top:0">À faire ${items.length ? `<span class="chip t-warn">${items.filter((a) => a.tone !== 'neutral').length || items.length}</span>` : ''}</h2>
-  ${inboxHtml(items)}
+  <h2 style="margin-top:0">À faire ${openItems.filter((a) => a.tone !== 'neutral').length ? `<span class="chip t-warn">${openItems.filter((a) => a.tone !== 'neutral').length}</span>` : ''}</h2>
+  ${inboxHtml(items, tz)}
   <div class="grid" style="margin-top:16px">
     <div class="kpi"><span>Prochain ramassage</span><b>${next ? (daysTo === 0 ? 'Aujourd’hui' : daysTo === 1 ? 'Demain' : `Dans ${daysTo} j`) : '—'}</b><small>${next ? `${esc(formatDay(next.p.date))} · ${total(next.p.items)} pièces` : 'aucun départ connu'}</small></div>
     <div class="kpi"><span>Stock au plus bas · 14 j</span><b class="${worst && worst.min < worst.reserve ? 'low' : ''}">${worst ? `${worst.min} <span style="font-size:15px;font-weight:500;text-transform:none;letter-spacing:0;color:inherit">· ${esc(worst.label)}</span>` : '—'}</b>
@@ -208,7 +293,7 @@ async function pageState(env, ctx) {
   <div class="row between" style="margin-top:22px"><h2 style="margin:0">Prochains ramassages · 14 jours</h2><a class="btn small ghost" href="/planning">${icon('planning', 16)}Planning</a></div>
   <div class="card flat plist" style="margin-top:10px">${soon.length ? soon.map(row).join('') : '<div class="pk"><span></span><span class="mut">Aucun ramassage dans les 14 jours.</span></div>'}</div>
   ${later.length ? `<details><summary>Plus tard (${later.length})</summary><div class="card flat plist" style="margin-top:10px">${later.map(row).join('')}</div></details>` : ''}`;
-  return page(ctx, 'Aujourd’hui', body, { counts: { '/': items.filter((a) => a.tone !== 'neutral').length } });
+  return page(ctx, 'Aujourd’hui', body, { counts: { '/': openItems.filter((a) => a.tone !== 'neutral').length } });
 }
 
 // --- Stock -------------------------------------------------------------------------
@@ -1148,6 +1233,23 @@ async function postRun(env, ctx) {
   }
 }
 
+async function postAck(env, ctx, form) {
+  const id = String(form.get('id') ?? '');
+  if (!/^[0-9a-f]{8}$/.test(id)) return redirect('/', 'Alerte inconnue', 'err');
+  const text = String(form.get('text') ?? '').slice(0, 500);
+  await ackAlert(env, id, { by: ctx.user, text, site: String(form.get('site') ?? '').slice(0, 60) });
+  await saveConfig(env, await loadConfig(env), { by: ctx.user, what: `Alerte acquittée : ${text}` });
+  return redirect('/', 'Alerte acquittée : elle reviendra si elle change');
+}
+
+async function postUnack(env, ctx, form) {
+  const id = String(form.get('id') ?? '');
+  if (!/^[0-9a-f]{8}$/.test(id)) return redirect('/', 'Alerte inconnue', 'err');
+  await unackAlert(env, id);
+  await saveConfig(env, await loadConfig(env), { by: ctx.user, what: 'Alerte réactivée' });
+  return redirect('/', 'Alerte réactivée');
+}
+
 async function postSendNow(env, ctx) {
   try {
     const r = await sendPickupNow(env, { siteId: ctx.url.searchParams.get('site'), anchor: ctx.url.searchParams.get('anchor') });
@@ -1212,6 +1314,8 @@ export async function handleUi(request, env, _workerCtx, baseCtx) {
     case 'POST /actions/run': return postRun(env, ctx);
     case 'POST /actions/forget': return postForget(env, ctx, form);
     case 'POST /actions/envoyer': return postSendNow(env, ctx);
+    case 'POST /alertes/acquitter': return postAck(env, ctx, form);
+    case 'POST /alertes/reactiver': return postUnack(env, ctx, form);
     case 'GET /api/plan':
       return new Response(JSON.stringify(await runPipeline(env, { dryRun: true }), null, 2), {
         headers: { 'content-type': 'application/json; charset=utf-8' },

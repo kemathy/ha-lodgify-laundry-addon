@@ -338,6 +338,35 @@ export async function loadState(env, now = new Date(), { fresh = false } = {}) {
     lodgifyAt: lodgify.fetchedAt, lodgifyStale: lodgify.stale ? lodgify.error : null };
 }
 
+// --- Alertes acquittées ---------------------------------------------------------------------
+
+export const ACK_PREFIX = 'ack:';
+const ACK_TTL = 90 * 86400;
+
+/** Identifiant stable d'une alerte : un texte différent (autre date, autre réservation) donne une nouvelle alerte. */
+export function alertId(siteId, text) {
+  let h = 0x811c9dc5;
+  for (const ch of `${siteId}|${text}`) {
+    h ^= ch.codePointAt(0);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16).padStart(8, '0');
+}
+
+export async function loadAcks(env) {
+  const page = await env.STATE.list({ prefix: ACK_PREFIX });
+  const entries = await Promise.all(page.keys.map(async (k) => [k.name.slice(ACK_PREFIX.length), await env.STATE.get(k.name, 'json')]));
+  return new Map(entries.filter(([, v]) => v));
+}
+
+export async function ackAlert(env, id, { by = '', text = '', site = '' } = {}) {
+  await env.STATE.put(ACK_PREFIX + id, JSON.stringify({ at: new Date().toISOString(), by, text, site }), { expirationTtl: ACK_TTL });
+}
+
+export async function unackAlert(env, id) {
+  await env.STATE.delete(ACK_PREFIX + id);
+}
+
 // --- Traitement --------------------------------------------------------------------------
 
 /** Ramassages annoncés qui ont changé depuis l'annonce : correctif, mise à jour silencieuse ou annulation. */
@@ -396,6 +425,7 @@ export async function runPipeline(env, { now = new Date(), force = false, dryRun
   const { general } = config;
   const nowIso = now.toISOString();
   const report = { today, sites: [], warnings: [], pending: [] };
+  const acks = await loadAcks(env).catch(() => new Map());
 
   for (const plan of plans) {
     const { site, pickups, shortages, rules, multi } = plan;
@@ -410,7 +440,8 @@ export async function runPipeline(env, { now = new Date(), force = false, dryRun
     const canAnnounce = isLaundryDay(today, { ...rules, closures: [] }) && (inHours || force);
     const pending = canAnnounce ? duePickups(pickups, today).filter((p) => !p.announced && !p.skipped) : [];
 
-    const warnings = [...new Set([...pickups.flatMap((p) => p.warnings), ...shortages])];
+    // Les alertes acquittées ne sont plus envoyées par mail
+    const warnings = [...new Set([...pickups.flatMap((p) => p.warnings), ...shortages])].filter((w) => !acks.has(alertId(site.id, w)));
     const noRecipient = !site.laundry.to.length && Boolean(pending.length || corrections.length || cancellations.length);
     if (noRecipient) warnings.push('aucune adresse de blanchisserie, rien n\'a été envoyé');
     report.sites.push({

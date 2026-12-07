@@ -125,7 +125,9 @@ h1{font-size:22px;font-weight:600;margin:0;letter-spacing:-.01em}h2{font-size:16
 /* Boîte « À faire » */
 .inbox{display:flex;flex-direction:column}.inbox .item{display:flex;align-items:center;gap:12px;padding:12px 16px;border-top:1px solid var(--ll-line)}
 .inbox .item:first-child{border-top:0}.inbox .ico{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;flex:none}
-.inbox .txt{flex:1;min-width:0}.inbox .txt b{display:block;font-weight:600}.inbox .txt span{color:var(--ll-muted);font-size:13px}
+.inbox .txt{flex:1;min-width:0}.inbox .txt b{display:block;font-weight:600}.inbox .txt span{display:block;color:var(--ll-muted);font-size:13px}
+.inbox .txt .help{margin-top:4px;color:var(--ll-text);font-size:13px}.inbox .item.acked .txt b{color:var(--ll-muted);font-weight:500}
+.inbox .acts{flex:none;max-width:52%;justify-content:flex-end}
 /* Listes de ramassages */
 .plist{display:flex;flex-direction:column}.pk{display:grid;grid-template-columns:64px 1fr auto;gap:14px;align-items:center;padding:12px 16px;border-top:1px solid var(--ll-line);color:inherit;text-decoration:none}
 .pk:first-child{border-top:0}.pk:hover{background:var(--t-neutral-bg)}
@@ -189,7 +191,7 @@ footer{max-width:1180px;margin:0 auto;padding:0 16px 30px;color:var(--ll-muted);
  .tabs a{flex:1;flex-direction:column;gap:2px;height:56px;justify-content:center;font-size:11px;padding:0;border-bottom:0;border-top:2px solid transparent}.tabs a.on{border-top-color:var(--ll-accent)}
  .tabs .count{position:absolute;margin:-30px 0 0 22px}.brand span{display:none}main{padding-bottom:96px}
  .pk{grid-template-columns:56px 1fr}.pk .go{display:none}.btn,button{min-height:44px}.step button{width:44px;min-height:44px}
- .inbox .item{flex-wrap:wrap;align-items:flex-start}.inbox .txt{min-width:calc(100% - 50px)}.inbox .item>.row{width:100%;justify-content:flex-end}
+ .inbox .item{flex-wrap:wrap;align-items:flex-start}.inbox .txt{min-width:calc(100% - 50px)}.inbox .item>.row{width:100%;max-width:none;justify-content:flex-end}
  .only-desktop{display:none}.only-mobile{display:block}.drawer{width:100%}.kpi b{font-size:19px}
  footer{padding-bottom:90px}
 }

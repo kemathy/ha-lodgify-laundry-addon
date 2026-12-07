@@ -130,6 +130,25 @@ La page d'accueil répond à une question : que dois-je faire maintenant ?
   passage en échec, Lodgify qui refuse les appels… avec un lien **Détail** ;
 - **Informations** : indisponibilité de la blanchisserie dans les 30 jours.
 
+Chaque **alerte** explique la situation et propose des **actions pour y
+remédier**, par exemple :
+
+| Alerte | Actions proposées |
+|---|---|
+| Blanchisserie indisponible : le linge attendra sa réouverture | Gérer à la main, Ajouter une consigne au mail, Voir les indisponibilités |
+| Nombre de voyageurs inconnu | Ouvrir Lodgify pour corriger la réservation, Ajuster le linge, Règle des voyageurs inconnus |
+| Linge propre nécessaire avant son retour possible | Mettre à jour le stock, Ajuster le retour |
+| Retour demandé trop tard ou avant le délai convenu | Revenir au retour automatique / Ajuster le retour |
+| Fusion : le linge sale attendra trop | Séparer la fusion |
+| Stock insuffisant | Mettre à jour le stock, Planning |
+| Dernier passage en échec | Relancer un passage, Tester Brevo |
+
+**Acquitter** une alerte la range dans « Alertes acquittées » (repliée, avec
+la date et l'auteur) et la retire du compteur et des mails « point à
+vérifier ». Elle **revient d'elle-même si elle change** (autre date, autre
+réservation). **Réactiver** la remet dans « À faire ». Un acquittement expire
+au bout de 90 jours.
+
 Quand il n'y a rien à faire, un bandeau vert l'indique.
 
 **Quatre indicateurs** : prochain ramassage, article le plus tendu sur 14 jours
@@ -742,6 +761,7 @@ Toutes les données sont dans `/data/state.json`, dans le dossier du module :
 | `caltok:<sha256>` | Abonnement au calendrier (jamais le jeton en clair) | jusqu'à révocation |
 | `cache:ics:<portée>` | Calendrier généré | 15 minutes |
 | `cache:lodgify` | Dernières données Lodgify | 24 h (réutilisées 5 min, ou en secours si Lodgify refuse) |
+| `ack:<id>` | Alerte acquittée : date, auteur, texte | 90 jours |
 | `adjust:<lieu>` | Ajustements manuels : fusions, ramassages gérés à la main, linge, retour et texte imposés | jusqu'à suppression |
 | `meta:lastRun`, `meta:lastAlerts` | Dernier passage, dernières alertes envoyées | écrasées |
 

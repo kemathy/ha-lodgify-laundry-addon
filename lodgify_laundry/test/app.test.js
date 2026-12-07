@@ -342,6 +342,31 @@ describe('interface', () => {
     expect(hub).toContain('Règles de calcul');
   });
 
+  it('propose des actions et permet d’acquitter une alerte', async () => {
+    const cfg = () => config({ sites: [site('pins', { closures: [{ from: '2026-12-07', to: '2026-12-11', label: 'Congés' }] })] });
+    const text = 'blanchisserie indisponible (Congés) : le linge du départ du dimanche 6 décembre attendra le ramassage du lundi 14 décembre';
+    // Sans acquittement, l'alerte part par mail
+    await runPipeline(makeEnv(cfg()), { now: THURSDAY_9H });
+    expect(mails().some((m) => m.subject.includes('point à vérifier') && m.textContent.includes(text))).toBe(true);
+    calls = [];
+    const e = makeEnv(cfg());
+    let html = await (await get(e, '/')).text();
+    expect(html).toContain('Blanchisserie indisponible (Congés) : le linge du départ du dimanche 6 décembre');
+    expect(html).toContain('le linge sale attendra sa réouverture');
+    expect(html).toContain('/ramassage/manuel?site=pins&amp;anchor=2'.replace('&amp;', '&'));
+    expect(html).toContain('Voir les indisponibilités');
+    const id = html.match(/name="id" value="([0-9a-f]{8})"/)[1];
+    await post(e, '/alertes/acquitter', { id, site: 'pins', text });
+    html = await (await get(e, '/')).text();
+    expect(html).toContain('Alertes acquittées (1)');
+    expect(html).toContain('Acquittée le');
+    expect(html).toContain('Réactiver');
+    await runPipeline(e, { now: THURSDAY_9H });
+    expect(mails().some((m) => m.textContent?.includes(text))).toBe(false);
+    await post(e, '/alertes/reactiver', { id });
+    expect(e.STATE.data.has(`ack:${id}`)).toBe(false);
+  });
+
   it('gère les indisponibilités de la blanchisserie', async () => {
     const e = makeEnv();
     await post(e, '/lieux/fermeture/ajouter?id=pins', { from: '2026-12-11', to: '2026-12-07', label: 'Congés' });
