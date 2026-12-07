@@ -1060,32 +1060,51 @@ const DEFAULT_SHOW = FILTERS.filter((f) => f[3]).map((f) => f[0]);
 const returnHref = (siteId, date) => `/retour?site=${encodeURIComponent(siteId)}&date=${encodeURIComponent(date)}`;
 const pickupHref = (siteId, anchor) => `/ramassage?site=${encodeURIComponent(siteId)}&anchor=${encodeURIComponent(anchor)}`;
 
+const SHORT_STATE = { 'À annoncer': 'à annoncer', Annoncé: 'annoncé', 'Correctif en attente': 'correctif', 'Géré à la main': 'à la main', 'Annulation à envoyer': 'annulation' };
+const dm = (d) => `${Number(d.slice(8))}/${Number(d.slice(5, 7))}`;
+
 function dayEvents(plan, d, items, today, show = new Set(DEFAULT_SHOW)) {
-  const tag = (tone, ic, text, title = '', href = '') => {
-    const c = chip(tone, ic, text, title);
+  // Libellé complet (ordinateur) et libellé compact avec pictogramme (téléphone)
+  const tag = (tone, ic, text, title = '', href = '', short = '') => {
+    const c = chip(tone, ic, text, title, short);
     return href ? `<a href="${href}" data-drawer class="chiplink">${c}</a>` : c;
   };
   const ev = [];
   const sid = plan.site.id;
+  const labels = Object.fromEntries(items.map((i) => [i.key, i.label]));
+  void labels;
   if (show.has('ramassages')) {
-    for (const p of d.pickups) { const st = pickupState(p, today); ev.push(tag(st.tone, 'truck', `Ramassage · ${pieces(p.items)} pièces · ${st.label}`, itemLines(p.items, items).join(', '), p.anchor ? pickupHref(sid, p.anchor) : '')); }
-    for (const r of d.returns) {
-      const past = !r.departures; // ramassage déjà fait (registre)
-      const delayed = past && r.returnDelayTo;
-      ev.push(tag(delayed ? 'warn' : 'ok', 'undo', `Retour attendu · ${pieces(r.items ?? {})} pièces${delayed ? ' · reporté' : ''} (ramassage du ${formatDay(r.date)})`, itemLines(r.items ?? {}, items).join(', '),
-        past ? returnHref(sid, r.date) : r.anchor ? pickupHref(sid, r.anchor) : ''));
+    for (const p of d.pickups) {
+      const st = pickupState(p, today);
+      const n = pieces(p.items);
+      ev.push(tag(st.tone, 'truck', `Ramassage · ${n} pièces · ${st.label}`, itemLines(p.items, items).join(', '), p.anchor ? pickupHref(sid, p.anchor) : '',
+        `${n} p. · ${SHORT_STATE[st.label] ?? 'prévu'}`));
     }
-    for (const p of d.deadlines) ev.push(tag('info', 'clock', `Retour limite du linge du ${formatDay(p.date)}`, '', p.anchor ? pickupHref(sid, p.anchor) : ''));
+    for (const r of d.returns) {
+      const past = !r.departures;
+      const delayed = past && r.returnDelayTo;
+      const n = pieces(r.items ?? {});
+      ev.push(tag(delayed ? 'warn' : 'ok', 'undo', `Retour attendu · ${n} pièces${delayed ? ' · reporté' : ''} (ramassage du ${formatDay(r.date)})`, itemLines(r.items ?? {}, items).join(', '),
+        past ? returnHref(sid, r.date) : r.anchor ? pickupHref(sid, r.anchor) : '', `+${n} p.${delayed ? ' · reporté' : ''} · du ${dm(r.date)}`));
+    }
+    for (const p of d.deadlines) ev.push(tag('info', 'clock', `Retour limite du linge du ${formatDay(p.date)}`, '', p.anchor ? pickupHref(sid, p.anchor) : '', `limite · du ${dm(p.date)}`));
   }
-  if (show.has('annonces')) for (const p of d.announces) ev.push(tag('warn', 'send', `Annonce du ramassage du ${formatDay(p.date)}`, '', p.anchor ? pickupHref(sid, p.anchor) : ''));
+  if (show.has('annonces')) for (const p of d.announces) ev.push(tag('warn', 'send', `Annonce du ramassage du ${formatDay(p.date)}`, '', p.anchor ? pickupHref(sid, p.anchor) : '', `annonce · ${dm(p.date)}`));
   if (show.has('sejours')) {
-    for (const st of d.departures) ev.push(tag('neutral', 'arrow', `Départ${plan.multi ? ` ${st.propertyName}` : ''} · ${st.setup.guests} pers.`));
-    for (const st of d.arrivals) ev.push(tag('info', 'home', `Arrivée${plan.multi ? ` ${st.propertyName}` : ''} · ${st.setup.guests} pers.${st.setup.assumed ? ' ?' : ''}`));
+    for (const st of d.departures) ev.push(tag('neutral', 'arrow', `Départ${plan.multi ? ` ${st.propertyName}` : ''} · ${st.setup.guests} pers.`, '', '', `${st.setup.guests} pers.`));
+    for (const st of d.arrivals) ev.push(tag('info', 'home', `Arrivée${plan.multi ? ` ${st.propertyName}` : ''} · ${st.setup.guests} pers.${st.setup.assumed ? ' ?' : ''}`, '', '', `${st.setup.guests}${st.setup.assumed ? ' ?' : ''} pers.`));
   }
-  if (show.has('lits') && d.preps.length) ev.push(tag('neutral', 'shirt', 'Lits préparés', itemLines(d.prepItems, items).join(', ')));
+  if (show.has('lits') && d.preps.length) ev.push(tag('neutral', 'shirt', 'Lits préparés', itemLines(d.prepItems, items).join(', '), '', 'lits'));
   const closedDay = closureOn(d.date, plan.rules);
-  if (closedDay && (d.date === today || closedDay.from === d.date)) ev.push(tag('warn', 'pause', `Blanchisserie indisponible jusqu’au ${formatDay(closedDay.to)}${closedDay.label ? ` (${closedDay.label})` : ''}`));
-  if (show.has('alertes')) for (const a of d.alerts) if (show.has('stock') || !/réserve|stock/.test(a.text)) ev.push(tag(a.level, 'alert', a.text));
+  if (closedDay && (d.date === today || closedDay.from === d.date)) ev.push(tag('warn', 'pause', `Blanchisserie indisponible jusqu’au ${formatDay(closedDay.to)}${closedDay.label ? ` (${closedDay.label})` : ''}`, '', '', `fermée → ${dm(closedDay.to)}`));
+  if (show.has('alertes')) {
+    for (const a of d.alerts) {
+      if (!show.has('stock') && /réserve|stock/.test(a.text)) continue;
+      const m = a.text.match(/^(stock insuffisant|passe sous la réserve) : (.*)$/);
+      const short = m ? `${m[1] === 'stock insuffisant' ? 'manque' : 'réserve'} · ${m[2].split(', ').length} art.` : 'alerte';
+      ev.push(tag(a.level, 'alert', a.text, '', '', short));
+    }
+  }
   return ev;
 }
 
@@ -1095,9 +1114,10 @@ async function pageTimeline(env, ctx) {
   const { plans, today, config, registry } = state;
   if (!plans.length) return page(ctx, 'Planning', '<div class="head"><h1>Planning</h1></div><div class="card mut">Aucun lieu configuré.</div>');
   const q = ctx.url.searchParams;
-  const span = SPANS.includes(Number(q.get('jours'))) ? Number(q.get('jours')) : 14;
+  const span0 = SPANS.includes(Number(q.get('jours'))) ? Number(q.get('jours')) : 14;
+  const span = q.get('vue') === 'semaine' ? 7 : span0;
   const offset = Math.max(0, Math.min(365, Number.parseInt(q.get('debut'), 10) || 0));
-  const view = ['frise', 'tableau', 'liste'].includes(q.get('vue')) ? q.get('vue') : 'frise';
+  const view = ['lots', 'semaine', 'frise', 'tableau', 'liste'].includes(q.get('vue')) ? q.get('vue') : 'frise';
   const siteFilter = q.get('site');
   const shown = siteFilter ? plans.filter((pl) => pl.site.id === siteFilter) : plans;
   const voir = q.has('voir') ? q.get('voir').split(',').filter((k) => FILTERS.some((f) => f[0] === k)) : DEFAULT_SHOW;
@@ -1108,26 +1128,30 @@ async function pageTimeline(env, ctx) {
   const windows = shown.map((plan) => ({ plan, days: dailyProjection(plan, today, offset + span, labels).slice(offset) }));
   const pendingSet = new Set(plans.flatMap((pl) => classifyChanges(pl, registry).corrections.map((p) => `${pl.site.id}:${p.date}`)));
   const link = (extra) => {
-    const u = new URLSearchParams({ jours: String(span), debut: String(offset), vue: view, ...(siteFilter ? { site: siteFilter } : {}), voir: voir.join(','), ...extra });
+    const u = new URLSearchParams({ jours: String(span0), debut: String(offset), vue: view, ...(siteFilter ? { site: siteFilter } : {}), voir: voir.join(','), ...extra });
     if (u.get('debut') === '0') u.delete('debut');
     return `/planning?${u}`;
   };
   const seg = (list) => `<div class="seg">${list.map(([href, label, on, key]) => `<a href="${href}" class="${on ? 'on' : ''}"${key ? ` data-key="${key}"` : ''}>${label}</a>`).join('')}</div>`;
   const toolbar = `<div class="row" style="margin-bottom:12px">
     ${seg([[link({ debut: String(Math.max(0, offset - span)) }), icon('arrow', 16).replace('<svg', '<svg style="transform:rotate(180deg)"'), false, 'ArrowLeft'], [link({ debut: '0' }), 'Aujourd’hui', offset === 0, 't'], [link({ debut: String(offset + span) }), icon('arrow', 16), false, 'ArrowRight']])}
-    ${seg(SPANS.map((n) => [link({ jours: String(n) }), `${n} j`, n === span]))}
-    ${seg([[link({ vue: 'frise' }), 'Frise', view === 'frise'], [link({ vue: 'liste' }), 'Liste', view === 'liste'], [link({ vue: 'tableau' }), 'Tableau', view === 'tableau']])}
+    ${view === 'semaine' ? '' : seg(SPANS.map((n) => [link({ jours: String(n) }), `${n} j`, n === span]))}
+    ${seg([[link({ vue: 'lots' }), 'Lots', view === 'lots'], [link({ vue: 'semaine' }), 'Semaine', view === 'semaine'], [link({ vue: 'frise' }), 'Frise', view === 'frise'], [link({ vue: 'liste' }), 'Liste', view === 'liste'], [link({ vue: 'tableau' }), 'Tableau', view === 'tableau']])}
     ${plans.length > 1 ? seg([[link({ site: '' }).replace(/&?site=/, ''), 'Tous les lieux', !siteFilter], ...plans.map((pl) => [link({ site: pl.site.id }), esc(pl.site.name), siteFilter === pl.site.id])]) : ''}
   </div>
-  <div class="filters" role="group" aria-label="Afficher">${FILTERS.map(([k, label, ic]) => {
-    const on = show.has(k);
-    const next = on ? voir.filter((x) => x !== k) : [...voir, k];
-    return `<a href="${link({ voir: next.join(',') })}" class="filter${on ? ' on' : ''}" data-voir="${next.join(',')}" aria-pressed="${on}">${icon(on ? 'check' : ic, 15)}${esc(label)}</a>`;
-  }).join('')}</div>
+  ${(() => {
+    const chips = FILTERS.map(([k, label, ic]) => {
+      const on = show.has(k);
+      const next = on ? voir.filter((x) => x !== k) : [...voir, k];
+      return `<a href="${link({ voir: next.join(',') })}" class="filter${on ? ' on' : ''}" aria-pressed="${on}">${icon(on ? 'check' : ic, 15)}${esc(label)}</a>`;
+    }).join('');
+    return `<div class="filters only-desktop" role="group" aria-label="Afficher">${chips}</div>
+      <details class="fbox only-mobile"><summary>${icon('sliders', 16)}Afficher · ${show.size} sur ${FILTERS.length}</summary><div class="filters" role="group" aria-label="Afficher">${chips}</div></details>`;
+  })()}
   <script>(function(){try{var k='ll_planning_voir',kv='ll_planning_vue',u=new URL(location.href),go=false;
     if(!u.searchParams.has('voir')){var v=localStorage.getItem(k);if(v!==null&&v!=='${DEFAULT_SHOW.join(',')}'){u.searchParams.set('voir',v);go=true;}}
     else localStorage.setItem(k,u.searchParams.get('voir'));
-    if(!u.searchParams.has('vue')){var w=localStorage.getItem(kv)||(window.innerWidth<720?'liste':'frise');if(w!=='frise'){u.searchParams.set('vue',w);go=true;}}
+    if(!u.searchParams.has('vue')){var w=localStorage.getItem(kv)||(window.innerWidth<720?'lots':'frise');if(w!=='frise'){u.searchParams.set('vue',w);go=true;}}
     else localStorage.setItem(kv,u.searchParams.get('vue'));
     if(go)location.replace(u);}catch(e){}})();</script>`;
   const alertDays = show.has('alertes') ? windows.flatMap(({ plan, days }) => days.filter((d) => d.alerts.length).map((d) => ({ plan, d }))) : [];
@@ -1139,6 +1163,10 @@ async function pageTimeline(env, ctx) {
   if (view === 'frise') {
     content = `<div class="card flat" style="padding:8px 0 4px">${planningSvg(state, windows, start, span, pendingSet, show)}</div>${LEGEND}
       <p class="mut small">Clique un ramassage pour l’ouvrir. Survole une bande de stock pour la valeur du jour. Hypothèse : chaque lot revient à sa date limite (sinon au délai convenu, ou 7 jours après le ramassage).</p>`;
+  } else if (view === 'lots') {
+    content = lotsHtml(state, shown, start, addDays(start, span), pendingSet, items);
+  } else if (view === 'semaine') {
+    content = weekHtml(state, windows, start, q.get('jour'), show, items, link);
   } else if (view === 'liste') {
     content = windows.map(({ plan, days }) => `${plans.length > 1 ? `<h2>${esc(plan.site.name)}</h2>` : ''}<div class="card flat daylist">${days.map((d) => {
       const ev = dayEvents(plan, d, items, today, show);
@@ -1224,6 +1252,97 @@ async function postReturn(env, ctx, form) {
   } catch (err) {
     return redirect('/', err.message, 'err');
   }
+}
+
+// --- Vues « Lots » et « Semaine » ------------------------------------------------------------
+
+/** Vue par lot de linge : sale → ramassé → retour, avec l'étape en cours. */
+const shortDay = (d) => { const x = new Date(`${d}T12:00:00Z`); return `${DOW_SHORT[x.getUTCDay()]} ${x.getUTCDate()} ${MONTHS[x.getUTCMonth()]}`; };
+
+function lotsHtml(state, plans, start, end, pendingSet, items) {
+  const { today } = state;
+  const step = (cls, label, when) => `<div class="st ${cls}"><i></i>${esc(label)}<b>${esc(when)}</b></div>`;
+  const cards = [];
+  for (const plan of plans) {
+    const sid = plan.site.id;
+    for (const r of plan.awaiting ?? []) {
+      const delayed = Boolean(r.returnDelayTo);
+      cards.push({ sort: r.expectedReturn, html: `<a class="lot" href="${returnHref(sid, r.date)}" data-drawer>
+        <div class="lh"><b>${plans.length > 1 && state.plans.length > 1 ? `${esc(plan.site.name)} · ` : ''}Lot du ${esc(shortDay(r.date))} · ${pieces(r.items ?? {})} pièces</b>${delayed ? chip('warn', 'clock', 'reporté', '', 'reporté') : chip('info', 'truck', 'à la blanchisserie', '', 'ramassé')}</div>
+        <div class="track">${step('done', 'Sale', '—')}${step('done', 'Ramassé', shortDay(r.date))}${step('now', delayed ? 'Retour reporté' : 'Retour attendu', shortDay(r.expectedReturn))}</div>
+        </a>` });
+    }
+    for (const p of plan.pickups) {
+      if (!p.departures.length || !p.anchor || p.date < today || p.date >= end) continue;
+      const first = p.departures.map((x) => x.departure).sort()[0];
+      const st = pickupState(p, today, { pending: pendingSet.has(`${sid}:${p.date}`) });
+      const dirty = first <= today;
+      const ret = p.returnBy ? `avant ${shortDay(p.returnBy)}` : p.returnMode === 'none' ? 'pas de date' : 'sans urgence';
+      cards.push({ sort: p.date, html: `<a class="lot" href="${pickupHref(sid, p.anchor)}" data-drawer>
+        <div class="lh"><b>${plans.length > 1 && state.plans.length > 1 ? `${esc(plan.site.name)} · ` : ''}Lot du ${esc(shortDay(p.date))} · ${pieces(p.items)} pièces</b>${chip(st.tone, st.icon, st.label, '', SHORT_STATE[st.label] ?? `annonce le ${dm(p.notifyBy)}`)}</div>
+        <div class="track">${step(dirty ? 'done' : '', 'Sale', shortDay(first))}${step(p.date === today ? 'now' : dirty ? 'next' : '', 'Ramassage', shortDay(p.date))}${step('', 'Retour', ret)}</div>
+        ${p.warnings.length ? `<div class="lm bad-t">${icon('alert', 14)}<span>${p.warnings.length > 1 ? `${p.warnings.length} alertes : ` : ''}${esc(p.warnings[0])}</span></div>` : ''}</a>` });
+    }
+  }
+  cards.sort((a, b) => a.sort.localeCompare(b.sort));
+  return cards.length ? `<div class="card flat lots">${cards.map((c) => c.html).join('')}</div>`
+    : '<div class="card mut">Aucun lot de linge en cours ni prévu sur la période.</div>';
+}
+
+/** Vue semaine : 7 jours avec un point par type d'événement, détail du jour choisi. */
+function weekHtml(state, windows, start, selected, show, items, link) {
+  const { today } = state;
+  const dates = Array.from({ length: 7 }, (_, i) => addDays(start, i));
+  const sel = dates.includes(selected) ? selected : dates.includes(today) ? today : dates[0];
+  const multi = windows.length > 1;
+  const byDay = (date) => windows.map(({ plan, days }) => ({ plan, d: days.find((x) => x.date === date) })).filter((x) => x.d);
+  const dotsFor = (date) => {
+    const dots = new Set();
+    for (const { plan, d } of byDay(date)) {
+      if (show.has('ramassages') && d.pickups.length) dots.add('w');
+      if (show.has('ramassages') && d.returns.length) dots.add('o');
+      if (show.has('ramassages') && d.deadlines.length) dots.add('i');
+      if (show.has('annonces') && d.announces.length) dots.add('a');
+      if (show.has('alertes') && d.alerts.length) dots.add('r');
+      if (show.has('sejours') && (d.arrivals.length || d.departures.length)) dots.add('n');
+      if (closureOn(date, plan.rules)) dots.add('c');
+    }
+    return [...dots];
+  };
+  const strip = dates.map((date) => {
+    const off = !windows.some(({ plan }) => isLaundryDay(date, plan.rules));
+    const dots = dotsFor(date);
+    return `<a class="dd${date === sel ? ' sel' : ''}${off ? ' off' : ''}${date === today ? ' today' : ''}" href="${link({ jour: date })}" aria-label="${esc(formatDay(date))}${dots.length ? `, ${dots.length} type(s) d’événement` : ''}"${date === sel ? ' aria-current="date"' : ''}>
+      ${DOW[new Date(`${date}T12:00:00Z`).getUTCDay()]}<b>${Number(date.slice(8))}</b><span class="dots">${dots.map((k) => `<span class="k-${k}"></span>`).join('')}</span></a>`;
+  }).join('');
+  const rows = [];
+  for (const { plan, d } of byDay(sel)) {
+    const sid = plan.site.id;
+    const tag = multi ? `${plan.site.name} · ` : '';
+    const row = (tone, ic, title, sub, href) => {
+      const inner = `<span class="tile t-${tone}">${icon(ic, 18)}</span><div class="grow"><b>${esc(title)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</div>${href ? `<span class="mut">${icon('arrow', 16)}</span>` : ''}`;
+      rows.push(href ? `<a class="wrow" href="${href}" data-drawer>${inner}</a>` : `<div class="wrow">${inner}</div>`);
+    };
+    if (show.has('ramassages')) {
+      for (const p of d.pickups) { const st = pickupState(p, today); row(st.tone, 'truck', `Ramassage · ${pieces(p.items)} pièces`, `${tag}${st.label}${p.returnBy ? ` · retour avant le ${formatDay(p.returnBy)}` : ''}`, p.anchor ? pickupHref(sid, p.anchor) : ''); }
+      for (const r of d.returns) { const past = !r.departures; row(past && r.returnDelayTo ? 'warn' : 'ok', 'undo', `Retour attendu · ${pieces(r.items ?? {})} pièces${past && r.returnDelayTo ? ' (reporté)' : ''}`, `${tag}lot du ${formatDay(r.date)}`, past ? returnHref(sid, r.date) : r.anchor ? pickupHref(sid, r.anchor) : ''); }
+      for (const p of d.deadlines) row('info', 'clock', 'Retour limite', `${tag}lot du ${formatDay(p.date)}`, p.anchor ? pickupHref(sid, p.anchor) : '');
+    }
+    if (show.has('annonces')) for (const p of d.announces) row('warn', 'send', `Annonce du ramassage du ${formatDay(p.date)}`, `${tag}${pieces(p.items)} pièces`, p.anchor ? pickupHref(sid, p.anchor) : '');
+    if (show.has('sejours')) {
+      for (const st of d.departures) row('neutral', 'arrow', `Départ · ${st.setup.guests} pers.`, `${tag}${st.propertyName}`, '');
+      for (const st of d.arrivals) row('info', 'home', `Arrivée · ${st.setup.guests} pers.${st.setup.assumed ? ' (inconnu)' : ''}`, `${tag}${st.propertyName}`, '');
+    }
+    if (show.has('lits') && d.preps.length) row('neutral', 'shirt', 'Lits préparés', `${tag}${d.preps.map((x) => x.propertyName).join(', ')}`, '');
+    const c = closureOn(sel, plan.rules);
+    if (c) row('warn', 'pause', 'Blanchisserie indisponible', `${tag}jusqu’au ${formatDay(c.to)}${c.label ? ` · ${c.label}` : ''}`, '');
+    if (show.has('alertes')) for (const a of d.alerts) row(a.level, 'alert', a.text.charAt(0).toUpperCase() + a.text.slice(1), tag.replace(/ · $/, ''), '');
+  }
+  return `<div class="card flat week"><div class="wk">${strip}</div>
+    <div class="wdet"><h3>${esc(formatDay(sel))}</h3>${rows.join('') || '<p class="mut">Rien de prévu ce jour-là.</p>'}</div></div>
+    <div class="legend"><span><i class="k-w"></i>ramassage</span><span><i class="k-o"></i>retour</span><span><i class="k-i"></i>retour limite</span><span><i class="k-a"></i>annonce</span><span><i class="k-c"></i>indisponible</span><span><i class="k-r"></i>alerte</span></div>
+    <script>(function(){var w=document.querySelector('.wk'),x=null;if(!w)return;w.addEventListener('touchstart',function(e){x=e.touches[0].clientX;},{passive:true});
+      w.addEventListener('touchend',function(e){if(x===null)return;var dx=e.changedTouches[0].clientX-x;x=null;if(Math.abs(dx)>50){var k=document.querySelector('[data-key="'+(dx<0?'ArrowRight':'ArrowLeft')+'"]');if(k)k.click();}});})();</script>`;
 }
 
 // --- Calendrier -------------------------------------------------------------------------

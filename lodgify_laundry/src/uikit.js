@@ -55,8 +55,11 @@ export function icon(name, size = 18, label = '') {
 
 export const TONES = ['neutral', 'info', 'ok', 'warn', 'bad'];
 
-export function chip(tone, iconName, label, title = '') {
-  return `<span class="chip t-${tone}"${title ? ` title="${esc(title)}"` : ''}>${iconName ? icon(iconName, 14) : ''}${esc(label)}</span>`;
+/** Puce de statut ; `short` : libellé compact affiché sur téléphone (le libellé complet reste en info-bulle). */
+export function chip(tone, iconName, label, title = '', short = '') {
+  const tip = title || (short ? label : '');
+  const text = short ? `<span class="lg">${esc(label)}</span><span class="sh">${esc(short)}</span>` : esc(label);
+  return `<span class="chip t-${tone}"${tip ? ` title="${esc(tip)}"` : ''}${short ? ` aria-label="${esc(label)}"` : ''}>${iconName ? icon(iconName, 14) : ''}${text}</span>`;
 }
 
 /** Statut d'un ramassage, pour les listes et le panneau. */
@@ -167,7 +170,32 @@ code{font:12px ui-monospace,Menlo,monospace;background:var(--t-neutral-bg);paddi
 .tl-wrap a{cursor:pointer}.tl-wrap a:focus-visible rect,.tl-wrap a:focus-visible path{stroke:var(--ll-accent);stroke-width:3}
 .legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:12px;color:var(--ll-muted);margin:10px 0 0}.legend i{display:inline-block;width:14px;height:10px;border-radius:3px;margin-right:5px;vertical-align:middle}
 .daylist .day{display:flex;gap:12px;padding:12px 16px;border-top:1px solid var(--ll-line)}.daylist .day:first-child{border-top:0}
-.daylist .ev{display:flex;flex-wrap:wrap;gap:4px}.daylist .chip,.ev .chip{white-space:normal;border-radius:12px;text-align:left;align-items:flex-start;line-height:18px;padding:4px 10px 4px 8px}.daylist .chip .ic,.ev .chip .ic{margin-top:2px}
+.daylist .ev{display:flex;flex-wrap:wrap;gap:4px;min-width:0}.chip .sh{display:none}
+.daylist .chip,.ev .chip{max-width:100%;overflow:hidden}.daylist .chip>span,.ev .chip>span{overflow:hidden;text-overflow:ellipsis}
+/* Vue Lots */
+.lots .lot{display:block;padding:12px 16px;border-top:1px solid var(--ll-line);color:inherit;text-decoration:none}.lots .lot:first-child{border-top:0}.lots .lot:hover{background:var(--t-neutral-bg)}
+.lh{display:flex;justify-content:space-between;align-items:center;gap:8px}.lh b{font-weight:600;min-width:0}
+.track{position:relative;display:grid;grid-template-columns:repeat(3,1fr);margin:12px 0 2px}
+.track:before{content:'';position:absolute;left:16.6%;right:16.6%;top:10px;height:2px;background:var(--ll-line)}
+.st{position:relative;text-align:center;font-size:12px;color:var(--ll-muted);line-height:1.3}
+.st i{display:block;width:22px;height:22px;border-radius:50%;margin:0 auto 4px;background:var(--ll-card);border:2px solid var(--ll-line)}
+.st.done i{background:var(--t-ok-fg);border-color:var(--t-ok-fg)}.st.now i{background:var(--t-warn-bg);border-color:var(--t-warn-fg)}.st.next i{border-color:var(--t-warn-fg)}
+.st b{display:block;color:var(--ll-text);font-weight:500;font-size:12px}
+.lm{font-size:12px;color:var(--ll-muted);margin-top:8px;display:flex;gap:4px;align-items:flex-start}.lm.bad-t{color:var(--t-bad-fg)}
+.lm span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.lm .ic{margin-top:1px}
+.fbox{margin:0 0 12px}.fbox summary{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:500;color:var(--ll-muted);list-style:none;padding:6px 12px;border:1px solid var(--ll-line);border-radius:999px;background:var(--ll-card)}
+.fbox summary::-webkit-details-marker{display:none}.fbox[open] summary{color:var(--t-info-fg);background:var(--t-info-bg);border-color:transparent}.fbox .filters{margin-top:8px}
+/* Vue Semaine */
+.wk{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;padding:10px;border-bottom:1px solid var(--ll-line);touch-action:pan-y}
+.dd{display:flex;flex-direction:column;align-items:center;font-size:12px;color:var(--ll-muted);padding:6px 0 8px;border-radius:12px;text-decoration:none;min-height:64px}
+.dd b{font-size:17px;font-weight:600;color:var(--ll-text);margin:2px 0 4px}.dd.sel{background:var(--t-info-bg)}.dd.sel b,.dd.sel{color:var(--t-info-fg)}.dd.off{opacity:.55}
+.dd.today b{text-decoration:underline;text-underline-offset:3px}
+.dots{display:flex;justify-content:center;gap:3px;min-height:7px;flex-wrap:wrap;max-width:34px}.dots span,.legend i[class^=k-]{width:7px;height:7px;border-radius:50%;display:inline-block}
+.k-w{background:var(--t-warn-fg)}.k-o{background:var(--t-ok-fg)}.k-i{background:var(--t-info-fg)}.k-a{background:transparent;box-shadow:inset 0 0 0 2px var(--t-warn-fg)}.k-r{background:var(--t-bad-fg)}.k-n{background:var(--ll-muted)}.k-c{background:var(--ll-hatch);box-shadow:inset 0 0 0 1px var(--t-warn-fg)}
+.wdet{padding:12px 16px}.wdet h3{margin-bottom:6px}.wdet h3::first-letter{text-transform:uppercase}
+.wrow{display:flex;gap:12px;align-items:center;padding:9px 0;border-top:1px solid var(--ll-line);color:inherit;text-decoration:none}.wrow:first-of-type{border-top:0}
+.wrow b{display:block;font-weight:500}.wrow small{display:block;color:var(--ll-muted);font-size:12px}
+.tile{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;flex:none}
 a.chiplink{text-decoration:none;max-width:100%}a.chiplink .chip{cursor:pointer}a.chiplink:hover .chip{filter:brightness(.96)}
 .filters{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}.filter{display:inline-flex;align-items:center;gap:6px;padding:5px 12px 5px 9px;border-radius:999px;border:1px solid var(--ll-line);background:var(--ll-card);color:var(--ll-muted);font-size:13px;font-weight:500;text-decoration:none;min-height:34px}
 .filter.on{background:var(--t-info-bg);color:var(--t-info-fg);border-color:transparent}
@@ -204,6 +232,9 @@ footer{max-width:1180px;margin:0 auto;padding:0 16px 30px;color:var(--ll-muted);
  .pk{grid-template-columns:56px 1fr}.pk .go{display:none}.btn,button{min-height:44px}.step button{width:44px;min-height:44px}
  .inbox .item{align-items:flex-start}.inbox .txt{min-width:0}
  .inbox .item:has(.acts-m form button.primary){flex-wrap:wrap}.inbox .item:has(.acts-m form button.primary) .acts-m{width:100%;justify-content:flex-end}
+ .chip .lg{display:none}.chip .sh{display:inline}.fbox.only-mobile{display:block}
+ .seg a{padding:6px 11px}
+ .daylist .chip,.ev .chip{font-size:12px;padding:3px 8px 3px 6px;gap:4px}.daylist .day{gap:10px;padding:10px 12px}.daylist .date{height:50px}
  .inbox .txt .only-desktop{display:none}.acts-m.only-mobile{display:flex}
  .menu summary span{display:none}.menu summary{width:40px;padding:0;border-radius:50%}
  .menu[open] summary::before{content:'';position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:34}

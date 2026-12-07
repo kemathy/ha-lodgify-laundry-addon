@@ -247,14 +247,27 @@ Sans action de ta part, le linge est considéré comme revenu à sa date attendu
 ![Planning](https://raw.githubusercontent.com/kemathy/ha-lodgify-laundry-addon/main/docs/captures/planning.png)
 
 **Barre d'outils** : période précédente / Aujourd'hui / suivante ; durée 7, 14,
-30 ou 60 jours ; vue **Frise**, **Liste** ou **Tableau** ; tous les lieux ou un
-seul.
+30 ou 60 jours ; vue **Lots**, **Semaine**, **Frise**, **Liste** ou **Tableau** ;
+tous les lieux ou un seul.
+
+**Lots** (par défaut sur téléphone) : une carte par lot de linge, qui suit ses
+trois étapes, **sale → ramassage → retour**, avec l'étape en cours, le statut et
+la première alerte. Les lots déjà ramassés (retour attendu ou reporté) sont en
+tête. Touche une carte pour ouvrir le ramassage, ou le retour pour le marquer
+revenu ou le reporter.
+
+**Semaine** : sept jours façon agenda, avec un point coloré par type
+d'événement (ramassage, retour, retour limite, annonce, indisponibilité,
+alerte) ; le jour touché s'affiche en détail en dessous. Balaye ou utilise les
+flèches pour changer de semaine.
+
+<img src="https://raw.githubusercontent.com/kemathy/ha-lodgify-laundry-addon/main/docs/captures/planning-lots.png" alt="Vue Lots" width="300"> <img src="https://raw.githubusercontent.com/kemathy/ha-lodgify-laundry-addon/main/docs/captures/planning-semaine.png" alt="Vue Semaine" width="300">
 
 **Filtres « Afficher »** : Ramassages et retours, Annonces, Stock, Alertes
 (affichés par défaut), Séjours et Lits préparés (masqués par défaut : la vue
 se concentre sur la blanchisserie). Touche un filtre pour l'activer ou le
 désactiver ; ton choix et la vue sont mémorisés sur l'appareil. Sur téléphone,
-la vue Liste s'ouvre par défaut. Chaque étiquette de ramassage, de retour ou
+les filtres sont repliés sous « Afficher » et la vue Lots s'ouvre par défaut. Chaque étiquette de ramassage, de retour ou
 d'annonce ouvre son panneau.
 
 **Bandeau d'alertes** : les jours où un article passe sous la réserve ou
@@ -274,9 +287,9 @@ manque, et les avertissements des ramassages (détail dépliable).
 - en fond : jours non ouvrés grisés, **indisponibilités de la blanchisserie
   hachurées**, aujourd'hui marqué d'un trait.
 
-**Liste** : la même information jour par jour, sous forme d'étiquettes
-(départs, arrivées, lits préparés, ramassages, retours, annonces, alertes).
-C'est la vue la plus pratique sur téléphone.
+**Liste** : la même information jour par jour, sous forme d'étiquettes. Sur
+téléphone, elles passent en version courte avec pictogramme (« 22 p. ·
+prévu », « +23 p. · du 14/12 ») ; le libellé complet reste dans le panneau.
 
 **Tableau** : les événements et le stock propre de chaque article en fin de
 journée.

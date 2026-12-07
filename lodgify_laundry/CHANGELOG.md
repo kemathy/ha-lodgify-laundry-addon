@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.5.0
+
+- Planning : vue **Lots** (par défaut sur téléphone), une carte par lot de
+  linge avec ses étapes sale → ramassage → retour.
+- Planning : vue **Semaine**, bandeau de 7 jours avec points colorés par type
+  d'événement et détail du jour choisi ; balayage pour changer de semaine.
+- Planning (Liste) : libellés courts avec pictogrammes sur téléphone au lieu
+  des retours à la ligne ; filtres repliés sous « Afficher » sur téléphone.
+
 ## 2.4.0
 
 - Retours du linge : section « Retours attendus », panneau pour marquer un

@@ -416,6 +416,17 @@ describe('interface', () => {
     const table = await (await get(makeEnv(), '/planning?jours=7&vue=tableau')).text();
     expect((table.match(/<tr><td style/g) || []).length).toBe(7);
     expect((await get(makeEnv(), '/chronologie')).status).toBe(200);
+    const lots = await (await get(makeEnv(), '/planning?vue=lots')).text();
+    expect(lots).toContain('Lot du lun. 7 déc. · 41 pièces');
+    expect(lots).toContain('class="track"');
+    expect(lots).toContain('href="/ramassage?site=pins&anchor=1" data-drawer');
+    const week = await (await get(makeEnv(), '/planning?vue=semaine&jour=2026-12-07')).text();
+    expect(week).toContain('aria-current="date"');
+    expect(week).toContain('Ramassage · 41 pièces');
+    expect(week).toContain('class="k-w"');
+    expect((week.match(/class="dd/g) || []).length).toBe(7);
+    // libellés compacts pour téléphone
+    expect(list).toContain('<span class="sh">41 p. · à annoncer</span>');
   });
 
   it('ajuste un ramassage depuis sa page', async () => {
