@@ -3,6 +3,8 @@
 
 import { readFileSync } from 'node:fs';
 import { hostname } from 'node:os';
+import { handleNotificationAction } from './app.js';
+import { listenActions } from './homeassistant.js';
 import { calendarServer, ingressServer, startScheduler } from './server.js';
 import { FileStore } from './store.js';
 
@@ -24,6 +26,7 @@ const env = {
   LODGIFY_API_KEY: options.lodgify_api_key || '',
   BREVO_API_KEY: options.brevo_api_key || '',
   HC_PING_URL: (options.healthchecks_url || '').replace(/\/$/, ''),
+  SUPERVISOR_TOKEN: process.env.SUPERVISOR_TOKEN || '',
 };
 
 if (!env.LODGIFY_API_KEY) console.error('Clé API Lodgify absente : la renseigner dans l\'onglet Configuration du module.');
@@ -35,7 +38,11 @@ const calendarBase = calendarUrl || `http://${hostname()}:8100`;
 ingressServer(env, { calendarBase, calendarLan: Boolean(calendarUrl), allowAnyPeer: DEV })
   .listen(8099, () => console.log('Interface (Ingress) sur le port 8099'));
 calendarServer(env).listen(8100, () => console.log(`Calendrier sur le port 8100 (${calendarBase})`));
-const stop = startScheduler(env);
+const stopScheduler = startScheduler(env);
+// Boutons touchés dans les notifications de l'application Home Assistant
+const stopActions = listenActions(env, (action) => handleNotificationAction(env, action));
+if (env.SUPERVISOR_TOKEN) console.log('API Home Assistant disponible : notifications, événements et capteurs actifs');
+const stop = () => { stopScheduler(); stopActions(); };
 
 for (const sig of ['SIGTERM', 'SIGINT']) {
   process.on(sig, () => {

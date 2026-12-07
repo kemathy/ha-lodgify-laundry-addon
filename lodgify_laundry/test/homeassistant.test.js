@@ -1,0 +1,41 @@
+import { describe, expect, it } from 'vitest';
+import { listenActions, panelUrl } from '../src/homeassistant.js';
+
+class FakeWS {
+  static last = null;
+  constructor(url) { this.url = url; this.sent = []; this.handlers = {}; FakeWS.last = this; }
+  addEventListener(type, fn) { (this.handlers[type] ??= []).push(fn); }
+  send(msg) { this.sent.push(JSON.parse(msg)); }
+  close() { this.closed = true; }
+  emit(type, data) { for (const fn of this.handlers[type] ?? []) fn({ data: JSON.stringify(data) }); }
+}
+
+describe('Home Assistant', () => {
+  it('s’authentifie, s’abonne aux boutons des notifications et transmet les actions valides', async () => {
+    const got = [];
+    const stop = listenActions({ SUPERVISOR_TOKEN: 'tok' }, (a) => got.push(a), { WebSocketImpl: FakeWS });
+    const ws = FakeWS.last;
+    expect(ws.url).toBe('ws://supervisor/core/websocket');
+    ws.emit('message', { type: 'auth_required' });
+    expect(ws.sent[0]).toEqual({ type: 'auth', access_token: 'tok' });
+    ws.emit('message', { type: 'auth_ok' });
+    expect(ws.sent[1]).toEqual({ id: 1, type: 'subscribe_events', event_type: 'mobile_app_notification_action' });
+    ws.emit('message', { type: 'event', event: { data: { action: 'LL|ACK|0a1b2c3d' } } });
+    ws.emit('message', { type: 'event', event: { data: { action: 'AUTRE_APP' } } });
+    ws.emit('message', { type: 'event', event: { data: { action: 'LL|SEND|pins|1;rm -rf' } } });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(got).toEqual([{ cmd: 'ACK', args: ['0a1b2c3d'] }]);
+    stop();
+    expect(ws.closed).toBe(true);
+  });
+
+  it('ne fait rien sans jeton du Supervisor', () => {
+    FakeWS.last = null;
+    listenActions({}, () => {}, { WebSocketImpl: FakeWS });
+    expect(FakeWS.last).toBeNull();
+  });
+
+  it('construit l’adresse du panneau', () => {
+    expect(panelUrl({ ADDON_SLUG: 'a1b2_lodgify_laundry' })).toBe('/hassio/ingress/a1b2_lodgify_laundry');
+  });
+});

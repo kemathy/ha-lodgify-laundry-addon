@@ -3,6 +3,7 @@
 
 import {
   BASES,
+  HA_NOTIFY,
   DEFAULT_BLOCKS,
   DEFAULT_MAIL,
   FILL_ORDERS,
@@ -43,6 +44,7 @@ import {
 } from './app.js';
 import { clearCalendarCache, createToken, listTokens, revokeToken } from './calendar.js';
 import { CONFIG_NAV, chip, icon, layout, pickupChip, pickupState, sparkSvg } from './uikit.js';
+import { haAvailable, haNotify, notifyServices, panelUrl, publishSensors } from './homeassistant.js';
 import { addDays, closureOn, esc, formatDay, isLaundryDay, laundryDaysAfter, todayIn } from './linen.js';
 import { TEMPLATE_VARS, dailyProjection, itemLines, planSite, renderPickups, stayItems, staySetup } from './planning.js';
 
@@ -1421,9 +1423,36 @@ function brevoCard(g, result) {
     </div>${out}</div>`;
 }
 
+async function haCard(env, g, result) {
+  const h = g.ha;
+  if (!haAvailable(env)) {
+    return `<div class="card" id="ha"><h3>Home Assistant</h3><p class="mut" style="margin:4px 0 0">API Home Assistant indisponible : le module doit tourner dans Home Assistant (option <code>homeassistant_api</code>). Notifications, boutons d’action, événements et capteurs désactivés.</p></div>`;
+  }
+  let services = [];
+  let err = '';
+  try { services = await notifyServices(env); } catch (e) { err = e.message; }
+  if (h.service && !services.includes(h.service)) services.unshift(h.service);
+  const res = result?.ha;
+  return `<form method="post" action="/reglages/ha" class="card" id="ha"><h3>Home Assistant</h3>
+    <p class="mut" style="margin:4px 0 8px">Notifications sur ton téléphone (avec boutons : envoyer le correctif, acquitter, linge revenu…), événements <code>lodgify_laundry_*</code> pour tes automatisations et capteurs <code>sensor.blanchisserie_*</code> pour tes tableaux de bord.</p>
+    ${err ? `<div class="card t-warn">${esc(err)}</div>` : ''}
+    ${res ? `<div class="card ${res.ok ? 't-ok' : 't-bad'}" style="margin:8px 0">${icon(res.ok ? 'check' : 'alert', 16)} ${esc(res.message)}</div>` : ''}
+    <div class="fields"><div><label>Service de notification</label><select name="service"><option value="">Aucun (pas de notification)</option>
+      ${services.map((x) => `<option value="${esc(x)}" ${x === h.service ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>
+      <p class="mut small" style="margin:4px 0 0">Par exemple <code>notify.mobile_app_iphone</code> pour l’application Home Assistant de ton téléphone.</p></div></div>
+    <label>Me notifier pour</label>
+    ${Object.entries(HA_NOTIFY).map(([k, v]) => `<label class="inline"><input type="checkbox" name="n_${k}" ${h.notify[k] ? 'checked' : ''}> ${esc(v)}</label>`).join('<br>')}
+    <label>Options</label>
+    <label class="inline"><input type="checkbox" name="actions" ${h.actions ? 'checked' : ''}> Boutons d’action dans les notifications (application mobile)</label><br>
+    <label class="inline"><input type="checkbox" name="events" ${h.events ? 'checked' : ''}> Événements <code>lodgify_laundry_*</code></label><br>
+    <label class="inline"><input type="checkbox" name="sensors" ${h.sensors ? 'checked' : ''}> Capteurs <code>sensor.blanchisserie_*</code></label>
+    <div class="actions"><button class="primary">${icon('check', 16)}Enregistrer</button><button formaction="/reglages/ha/test" ${h.service ? '' : 'disabled title="Choisis et enregistre d’abord un service"'}>${icon('send', 16)}Envoyer une notification de test</button></div>
+  </form>`;
+}
+
 async function pageSettings(env, ctx, result = null) {
   const { general: g } = await loadConfig(env);
-  return page(ctx, 'Réglages', `<h1>Réglages généraux</h1>${brevoCard(g, result)}
+  return page(ctx, 'Réglages', `<h1>Réglages généraux</h1>${brevoCard(g, result)}${await haCard(env, g, result)}
     <form method="post" action="/reglages" class="card"><div class="fields">
       <div><label>Adresse d’expédition (domaine authentifié chez Brevo)</label><input name="mailFrom" value="${esc(g.mailFrom)}" required></div>
       <div><label>Nom d’expéditeur</label><input name="mailFromName" value="${esc(g.mailFromName)}"></div>
@@ -1436,6 +1465,36 @@ async function pageSettings(env, ctx, result = null) {
     <label class="inline"><input type="radio" name="correctionMode" value="auto" ${g.correctionMode !== 'review' ? 'checked' : ''}> Envoyés automatiquement au passage suivant</label><br>
     <label class="inline"><input type="radio" name="correctionMode" value="review" ${g.correctionMode === 'review' ? 'checked' : ''}> À valider : ils attendent dans « À faire » jusqu’à ce que tu cliques sur « Envoyer le correctif » (les annulations restent automatiques)</label>
     <div class="actions"><button class="primary">Enregistrer</button></div></form>`);
+}
+
+async function postHa(env, ctx, form) {
+  const config = await loadConfig(env);
+  config.general.ha = {
+    service: String(form.get('service') ?? ''),
+    notify: Object.fromEntries(Object.keys(HA_NOTIFY).map((k) => [k, form.get(`n_${k}`) === 'on'])),
+    actions: form.get('actions') === 'on',
+    events: form.get('events') === 'on',
+    sensors: form.get('sensors') === 'on',
+  };
+  await saveConfig(env, config, { by: ctx.user, what: 'Intégration Home Assistant', details: config.general.ha });
+  if (config.general.ha.sensors) {
+    loadState(env).then((st) => publishSensors(env, st)).catch(() => {});
+  }
+  return redirect('/reglages', 'Intégration Home Assistant enregistrée');
+}
+
+async function postHaTest(env, ctx) {
+  const config = await loadConfig(env);
+  const svc = config.general.ha.service;
+  try {
+    await haNotify(env, svc, {
+      title: 'Blanchisserie : test', message: `Les notifications de Lodgify Laundry arrivent bien${ctx.user ? ` (test demandé par ${ctx.user})` : ''}.`,
+      tag: 'll-test', actions: config.general.ha.actions ? [{ action: 'LL|TEST', title: 'Bouton de test' }] : [],
+    });
+    return pageSettings(env, ctx, { ha: { ok: true, message: `Notification envoyée via ${svc}. Touche-la : elle ouvre le panneau Blanchisserie (${panelUrl(env)}).` } });
+  } catch (err) {
+    return pageSettings(env, ctx, { ha: { ok: false, message: err.message } });
+  }
 }
 
 async function postBrevoCheck(env, ctx) {
@@ -1580,6 +1639,8 @@ export async function handleUi(request, env, _workerCtx, baseCtx) {
     case 'GET /reglages': return pageSettings(env, ctx);
     case 'POST /reglages': return postSettings(env, ctx, form);
     case 'POST /reglages/brevo/verifier': return postBrevoCheck(env, ctx);
+    case 'POST /reglages/ha': return postHa(env, ctx, form);
+    case 'POST /reglages/ha/test': return postHaTest(env, ctx);
     case 'POST /reglages/brevo/test': return postBrevoTest(env, ctx, form);
     case 'GET /journal': return pageJournal(env, ctx);
     case 'POST /actions/run': return postRun(env, ctx);

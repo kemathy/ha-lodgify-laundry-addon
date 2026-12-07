@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CONFIG_KEY, normalizeConfig } from '../src/config.js';
-import { handleIngress, runPipeline, runScheduled } from '../src/app.js';
+import { handleIngress, handleNotificationAction, runPipeline, runScheduled } from '../src/app.js';
+import { parseAction } from '../src/homeassistant.js';
 import { config, property, site } from './fixtures.js';
 import { raw } from './helpers.js';
 
@@ -41,6 +42,10 @@ function fakeFetch(input, init = {}) {
     });
     return Promise.resolve(new Response(JSON.stringify({ items: list })));
   }
+  if (url.hostname === 'supervisor') {
+    if (url.pathname === '/core/api/services') return Promise.resolve(new Response(JSON.stringify([{ domain: 'notify', services: { mobile_app_iphone: {}, notify: {}, send_message: {} } }, { domain: 'light', services: {} }])));
+    return Promise.resolve(new Response('[]'));
+  }
   if (url.hostname === 'api.brevo.com' && brevoFail) return Promise.resolve(new Response('{"code":"unauthorized","message":"Key not found"}', { status: 401 }));
   if (url.pathname === '/v3/account') return Promise.resolve(new Response(JSON.stringify({ email: 'hote@exemple.fr', companyName: 'Gîte Test', plan: [{ type: 'free', credits: 300, creditsType: 'sendLimit' }] })));
   if (url.pathname === '/v3/senders') return Promise.resolve(new Response(JSON.stringify({ senders: [{ email: 'hote@exemple.fr', active: true }] })));
@@ -58,6 +63,16 @@ function makeEnv(cfg = config()) {
 
 const THURSDAY_9H = new Date('2026-12-03T08:00:00Z');
 const at = (iso) => new Date(iso);
+const haCalls = (prefix = '') => calls.filter((c) => c.url.hostname === 'supervisor' && c.url.pathname.startsWith(`/core/api${prefix}`) && c.init.method !== 'GET')
+  .map((c) => ({ path: c.url.pathname.replace('/core/api', ''), body: JSON.parse(c.init.body) }));
+const withHa = (e, ha = {}) => {
+  const cfg = JSON.parse(e.STATE.data.get('config'));
+  cfg.general.ha = { service: 'notify.mobile_app_iphone', notify: { alert: true, correction: true, announce: true, cancel: true, returnToday: true, runFailed: true }, actions: true, events: true, sensors: true, ...ha };
+  e.STATE.data.set('config', JSON.stringify(cfg));
+  e.SUPERVISOR_TOKEN = 'tok';
+  e.ADDON_SLUG = 'abc_lodgify_laundry';
+  return e;
+};
 const mails = () => calls.filter((c) => c.url.pathname === '/v3/smtp/email').map((c) => JSON.parse(c.init.body));
 const pings = () => calls.filter((c) => c.url.hostname === 'hc-ping.com').map((c) => c.url.pathname);
 const pickupKeys = (e) => [...e.STATE.data.keys()].filter((k) => k.startsWith('pickup:'));
@@ -148,6 +163,60 @@ describe('traitement horaire', () => {
     const cfg = config({ sites: [site('pins', { closures: [{ from: '2026-12-01', to: '2026-12-04', label: 'Congés' }] })] });
     const r = await runPipeline(makeEnv(cfg), { now: THURSDAY_9H });
     expect(r.sites[0].announced).toEqual(['2026-12-07']);
+  });
+
+  it('notifie Home Assistant, publie les capteurs et ne renotifie pas une alerte', async () => {
+    const e = withHa(makeEnv(config({ sites: [site('pins', { closures: [{ from: '2026-12-07', to: '2026-12-11', label: 'Congés' }] })] })));
+    await runPipeline(e, { now: THURSDAY_9H });
+    const notes = haCalls('/services/notify');
+    expect(notes.some((n) => n.body.title === 'Blanchisserie : annonce envoyée')).toBe(true);
+    const alert = notes.find((n) => n.body.title.startsWith('Blanchisserie : alerte'));
+    expect(alert.body.data.actions.map((a) => a.title)).toEqual(['Gérer à la main', 'Acquitter', 'Ouvrir']);
+    expect(alert.body.data.actions[0].action).toMatch(/^LL\|MANUAL\|pins\|/);
+    expect(alert.body.data.url).toBe('/hassio/ingress/abc_lodgify_laundry');
+    expect(haCalls('/events/lodgify_laundry_announced').length).toBeGreaterThanOrEqual(1);
+    expect(haCalls('/states').map((c) => c.path)).toEqual(expect.arrayContaining(['/states/sensor.blanchisserie_prochain_ramassage', '/states/sensor.blanchisserie_alertes', '/states/sensor.blanchisserie_stock_marge']));
+    calls = [];
+    await runPipeline(e, { now: at('2026-12-03T10:00:00Z') });
+    expect(haCalls('/services/notify').filter((n) => n.body.title.startsWith('Blanchisserie : alerte'))).toHaveLength(0);
+  });
+
+  it('exécute les boutons des notifications', async () => {
+    const e = withHa(makeEnv());
+    e.STATE.data.set('pickup:pins:2026-12-01', JSON.stringify({ siteId: 'pins', date: '2026-12-01', departures: ['9'], items: { torchon: 3 }, returnBy: '2026-12-08' }));
+    expect(parseAction('LL|RETURNED|pins|2026-12-01')).toEqual({ cmd: 'RETURNED', args: ['pins', '2026-12-01'] });
+    expect(parseAction('LL|RM|x')).toBeNull();
+    expect(parseAction('autre')).toBeNull();
+    await handleNotificationAction(e, parseAction('LL|DELAY|pins|2026-12-01'), THURSDAY_9H);
+    expect(JSON.parse(e.STATE.data.get('pickup:pins:2026-12-01')).returnDelayTo).toBe('2026-12-09');
+    await handleNotificationAction(e, parseAction('LL|RETURNED|pins|2026-12-01'), THURSDAY_9H);
+    expect(JSON.parse(e.STATE.data.get('pickup:pins:2026-12-01')).returnedAt).toBe('2026-12-03');
+    await handleNotificationAction(e, parseAction('LL|ACK|0a1b2c3d'), THURSDAY_9H);
+    expect(e.STATE.data.has('ack:0a1b2c3d')).toBe(true);
+    calls = [];
+    await handleNotificationAction(e, parseAction('LL|SEND|pins|3'), THURSDAY_9H);
+    expect(mails()[0].subject).toContain('ramassage du lundi 14 décembre');
+    expect(haCalls('/services/notify')[0].body.title).toBe('✓ Annonce envoyée');
+    await handleNotificationAction(e, parseAction('LL|MANUAL|pins|1'), THURSDAY_9H);
+    expect(JSON.parse(e.STATE.data.get('adjust:pins')).overrides['1'].skip).toBe(true);
+  });
+
+  it('règle l’intégration Home Assistant et envoie une notification de test', async () => {
+    const get = async (env, path) => handleIngress(new Request(`http://ingress${path}`), env, { user: 'Hôte' });
+    const post = async (env, path, fields) => handleIngress(new Request(`http://ingress${path}`, { method: 'POST', body: new URLSearchParams(fields) }), env, { user: 'Hôte' });
+    const storedConfig = (env) => JSON.parse(env.STATE.data.get('config'));
+    const e = withHa(makeEnv(), { service: '' });
+    let html = await (await get(e, '/reglages')).text();
+    expect(html).toContain('<option value="notify.mobile_app_iphone"');
+    expect(html).not.toContain('notify.send_message');
+    await post(e, '/reglages/ha', { service: 'notify.mobile_app_iphone', n_alert: 'on', actions: 'on', sensors: 'on' });
+    expect(storedConfig(e).general.ha).toMatchObject({ service: 'notify.mobile_app_iphone', notify: { alert: true, announce: false }, actions: true, events: false, sensors: true });
+    calls = [];
+    html = await (await post(e, '/reglages/ha/test', {})).text();
+    expect(html).toContain('Notification envoyée via notify.mobile_app_iphone');
+    expect(haCalls('/services/notify/mobile_app_iphone')[0].body.title).toBe('Blanchisserie : test');
+    const plain = makeEnv();
+    expect(await (await get(plain, '/reglages')).text()).toContain('API Home Assistant indisponible');
   });
 
   it('traite chaque lieu séparément', async () => {

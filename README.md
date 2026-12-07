@@ -16,6 +16,8 @@ enregistré dans [Lodgify](https://www.lodgify.com) :
   passages avec stock projeté, panneau de détail d'un ramassage, stock,
   configuration ;
 - publie un **calendrier** pour l'intégration « Calendrier distant » ;
+- s'intègre à **Home Assistant** : notifications avec boutons d'action
+  (envoyer le correctif, acquitter, linge revenu), événements et capteurs ;
 - envoie un signal à **healthchecks.io** à chaque passage horaire.
 
 ![Aujourd'hui](docs/captures/etat.png)

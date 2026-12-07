@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.6.0
+
+- Intégration Home Assistant (Réglages → Home Assistant) :
+  - notifications push via un service `notify.*` (nouvelle alerte, correctif
+    à valider ou envoyé, annonce, annulation, retour attendu aujourd'hui,
+    passage en échec), avec test ;
+  - boutons d'action dans l'application mobile : Envoyer le correctif,
+    Acquitter, Gérer à la main, Linge revenu, Reporter d'un jour ; confirmation
+    et journalisation ;
+  - événements `lodgify_laundry_*` pour les automatisations ;
+  - capteurs `sensor.blanchisserie_*` (prochain ramassage, alertes, à annoncer,
+    retours attendus, marge de stock).
+- Le module demande l'accès à l'API Home Assistant (`homeassistant_api`).
+
 ## 2.5.0
 
 - Planning : vue **Lots** (par défaut sur téléphone), une carte par lot de

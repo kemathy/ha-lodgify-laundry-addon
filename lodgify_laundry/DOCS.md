@@ -507,6 +507,66 @@ L'adresse donne accès au calendrier sans connexion : ne la partage pas.
 | **Tester Brevo** | **Vérifier la connexion** contrôle la clé API sans rien envoyer et affiche le compte, l'offre et les crédits restants, l'état de l'adresse d'expédition et l'authentification de son domaine. **Envoyer le test** envoie un vrai mail à l'adresse choisie (noté « test » dans le Journal) et affiche l'identifiant Brevo du message, ou l'erreur expliquée (clé refusée, adresse IP non autorisée, expéditeur refusé, Brevo injoignable…). Aussi dans la palette de commandes. |
 | **Correctifs** | *Envoyés automatiquement* au passage suivant (par défaut), ou *à valider* : ils attendent dans « À faire » jusqu'à ce que tu cliques sur « Envoyer le correctif ». Les annulations restent automatiques. |
 
+### Home Assistant : notifications, boutons, événements, capteurs
+
+Dans **Réglages → Home Assistant** :
+
+![Home Assistant](https://raw.githubusercontent.com/kemathy/ha-lodgify-laundry-addon/main/docs/captures/home-assistant.png)
+
+1. choisis le **service de notification** (par exemple
+   `notify.mobile_app_iphone`, l'application Home Assistant de ton téléphone) ;
+2. coche les cas à notifier : nouvelle alerte, correctif à valider ou envoyé,
+   annonce envoyée, annulation, retour de linge attendu aujourd'hui, passage en
+   échec ;
+3. **Enregistrer**, puis **Envoyer une notification de test**.
+
+Toucher une notification ouvre le panneau Blanchisserie. Avec **Boutons
+d'action**, l'application mobile propose aussi d'agir sans ouvrir l'interface :
+
+| Notification | Boutons |
+|---|---|
+| Correctif à valider | Envoyer le correctif |
+| Alerte | Acquitter (et Gérer à la main pour une fermeture de la blanchisserie) |
+| Retour de linge attendu aujourd'hui | Linge revenu, Reporter d'un jour |
+
+Une confirmation (« ✓ Correctif envoyé »…) remplace la notification, et
+l'action est notée dans le Journal (« Notification Home Assistant »). Chaque
+alerte n'est notifiée qu'une fois ; le retour du jour, une fois par jour.
+
+**Événements** (pour tes automatisations) : `lodgify_laundry_announced`,
+`lodgify_laundry_corrected`, `lodgify_laundry_cancelled`,
+`lodgify_laundry_correction_pending`, `lodgify_laundry_alert`,
+`lodgify_laundry_return_due`, `lodgify_laundry_run_failed`, avec le lieu, la
+date et le nombre de pièces.
+
+**Capteurs** (mis à jour à chaque passage) :
+
+| Capteur | Valeur | Attributs |
+|---|---|---|
+| `sensor.blanchisserie_prochain_ramassage` | date | lieu, pièces, annonce, retour avant |
+| `sensor.blanchisserie_alertes` | nombre | liste des alertes |
+| `sensor.blanchisserie_a_annoncer` | nombre de ramassages non annoncés | |
+| `sensor.blanchisserie_retours_attendus` | nombre de lots | prochain retour, pièces |
+| `sensor.blanchisserie_stock_marge` | marge minimale au-dessus de la réserve sur 14 j | article, stock propre, date, lieu |
+
+Ces capteurs sont recréés à chaque passage : après un redémarrage de Home
+Assistant, ils réapparaissent au passage suivant (au plus une heure).
+
+Exemple d'automatisation : allumer une lampe en orange quand une alerte
+apparaît.
+
+```yaml
+automation:
+  - alias: Blanchisserie – alerte
+    triggers:
+      - trigger: event
+        event_type: lodgify_laundry_alert
+    actions:
+      - action: light.turn_on
+        target: { entity_id: light.entree }
+        data: { color_name: orange }
+```
+
 ### Journal
 
 ![Page Journal](https://raw.githubusercontent.com/kemathy/ha-lodgify-laundry-addon/main/docs/captures/journal.png)
@@ -801,6 +861,7 @@ Toutes les données sont dans `/data/state.json`, dans le dossier du module :
 | `caltok:<sha256>` | Abonnement au calendrier (jamais le jeton en clair) | jusqu'à révocation |
 | `cache:ics:<portée>` | Calendrier généré | 15 minutes |
 | `cache:lodgify` | Dernières données Lodgify | 24 h (réutilisées 5 min, ou en secours si Lodgify refuse) |
+| `notified:<clé>` | Notifications Home Assistant déjà envoyées (évite les doublons) | 1 à 30 jours |
 | `ack:<id>` | Alerte acquittée : date, auteur, texte | 90 jours |
 | `adjust:<lieu>` | Ajustements manuels : fusions, ramassages gérés à la main, linge, retour et texte imposés | jusqu'à suppression |
 | `meta:lastRun`, `meta:lastAlerts` | Dernier passage, dernières alertes envoyées | écrasées |
@@ -821,6 +882,10 @@ Les noms et coordonnées des voyageurs ne sont ni stockés ni envoyés.
 - **Calendrier** : un jeton aléatoire de 256 bits par abonné ; seule son
   empreinte SHA-256 est stockée ; révocation immédiate depuis l'interface.
   Le port 8100 ne sert que les calendriers, jamais l'interface.
+- **Home Assistant** : le module utilise l'API de Home Assistant
+  (`homeassistant_api`) uniquement pour envoyer des notifications, publier ses
+  capteurs et événements, et écouter les boutons de ses propres notifications
+  (actions préfixées `LL|`, vérifiées avant exécution).
 - **Clés API** : dans les options du module, masquées dans l'interface de Home
   Assistant. Si une clé est compromise, régénère-la chez Lodgify ou Brevo et
   mets à jour l'option.

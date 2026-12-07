@@ -88,6 +88,7 @@ export function defaultConfig() {
       sendUntil: 19,
       includeTentative: false,
       correctionMode: 'auto',
+      ha: { ...DEFAULT_HA, notify: { ...DEFAULT_HA.notify } },
     },
     calc: { ...DEFAULT_CALC },
     items: DEFAULT_ITEMS.map((i) => ({ ...i })),
@@ -103,6 +104,35 @@ const int = (v, d, min = 0, max = 999) => {
   return Number.isFinite(n) ? Math.min(Math.max(n, min), max) : d;
 };
 const str = (v, max = 300) => String(v ?? '').trim().slice(0, max);
+
+/** Intégration Home Assistant : notifications, boutons d'action, événements, capteurs. */
+export const HA_NOTIFY = {
+  alert: 'Nouvelle alerte',
+  correction: 'Correctif à valider ou envoyé',
+  announce: 'Annonce envoyée à la blanchisserie',
+  cancel: 'Annulation envoyée',
+  returnToday: 'Retour de linge attendu aujourd’hui',
+  runFailed: 'Passage en échec',
+};
+export const DEFAULT_HA = {
+  service: '',
+  notify: { alert: true, correction: true, announce: true, cancel: true, returnToday: true, runFailed: true },
+  actions: true,
+  events: true,
+  sensors: true,
+};
+
+export function normalizeHa(h = {}) {
+  const raw = { ...DEFAULT_HA, ...(h ?? {}) };
+  const service = String(raw.service ?? '').trim();
+  return {
+    service: /^notify\.[a-z0-9_]+$/.test(service) ? service : '',
+    notify: Object.fromEntries(Object.keys(HA_NOTIFY).map((k) => [k, (raw.notify ?? {})[k] ?? DEFAULT_HA.notify[k]]).map(([k, v]) => [k, v !== false])),
+    actions: raw.actions !== false,
+    events: raw.events !== false,
+    sensors: raw.sensors !== false,
+  };
+}
 export const emails = (v) => (Array.isArray(v) ? v : String(v ?? '').split(/[,;\s]+/))
   .map((e) => String(e).trim())
   .filter((e) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e))
@@ -122,6 +152,7 @@ export function normalizeConfig(raw) {
     sendUntil: int(g.sendUntil, 19, 1, 24),
     includeTentative: Boolean(g.includeTentative),
     correctionMode: g.correctionMode === 'review' ? 'review' : 'auto',
+    ha: normalizeHa(g.ha),
   };
 
   const k = { ...DEFAULT_CALC, ...(c.calc ?? {}) };

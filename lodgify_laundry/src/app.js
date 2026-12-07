@@ -9,8 +9,9 @@
 // - Données : magasin clé-valeur (env.STATE), un fichier JSON dans /data.
 
 import { calendarResponse, clearCalendarCache } from './calendar.js';
-import { loadConfig, siteProperties } from './config.js';
-import { addDays, formatDay, hourIn, isLaundryDay, normalizeBooking, todayIn } from './linen.js';
+import { loadConfig, saveConfig, siteProperties } from './config.js';
+import { addDays, formatDay, hourIn, isLaundryDay, laundryDaysAfter, normalizeBooking, todayIn } from './linen.js';
+import { afterRun, haNotify, notifyRunFailed } from './homeassistant.js';
 import { duePickups, planSite, renderPickupCancellation, renderPickups } from './planning.js';
 import { handleUi } from './ui.js';
 
@@ -446,6 +447,7 @@ export async function runPipeline(env, { now = new Date(), force = false, dryRun
   const nowIso = now.toISOString();
   const report = { today, sites: [], warnings: [], pending: [] };
   const acks = await loadAcks(env).catch(() => new Map());
+  const haAlerts = [];
 
   for (const plan of plans) {
     const { site, pickups, shortages, rules, multi } = plan;
@@ -455,6 +457,8 @@ export async function runPipeline(env, { now = new Date(), force = false, dryRun
     const review = general.correctionMode === 'review';
     const corrections = review ? [] : changed;
     if (review && changed.length) report.pending.push(...changed.map((p) => ({ site: site.id, date: p.date })));
+    for (const p of pickups) for (const w of p.warnings) if (!acks.has(alertId(site.id, w))) haAlerts.push({ id: alertId(site.id, w), siteId: site.id, text: w, anchor: p.anchor });
+    for (const w of shortages) if (!acks.has(alertId(site.id, w))) haAlerts.push({ id: alertId(site.id, w), siteId: site.id, text: w });
     const inHours = hour >= general.sendFrom && hour < general.sendUntil;
     // Pendant une fermeture, les annonces partent quand même (la blanchisserie les lira à son retour)
     const canAnnounce = isLaundryDay(today, { ...rules, closures: [] }) && (inHours || force);
@@ -505,6 +509,13 @@ export async function runPipeline(env, { now = new Date(), force = false, dryRun
     }
     if (signature !== last) await env.STATE.put(LAST_ALERTS_KEY, signature);
   }
+
+  // Home Assistant : notifications, événements, capteurs
+  if (!dryRun) {
+    const seen = new Set();
+    const alerts = haAlerts.filter((a) => !seen.has(a.id) && seen.add(a.id));
+    await afterRun(env, { state, report, alerts, pending: report.pending }).catch((err) => console.error('Home Assistant :', err.message));
+  }
   return report;
 }
 
@@ -522,8 +533,65 @@ export async function tracked(env, mode, now = new Date(), opts = {}) {
   } catch (err) {
     await env.STATE.put(LAST_RUN_KEY, JSON.stringify({ at: now.toISOString(), mode, ok: false, error: String(err?.message || err) }))
       .catch(() => {});
+    const config = await loadConfig(env).catch(() => null);
+    await notifyRunFailed(env, config, err?.message || err, todayIn(env.TZ || 'Europe/Paris', now));
     throw err;
   }
+}
+
+// --- Boutons des notifications Home Assistant -------------------------------------------------
+
+/** Exécute l'action touchée dans une notification et confirme par une nouvelle notification. */
+export async function handleNotificationAction(env, { cmd, args }, now = new Date()) {
+  const config = await loadConfig(env);
+  const svc = config.general.ha.service;
+  const by = 'Notification Home Assistant';
+  let title;
+  let message;
+  let tag;
+  if (cmd === 'SEND') {
+    const [siteId, anchor] = args;
+    const r = await sendPickupNow(env, { siteId, anchor, now });
+    title = r.kind === 'correctif' ? '✓ Correctif envoyé' : '✓ Annonce envoyée';
+    message = `Ramassage du ${formatDay(r.date)}`;
+    tag = `ll-pickup-${siteId}-${r.date}`;
+  } else if (cmd === 'ACK') {
+    const [id] = args;
+    await ackAlert(env, id, { by });
+    title = '✓ Alerte acquittée';
+    message = 'Elle reviendra si elle change.';
+    tag = `ll-alert-${id}`;
+  } else if (cmd === 'RETURNED' || cmd === 'DELAY') {
+    const [siteId, date] = args;
+    const state = await loadState(env, now);
+    const plan = state.plans.find((pl) => pl.site.id === siteId);
+    const r = plan?.awaiting.find((x) => x.date === date);
+    if (cmd === 'RETURNED') {
+      await setReturnStatus(env, siteId, date, { returnedAt: state.today });
+      title = '✓ Linge revenu';
+      message = `Lot du ${formatDay(date)} remis dans le stock.`;
+    } else {
+      const to = laundryDaysAfter(r?.expectedReturn ?? state.today, 1, plan?.rules ?? { workdays: [1, 2, 3, 4, 5], publicHolidays: true });
+      await setReturnStatus(env, siteId, date, { returnDelayTo: to });
+      title = '✓ Retour reporté';
+      message = `Lot du ${formatDay(date)} attendu le ${formatDay(to)}.`;
+    }
+    tag = `ll-return-${siteId}-${date}`;
+  } else if (cmd === 'MANUAL') {
+    const [siteId, anchor] = args;
+    const adjust = await loadAdjust(env, siteId);
+    adjust.overrides[anchor] = { ...(adjust.overrides[anchor] ?? {}), skip: true, at: now.toISOString(), by };
+    await saveAdjust(env, siteId, adjust);
+    title = '✓ Ramassage géré à la main';
+    message = 'Plus aucun mail automatique pour ce ramassage.';
+    tag = `ll-manual-${siteId}-${anchor}`;
+  } else {
+    throw new Error(`Action inconnue : ${cmd}`);
+  }
+  await saveConfig(env, config, { by, what: `${title.replace('✓ ', '')} (${message})` });
+  await clearCalendarCache(env).catch(() => {});
+  await haNotify(env, svc, { title, message, tag }).catch(() => {});
+  return { title, message };
 }
 
 // --- Healthchecks.io ---------------------------------------------------------------------

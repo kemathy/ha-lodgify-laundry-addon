@@ -1,5 +1,5 @@
 name: Lodgify Laundry
-version: "2.5.0"
+version: "2.6.0"
 slug: lodgify_laundry
 description: Avis automatique à la blanchisserie à chaque départ Lodgify — ramassages groupés, stock de linge, interface web
 url: https://github.com/kemathy/ha-lodgify-laundry-addon
@@ -12,6 +12,7 @@ ingress: true
 ingress_port: 8099
 panel_icon: mdi:washing-machine
 panel_title: Blanchisserie
+homeassistant_api: true
 ports:
   8100/tcp: null
 ports_description:
