@@ -28,6 +28,7 @@ const PATHS = {
   undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-1"/>',
   close: '<path d="M18 6L6 18M6 6l12 12"/>',
   play: '<path d="M7 4v16l13-8z"/>',
+  refresh: '<path d="M20 11a8 8 0 0 0-14.6-4.5L4 8"/><path d="M4 3v5h5"/><path d="M4 13a8 8 0 0 0 14.6 4.5L20 16"/><path d="M20 21v-5h-5"/>',
   calendar: '<path d="M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM16 3v4M8 3v4M4 11h16"/>',
   home: '<path d="M5 12H3l9-9 9 9h-2M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/><path d="M9 21v-6a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v6"/>',
   map: '<path d="M12 21s-7-6.3-7-11a7 7 0 0 1 14 0c0 4.7-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>',
@@ -327,6 +328,7 @@ export const CONFIG_NAV = [
 ];
 
 const PALETTE_ACTIONS = [
+  { href: '/actions/actualiser', label: 'Actualiser les données Lodgify', icon: 'refresh', post: true, kbd: 'r' },
   { href: '/actions/run', label: 'Lancer un passage maintenant', icon: 'play', post: true },
   { href: '/reglages/brevo/verifier', label: 'Vérifier la connexion à Brevo', icon: 'check', post: true },
   { href: '/reglages#brevo', label: 'Envoyer un mail de test', icon: 'send' },
@@ -346,7 +348,7 @@ function palette() {
     : `<a href="${e.href}">${icon(e.icon)}${esc(e.label)}${e.kbd ? `<kbd>${e.kbd}</kbd>` : ''}</a>`}</li>`).join('')}</ul></div></div>
   <div class="overlay" id="keys" role="dialog" aria-label="Raccourcis clavier"><div class="keys"><h3 style="margin-bottom:8px">Raccourcis</h3>
     <div>Palette de commandes<kbd>/</kbd></div><div>Aujourd’hui, Planning, Stock, Configuration<kbd>1 – 4</kbd></div>
-    <div>Planning : période précédente / suivante<kbd>← →</kbd></div><div>Planning : revenir à aujourd’hui<kbd>t</kbd></div>
+    <div>Planning : période précédente / suivante<kbd>← →</kbd></div><div>Planning : revenir à aujourd’hui<kbd>t</kbd></div><div>Actualiser les données Lodgify<kbd>r</kbd></div>
     <div>Fermer le panneau<kbd>Échap</kbd></div><div>Cette aide<kbd>?</kbd></div></div></div>`;
 }
 

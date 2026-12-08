@@ -580,6 +580,27 @@ describe('interface', () => {
     expect(pickupKeys(e)).toEqual([]);
   });
 
+  it('actualise les données Lodgify sans rien envoyer, malgré le cache récent', async () => {
+    const e = makeEnv();
+    await get(e, '/planning');
+    calls = [];
+    const res = await post(e, '/actions/actualiser', { back: '/planning' });
+    const loc = decodeURIComponent(res.headers.get('location'));
+    expect(loc).toMatch(/^\/planning\?ok=Données Lodgify actualisées/);
+    expect(calls.some((c) => c.url.hostname === 'api.lodgify.com')).toBe(true);
+    expect(mails()).toEqual([]);
+    expect(pickupKeys(e)).toEqual([]);
+    expect(await (await get(e, '/')).text()).toContain('/actions/actualiser');
+  });
+
+  it('actualiser : retour limité aux pages connues, erreur Lodgify expliquée', async () => {
+    const e = makeEnv();
+    throttle = 100;
+    const res = await post(e, '/actions/actualiser', { back: 'https://evil.example/' });
+    const loc = decodeURIComponent(res.headers.get('location'));
+    expect(loc).toMatch(/^\/\?err=Lodgify limite/);
+  });
+
   it('renvoie le plan en JSON', async () => {
     const body = await (await get(makeEnv(), '/api/plan')).json();
     expect(body.sites[0].site).toBe('pins');

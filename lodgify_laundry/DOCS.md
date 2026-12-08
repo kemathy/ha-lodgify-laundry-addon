@@ -163,6 +163,10 @@ plus lointains sont repliés sous « Plus tard ».
 **Lancer un passage** fait tout de suite ce que le passage horaire ferait,
 même hors de la plage d'envoi.
 
+**Actualiser** (touche `r`, aussi sur le Planning) relit tout de suite
+les réservations Lodgify, sans rien envoyer. Sans ce bouton, l'interface
+réutilise les données de moins de 5 minutes.
+
 ### Statuts
 
 Chaque statut a une couleur, une icône et un libellé :

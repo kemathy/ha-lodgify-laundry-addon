@@ -59,6 +59,11 @@ const redirect = (path, msg, kind = 'ok') => new Response(null, {
   headers: { location: `${path}${msg ? `?${kind}=${encodeURIComponent(msg)}` : ''}` },
 });
 
+/** Bouton « Actualiser » : relit Lodgify sans rien envoyer, puis revient sur la page. */
+function refreshButton(back, at, tz) {
+  return `<form method="post" action="/actions/actualiser"><input type="hidden" name="back" value="${esc(back)}"><button class="ghost" data-key="r" title="Relire Lodgify maintenant (rien n’est envoyé)${at ? ` · données de ${esc(dt(at, tz))}` : ''}">${icon('refresh', 16)}<span class="lbl">Actualiser</span></button></form>`;
+}
+
 function badge(cls, text) {
   return `<span class="badge ${cls}">${esc(text)}</span>`;
 }
@@ -289,7 +294,7 @@ async function pageState(env, ctx) {
     loadAcks(env).catch(() => new Map()),
   ]);
   if (stateOrErr.error) {
-    return page(ctx, 'Aujourd’hui', `<div class="head"><h1>Aujourd’hui</h1></div><div class="card t-bad">${esc(lodgifyErrorText(stateOrErr.error.message))}</div>`);
+    return page(ctx, 'Aujourd’hui', `<div class="head"><h1>Aujourd’hui</h1>${refreshButton('/')}</div><div class="card t-bad">${esc(lodgifyErrorText(stateOrErr.error.message))}</div>`);
   }
   const state = stateOrErr;
   const { plans, tz, config, today, registry } = state;
@@ -316,7 +321,7 @@ async function pageState(env, ctx) {
   const daysTo = next ? Math.round((Date.parse(next.p.date) - Date.parse(today)) / 86400000) : null;
   const body = `
   <div class="head"><div><h1>Aujourd’hui</h1><p class="sub">${esc(formatDay(today))} · données Lodgify de ${esc(dt(state.lodgifyAt, tz))} · ${lastRun ? `dernier passage ${esc(dt(lastRun.at, tz))}${lastRun.ok ? '' : ' (échec)'}` : 'aucun passage'}</p></div>
-    <form method="post" action="/actions/run"><button>${icon('play', 16)}Lancer un passage</button></form></div>
+    <div class="row">${refreshButton('/', state.lodgifyAt, tz)}<form method="post" action="/actions/run"><button>${icon('play', 16)}Lancer un passage</button></form></div></div>
   <h2 style="margin-top:0">À faire ${openItems.filter((a) => a.tone !== 'neutral').length ? `<span class="chip t-warn">${openItems.filter((a) => a.tone !== 'neutral').length}</span>` : ''}</h2>
   ${inboxHtml(items, tz)}
   <div class="grid" style="margin-top:16px">
@@ -1112,7 +1117,7 @@ function dayEvents(plan, d, items, today, show = new Set(DEFAULT_SHOW)) {
 
 async function pageTimeline(env, ctx) {
   const state = await loadState(env).catch((err) => ({ error: err }));
-  if (state.error) return page(ctx, 'Planning', `<div class="head"><h1>Planning</h1></div><div class="card t-bad">${esc(lodgifyErrorText(state.error.message))}</div>`);
+  if (state.error) return page(ctx, 'Planning', `<div class="head"><h1>Planning</h1>${refreshButton('/planning')}</div><div class="card t-bad">${esc(lodgifyErrorText(state.error.message))}</div>`);
   const { plans, today, config, registry } = state;
   if (!plans.length) return page(ctx, 'Planning', '<div class="head"><h1>Planning</h1></div><div class="card mut">Aucun lieu configuré.</div>');
   const q = ctx.url.searchParams;
@@ -1185,7 +1190,7 @@ async function pageTimeline(env, ctx) {
       return `${plans.length > 1 ? `<h2>${esc(plan.site.name)}</h2>` : ''}<div class="card flat scroll"><table><tr><th>Jour</th><th>Événements</th>${show.has('stock') ? items.map((i) => `<th class="n" title="${esc(i.label)}">${esc(i.label.length > 10 ? `${i.label.slice(0, 9)}…` : i.label)}</th>`).join('') : ''}</tr>${rows}</table></div>`;
     }).join('') + '<p class="mut small">Chiffres : stock propre en fin de journée. Orange : sous la réserve. Rouge : manque.</p>';
   }
-  return page(ctx, 'Planning', `<div class="head"><div><h1>Planning</h1><p class="sub">Du ${esc(formatDay(start))} au ${esc(formatDay(addDays(start, span - 1)))}</p></div></div>${toolbar}${banner}${content}`);
+  return page(ctx, 'Planning', `<div class="head"><div><h1>Planning</h1><p class="sub">Du ${esc(formatDay(start))} au ${esc(formatDay(addDays(start, span - 1)))} · données Lodgify de ${esc(dt(state.lodgifyAt, state.tz))}</p></div>${refreshButton('/planning', state.lodgifyAt, state.tz)}</div>${toolbar}${banner}${content}`);
 }
 
 // --- Retour du linge d'un ramassage déjà fait ----------------------------------------------
@@ -1561,6 +1566,18 @@ async function postRun(env, ctx) {
   }
 }
 
+const REFRESH_BACK = new Set(['/', '/planning', '/stock']);
+
+async function postRefresh(env, ctx, form) {
+  const back = REFRESH_BACK.has(String(form.get('back') ?? '')) ? String(form.get('back')) : '/';
+  try {
+    const state = await loadState(env, new Date(), { fresh: true });
+    return redirect(back, `Données Lodgify actualisées : ${state.bookings.length} réservation(s)`);
+  } catch (err) {
+    return redirect(back, lodgifyErrorText(err.message), 'err');
+  }
+}
+
 async function postAck(env, ctx, form) {
   const id = String(form.get('id') ?? '');
   if (!/^[0-9a-f]{8}$/.test(id)) return redirect('/', 'Alerte inconnue', 'err');
@@ -1644,6 +1661,7 @@ export async function handleUi(request, env, _workerCtx, baseCtx) {
     case 'POST /reglages/brevo/test': return postBrevoTest(env, ctx, form);
     case 'GET /journal': return pageJournal(env, ctx);
     case 'POST /actions/run': return postRun(env, ctx);
+    case 'POST /actions/actualiser': return postRefresh(env, ctx, form);
     case 'POST /actions/forget': return postForget(env, ctx, form);
     case 'POST /actions/envoyer': return postSendNow(env, ctx);
     case 'POST /alertes/acquitter': return postAck(env, ctx, form);

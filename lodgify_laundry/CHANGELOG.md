@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.7.0
+
+- Bouton « Actualiser » (Aujourd’hui et Planning, touche `r`, palette) : relit les réservations Lodgify tout de suite, sans rien envoyer. Affiché aussi quand Lodgify a refusé, pour réessayer.
+- Le Planning indique l’heure des données Lodgify.
+
 ## 2.6.3
 
 - Correctif (ordinateur) : le menu « Actions » s’affichait en doublon des boutons et son panneau était masqué par la carte. Sur grand écran, seuls les boutons restent ; le menu ne s’ouvre plus jamais coupé (et s’ouvre vers le haut s’il manque de place).
