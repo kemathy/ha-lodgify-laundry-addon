@@ -1,6 +1,7 @@
 // Interface web : état, stock, logements, lieux, articles, réglages, journal.
 // HTML rendu côté serveur, formulaires classiques, aucun script.
 
+import { explorerData, explorerHtml, EXPLORER_CSS, EXPLORER_JS } from './stockexplorer.js';
 import {
   BASES,
   HA_NOTIFY,
@@ -348,7 +349,11 @@ async function pageStock(env, ctx) {
   const body = config.sites.map((site) => {
     const plan = state?.plans.find((p) => p.site.id === site.id);
     const s = plan?.stockNow;
-    const days = plan ? dailyProjection(plan, state.today, 30, labels) : [];
+    const days60 = plan ? dailyProjection(plan, state.today, 60, labels) : [];
+    const days = days60.slice(0, 30);
+    const sxId = `sx-${site.id.replace(/[^a-z0-9_-]/gi, '')}`;
+    const jour = /^\d{4}-\d{2}-\d{2}$/.test(ctx.url.searchParams.get('jour') ?? '') ? ctx.url.searchParams.get('jour') : null;
+    const explorer = plan ? explorerHtml(sxId.slice(3), explorerData(plan, days60, config.items), { day: jour }) : '';
     const rows = config.items.map((i) => {
       let live = '<td colspan="6" class="mut">—</td>';
       if (s) {
@@ -361,19 +366,20 @@ async function pageStock(env, ctx) {
           <td class="n ${dispo < 0 ? 'negc' : ''}">${dispo}</td>
           <td class="n ${min < 0 ? 'negc' : min < s.reserve[i.key] ? 'lowc' : ''}">${min}<div class="mut small">${minDay ? esc(formatDay(minDay.date)) : ''}</div></td>
           <td>${neg ? chip('bad', 'alert', `rupture le ${formatDay(neg.date)}`) : chip('ok', 'check', 'aucune')}</td>
-          <td style="width:130px">${sparkSvg(values, { reserve: s.reserve[i.key], w: 130 })}</td>`;
+          <td style="width:130px" class="spk" data-sx-k="${esc(i.key)}" data-sx-site="${esc(sxId)}" title="Explorer cet article dans le temps">${sparkSvg(values, { reserve: s.reserve[i.key], w: 130 })}</td>`;
       }
       return `<tr><td><b>${esc(i.label)}</b></td><td class="n">${num(`q_${i.key}`, site.stock[i.key] ?? 0, `aria-label="Total ${esc(i.label)}"`)}</td>${live}</tr>`;
     }).join('');
-    return `<form method="post" action="/stock?site=${encodeURIComponent(site.id)}" class="card flat">
+    return `${explorer}<form method="post" action="/stock?site=${encodeURIComponent(site.id)}" class="card flat">
       <div class="row between" style="padding:14px 16px 0"><h3>${esc(site.name)}</h3><span class="mut small">réserve : ${site.reserveSets} jeu(x) du plus grand logement</span></div>
-      <div class="scroll"><table><tr><th>Article</th><th class="n">Total</th><th class="n">Sorti</th><th class="n">Propre</th><th class="n">Réserve</th><th class="n">Dispo</th><th class="n">Min. 30 j</th><th>Rupture prévue</th><th>Projection 30 j</th></tr>${rows}</table></div>
+      <div class="scroll"><table class="stock-t"><tr><th>Article</th><th class="n">Total</th><th class="n">Sorti</th><th class="n">Propre</th><th class="n">Réserve</th><th class="n">Dispo</th><th class="n">Min. 30 j</th><th>Rupture prévue</th><th>Projection 30 j</th></tr>${rows}</table></div>
       <div style="padding:0 16px 16px"><div class="fields"><div><label>Motif de la modification</label><input name="reason" placeholder="Achat de 6 torchons, inventaire du 1er du mois…"></div></div>
       <div class="actions"><button class="primary">${icon('check', 16)}Enregistrer le stock</button></div></div></form>`;
   }).join('');
   return page(ctx, 'Stock', `<div class="head"><div><h1>Stock de linge</h1><p class="sub">Seule la colonne Total se modifie, après un achat, une perte ou un inventaire. Le reste est calculé.</p></div></div>
     ${state ? '' : '<div class="card t-warn">Lodgify ne répond pas : colonnes calculées indisponibles.</div>'}${body}
-    <p class="mut small">Sorti : dans les lits, sale ou à la blanchisserie. Propre : au placard. Dispo : propre moins la réserve. Min. 30 j et projection : stock propre en fin de journée sur les 30 prochains jours.</p>`);
+    <p class="mut small">Sorti : dans les lits, sale ou à la blanchisserie. Propre : au placard. Dispo : propre moins la réserve. Min. 30 j et projection : stock propre en fin de journée sur les 30 prochains jours (touche une projection pour l’explorer en grand).</p>
+    <style>${EXPLORER_CSS}</style><script>${EXPLORER_JS}</script>`);
 }
 
 /** Accueil de la configuration. */

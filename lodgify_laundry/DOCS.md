@@ -305,7 +305,26 @@ fin du délai convenu avec la blanchisserie, sinon 7 jours après le ramassage.
 
 ![Stock](https://raw.githubusercontent.com/kemathy/ha-lodgify-laundry-addon/main/docs/captures/stock.png)
 
-Un tableau par lieu :
+### Explorer dans le temps
+
+En haut de chaque lieu, un graphique montre le linge propre d'un article
+jour par jour sur 60 jours : réserve en pointillé, zone orange sous la
+réserve, ▲ ramassages, ▼ retours de linge propre, point rouge les jours d'alerte.
+
+- Choisis l'article dans la rangée de pastilles (un point orange ou rouge
+  signale celui qui passe sous la réserve ou manque). L'article le plus
+  tendu est choisi par défaut, puis ton dernier choix est retenu.
+- **Touche ou glisse** sur le graphique (survol à la souris) pour choisir un jour,
+  ou utilise ‹ ›, le sélecteur de date et « Aujourd'hui ». Au clavier : ← →.
+- Sous le graphique, l'état de **tous les articles** ce jour-là : pièces propres
+  sur le total, barre avec la réserve, mouvements du jour (lits faits, retour),
+  et les événements (ramassage, retour, lits faits, alertes).
+- Toucher un article de la liste, ou une petite projection du tableau, l'affiche en grand.
+- Lien direct vers un jour : `/stock?jour=AAAA-MM-JJ`.
+
+### Tableau
+
+Un tableau par lieu (la colonne Article reste visible quand on fait défiler sur téléphone) :
 
 | Colonne | Signification |
 |---|---|

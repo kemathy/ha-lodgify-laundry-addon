@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.8.0
+
+- Stock : « Explorer dans le temps ». Grand graphique interactif du linge propre par article sur 60 jours (réserve, ramassages, retours, alertes) ; touche, glisse ou survole pour choisir un jour, et vois l’état de tous les articles et les mouvements ce jour-là. Navigation ‹ ›, sélecteur de date, flèches du clavier, lien `?jour=`.
+- Stock : la colonne Article reste visible en faisant défiler le tableau sur téléphone ; toucher une projection l’ouvre en grand dans l’explorateur.
+
 ## 2.7.0
 
 - Bouton « Actualiser » (Aujourd’hui et Planning, touche `r`, palette) : relit les réservations Lodgify tout de suite, sans rien envoyer. Affiché aussi quand Lodgify a refusé, pour réessayer.

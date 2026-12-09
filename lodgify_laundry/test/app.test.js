@@ -425,6 +425,14 @@ describe('interface', () => {
     const stock = await (await get(e, '/stock')).text();
     expect(stock).toContain('Rupture prévue');
     expect(stock).toContain('Min. 30 j');
+    expect(stock).toContain('Explorer dans le temps');
+    const json = stock.match(/<script type="application\/json" class="sx-data">([^<]*)<\/script>/);
+    const data = JSON.parse(json[1]);
+    expect(data.days).toHaveLength(60);
+    expect(data.days[0].c).toHaveLength(data.keys.length);
+    expect(data.keys).toContain('torchon');
+    const jour = await (await get(e, '/stock?jour=2026-12-10')).text();
+    expect(jour).toContain('"day":"2026-12-10"');
     const hub = await (await get(e, '/configuration')).text();
     expect(hub).toContain('Lieux et blanchisseries');
     expect(hub).toContain('Règles de calcul');
