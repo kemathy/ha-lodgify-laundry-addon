@@ -12,7 +12,7 @@ import { calendarResponse, clearCalendarCache } from './calendar.js';
 import { loadConfig, saveConfig, siteProperties } from './config.js';
 import { addDays, formatDay, hourIn, isLaundryDay, laundryDaysAfter, normalizeBooking, todayIn } from './linen.js';
 import { afterRun, haNotify, notifyRunFailed } from './homeassistant.js';
-import { duePickups, planSite, renderPickupCancellation, renderPickups } from './planning.js';
+import { duePickups, isNeedWarning, needLines, planSite, renderPickupCancellation, renderPickups } from './planning.js';
 import { handleUi } from './ui.js';
 
 const LODGIFY = 'https://api.lodgify.com';
@@ -445,7 +445,7 @@ export async function runPipeline(env, { now = new Date(), force = false, dryRun
   const { config, today, hour, registry, plans } = state;
   const { general } = config;
   const nowIso = now.toISOString();
-  const report = { today, sites: [], warnings: [], pending: [] };
+  const report = { today, sites: [], warnings: [], pending: [], details: {} };
   const acks = await loadAcks(env).catch(() => new Map());
   const haAlerts = [];
 
@@ -457,7 +457,7 @@ export async function runPipeline(env, { now = new Date(), force = false, dryRun
     const review = general.correctionMode === 'review';
     const corrections = review ? [] : changed;
     if (review && changed.length) report.pending.push(...changed.map((p) => ({ site: site.id, date: p.date })));
-    for (const p of pickups) for (const w of p.warnings) if (!acks.has(alertId(site.id, w))) haAlerts.push({ id: alertId(site.id, w), siteId: site.id, text: w, anchor: p.anchor });
+    for (const p of pickups) for (const w of p.warnings) if (!acks.has(alertId(site.id, w))) haAlerts.push({ id: alertId(site.id, w), siteId: site.id, text: w, anchor: p.anchor, why: isNeedWarning(w) ? needLines(p, { multi })[0] : undefined });
     for (const w of shortages) if (!acks.has(alertId(site.id, w))) haAlerts.push({ id: alertId(site.id, w), siteId: site.id, text: w });
     const inHours = hour >= general.sendFrom && hour < general.sendUntil;
     // Pendant une fermeture, les annonces partent quand même (la blanchisserie les lira à son retour)
@@ -475,6 +475,11 @@ export async function runPipeline(env, { now = new Date(), force = false, dryRun
       cancelled: noRecipient ? [] : cancellations,
     });
     report.warnings.push(...warnings.map((w) => `${site.name} : ${w}`));
+    // Le pourquoi des dates de retour (arrivée, voyageurs, lits, articles qui manqueraient)
+    for (const p of pickups) {
+      const why = needLines(p, { multi });
+      if (why.length) for (const w of p.warnings) if (isNeedWarning(w) && warnings.includes(w)) report.details[`${site.name} : ${w}`] = [`Ramassage du ${formatDay(p.date)}.`, ...why];
+    }
     if (dryRun || noRecipient) continue;
 
     if (pending.length) {
@@ -496,6 +501,7 @@ export async function runPipeline(env, { now = new Date(), force = false, dryRun
     await clearCalendarCache(env).catch(() => {});
   }
 
+  const escHtml = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   // Alertes : un mail seulement quand la liste change (le cron tourne toutes les heures)
   if (!dryRun && general.alertTo.length) {
     const signature = JSON.stringify([...report.warnings].sort());
@@ -503,8 +509,8 @@ export async function runPipeline(env, { now = new Date(), force = false, dryRun
     if (report.warnings.length && signature !== last) {
       await sendMail(env, general, { to: general.alertTo }, {
         subject: `⚠️ Blanchisserie : point à vérifier (${formatDay(today)})`,
-        text: `À vérifier :\n- ${report.warnings.join('\n- ')}`,
-        html: `<p>À vérifier :</p><ul>${report.warnings.map((w) => `<li>${w.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</li>`).join('')}</ul>`,
+        text: `À vérifier :\n${report.warnings.map((w) => `- ${w}${(report.details[w] ?? []).map((l) => `\n    · ${l}`).join('')}`).join('\n')}`,
+        html: `<p>À vérifier :</p><ul>${report.warnings.map((w) => `<li>${escHtml(w)}${report.details[w] ? `<div style="margin:6px 0 10px;padding:8px 12px;border-left:3px solid #d0d7de;color:#444;font-size:14px"><b>Pourquoi cette date ?</b><ul style="margin:4px 0 0;padding-left:18px">${report.details[w].map((l) => `<li>${escHtml(l)}</li>`).join('')}</ul></div>` : ''}</li>`).join('')}</ul>`,
       }, { kind: 'alerte' });
     }
     if (signature !== last) await env.STATE.put(LAST_ALERTS_KEY, signature);

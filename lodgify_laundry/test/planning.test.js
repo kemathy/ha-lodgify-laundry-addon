@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_ITEMS } from '../src/config.js';
 import { normalizeBooking } from '../src/linen.js';
-import { dailyProjection, duePickups, itemLines, planSite, renderPickupCancellation, renderPickups, reserveItems, stayItems, staySetup } from '../src/planning.js';
+import { dailyProjection, duePickups, isNeedWarning, itemLines, needLines, planSite, renderPickupCancellation, renderPickups, reserveItems, stayItems, staySetup } from '../src/planning.js';
 import { property, site } from './fixtures.js';
 import { raw } from './helpers.js';
 
@@ -199,6 +199,20 @@ describe('délai de retour convenu', () => {
     expect(pickups[0].earliestReturn).toBe('2026-12-14');
     expect(pickups[0].returnBy).toBe('2026-12-14');
     expect(pickups[0].warnings.some((w) => w.includes('délai de retour convenu (5 j ouvrés)'))).toBe(true);
+  });
+
+  it('explique pourquoi le linge est nécessaire à cette date', () => {
+    const { pickups } = plan([A, B, C, D], { site: site('pins', { returnDays: 5 }) });
+    const p = pickups[0];
+    expect(p.need).toMatchObject({ date: p.returnNeed, bookingId: p.returnFor.id });
+    expect(p.need.items.length).toBeGreaterThan(0);
+    const lines = needLines(p);
+    expect(lines[0]).toMatch(/^Arrivée le .+ : .*(adulte|personne)/);
+    expect(lines[1]).toMatch(/^À préparer : .*lit/);
+    expect(lines.some((l) => /il en faut \d+, il en restera \d+ propres?/.test(l))).toBe(true);
+    expect(lines.at(-1)).toMatch(/doit donc être revenu avant le/);
+    expect(p.warnings.filter(isNeedWarning).length).toBeGreaterThan(0);
+    expect(isNeedWarning('nombre de voyageurs inconnu pour la réservation 1')).toBe(false);
   });
 
   it('compte le retour au délai convenu quand rien ne presse', () => {

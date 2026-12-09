@@ -174,6 +174,7 @@ code{font:12px ui-monospace,Menlo,monospace;background:var(--t-neutral-bg);paddi
 .daylist .ev{display:flex;flex-wrap:wrap;gap:4px;min-width:0}.chip .sh{display:none}
 .daylist .chip,.ev .chip{max-width:100%;overflow:hidden}.daylist .chip>span,.ev .chip>span{overflow:hidden;text-overflow:ellipsis}
 /* Vue Lots */
+.why{margin-top:6px;font-size:13px}.why summary{cursor:pointer;color:var(--ll-accent-text,var(--ll-accent));display:inline-flex;gap:4px;align-items:center;list-style:none}.why summary::-webkit-details-marker{display:none}.why ul,.why-card ul{margin:6px 0 0;padding-left:18px;color:var(--ll-text)}.why li,.why-card li{margin:2px 0}.why-card{font-size:14px}
 .lots .lot{display:block;padding:12px 16px;border-top:1px solid var(--ll-line);color:inherit;text-decoration:none}.lots .lot:first-child{border-top:0}.lots .lot:hover{background:var(--t-neutral-bg)}
 .lh{display:flex;justify-content:space-between;align-items:center;gap:8px}.lh b{font-weight:600;min-width:0}
 .track{position:relative;display:grid;grid-template-columns:repeat(3,1fr);margin:12px 0 2px}

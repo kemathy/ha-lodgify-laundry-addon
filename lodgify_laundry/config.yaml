@@ -1,5 +1,5 @@
 name: Lodgify Laundry
-version: "2.8.0"
+version: "2.9.0"
 slug: lodgify_laundry
 description: Avis automatique à la blanchisserie à chaque départ Lodgify — ramassages groupés, stock de linge, interface web
 url: https://github.com/kemathy/ha-lodgify-laundry-addon

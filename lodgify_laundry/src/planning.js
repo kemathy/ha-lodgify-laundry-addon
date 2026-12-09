@@ -230,6 +230,42 @@ export function pickupOverride(p, overrides = {}) {
   return null;
 }
 
+// --- Explication d'une date de retour -----------------------------------------------
+
+const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
+
+/** Alerte liée à la date à laquelle le linge propre doit être revenu. */
+export const isNeedWarning = (w) => /nécessaire dès|manquerait dès|délai convenu/.test(w);
+
+/** Composition des voyageurs et des lits d'un séjour, en clair. */
+export function setupText(setup) {
+  const who = setup.assumed
+    ? `${plural(setup.guests, 'personne', 'personnes')} (nombre inconnu : capacité maximale retenue)`
+    : [plural(setup.adults, 'adulte', 'adultes'), setup.children ? plural(setup.children, 'enfant', 'enfants') : '', setup.infants ? plural(setup.infants, 'bébé', 'bébés') : ''].filter(Boolean).join(', ');
+  const beds = [setup.doubles ? plural(setup.doubles, 'lit double', 'lits doubles') : '', setup.singles ? plural(setup.singles, 'lit simple', 'lits simples') : '', setup.sofa ? plural(setup.sofa, 'canapé-lit', 'canapés-lits') : ''].filter(Boolean).join(', ');
+  return { who, beds: beds || 'aucun lit' };
+}
+
+/**
+ * Pourquoi le linge d'un ramassage doit revenir à sa date : le séjour qui en a
+ * besoin, sa composition, et les articles qui manqueraient au placard.
+ * @returns lignes de texte (vide si la date n'est pas imposée par une arrivée)
+ */
+export function needLines(p, { multi = false } = {}) {
+  const n = p.need;
+  if (!n) return [];
+  const { who, beds } = setupText(n.setup);
+  const lines = [];
+  lines.push(`Arrivée le ${formatDay(n.arrival)}${multi ? ` (${n.propertyName})` : ''} : ${who}, séjour jusqu'au ${formatDay(n.departure)} (réservation ${n.bookingId}).`);
+  lines.push(`À préparer : ${beds}${n.prepDate !== n.arrival ? `, lits faits dès le ${formatDay(n.prepDate)} (jour du départ précédent)` : ''}.`);
+  for (const i of n.items) {
+    const left = i.clean - i.need;
+    lines.push(`${i.label} : il en faut ${i.need}, il en restera ${i.clean} propre${i.clean > 1 ? 's' : ''} au placard${i.reserve ? ` (réserve : ${i.reserve})` : ''} → ${left < 0 ? `il en manquerait ${-left}` : `on entamerait la réserve (${left} après préparation)`}.`);
+  }
+  lines.push(`Le linge de ce ramassage (${n.pickupPieces} pièces) doit donc être revenu avant le ${formatDay(n.prepDate)}.`);
+  return lines;
+}
+
 // --- Stock et dates de retour --------------------------------------------------------
 
 /**
@@ -274,6 +310,7 @@ export function returnDeadlines(pickups, stays, past, today, rules, { stock, res
     p.returnBy = null;
     p.returnFor = null;
     p.returnNeed = null;
+    p.need = null;
     for (const e of timeline(returns)) {
       if (e.kind === 0) { clean = plus(keys, clean, e.items); continue; }
       const after = plus(keys, clean, e.items, -1);
@@ -283,6 +320,17 @@ export function returnDeadlines(pickups, stays, past, today, rules, { stock, res
         p.returnBy = lastLaundryDayIn(p.date, e.date, rules) ?? e.date;
         p.returnFor = e.stay;
         p.shortItems = short;
+        p.need = {
+          date: e.date,
+          prepDate: e.stay.prepDate,
+          arrival: e.stay.arrival,
+          departure: e.stay.departure,
+          bookingId: e.stay.id,
+          propertyName: e.stay.propertyName,
+          setup: e.stay.setup,
+          pickupPieces: Object.values(p.items).reduce((a, n) => a + n, 0),
+          items: short.map((k) => ({ key: k, label: labels?.[k] ?? k, need: e.items[k] ?? 0, clean: clean[k] ?? 0, reserve: reserve[k] ?? 0 })),
+        };
         break;
       }
       clean = after;

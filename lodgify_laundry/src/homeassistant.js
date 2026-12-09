@@ -155,7 +155,7 @@ export async function afterRun(env, { state, report, alerts, pending }) {
       const actions = [];
       if (cfg.actions && a.anchor && /^blanchisserie indisponible/.test(a.text)) actions.push({ action: act('MANUAL', a.siteId, a.anchor), title: 'Gérer à la main' });
       if (cfg.actions) actions.push({ action: act('ACK', a.id), title: 'Acquitter' });
-      safe(() => haNotify(env, svc, { title: `Blanchisserie : alerte · ${siteName(a.siteId)}`, message: `${a.text.charAt(0).toUpperCase()}${a.text.slice(1)}`, tag: `ll-alert-${a.id}`, actions }));
+      safe(() => haNotify(env, svc, { title: `Blanchisserie : alerte · ${siteName(a.siteId)}`, message: `${a.text.charAt(0).toUpperCase()}${a.text.slice(1)}${a.why ? `\n${a.why}` : ''}`, tag: `ll-alert-${a.id}`, actions }));
     }
   }
 

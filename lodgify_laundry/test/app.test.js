@@ -438,6 +438,20 @@ describe('interface', () => {
     expect(hub).toContain('Règles de calcul');
   });
 
+  it('explique dans le mail d’alerte et l’app pourquoi le linge est nécessaire à cette date', async () => {
+    const cfg = () => config({ sites: [site('pins', { returnDays: 5 })] });
+    bookings.push(raw(4, '2026-12-08', '2026-12-10', { adults: 8 }));
+    const r = await runPipeline(makeEnv(cfg()), { now: THURSDAY_9H });
+    const m = mails().find((x) => x.subject.includes('point à vérifier'));
+    expect(m.textContent).toContain('délai de retour convenu');
+    expect(m.textContent).toMatch(/· Arrivée le .+ : /);
+    expect(m.htmlContent).toContain('Pourquoi cette date ?');
+    expect(m.htmlContent).toMatch(/il en faut \d+, il en restera/);
+    const html = await (await get(makeEnv(cfg()), '/')).text();
+    expect(html).toContain('Pourquoi cette date ?');
+    expect(html).toContain('À préparer :');
+  });
+
   it('propose des actions et permet d’acquitter une alerte', async () => {
     const cfg = () => config({ sites: [site('pins', { closures: [{ from: '2026-12-07', to: '2026-12-11', label: 'Congés' }] })] });
     const text = 'blanchisserie indisponible (Congés) : le linge du départ du dimanche 6 décembre attendra le ramassage du lundi 14 décembre';

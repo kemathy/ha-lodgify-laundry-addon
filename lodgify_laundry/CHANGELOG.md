@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.9.0
+
+- « Pourquoi cette date ? » : chaque alerte de date de retour (délai convenu, blanchisserie indisponible, retour trop tard) explique d’où vient le besoin de linge propre : arrivée concernée, composition (adultes, enfants, bébés), lits à préparer et date de préparation, et pour chaque article ce qu’il faut, ce qui restera propre au placard et la réserve. Dans le mail d’alerte, dans l’app (bloc dépliable sur Aujourd’hui, encadré dans le détail du ramassage) et en une ligne dans la notification Home Assistant.
+
 ## 2.8.0
 
 - Stock : « Explorer dans le temps ». Grand graphique interactif du linge propre par article sur 60 jours (réserve, ramassages, retours, alertes) ; touche, glisse ou survole pour choisir un jour, et vois l’état de tous les articles et les mouvements ce jour-là. Navigation ‹ ›, sélecteur de date, flèches du clavier, lien `?jour=`.

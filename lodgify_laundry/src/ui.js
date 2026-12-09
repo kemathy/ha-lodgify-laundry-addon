@@ -47,7 +47,7 @@ import { clearCalendarCache, createToken, listTokens, revokeToken } from './cale
 import { CONFIG_NAV, chip, icon, layout, pickupChip, pickupState, sparkSvg } from './uikit.js';
 import { haAvailable, haNotify, notifyServices, resolvePanelUrl, publishSensors } from './homeassistant.js';
 import { addDays, closureOn, esc, formatDay, isLaundryDay, laundryDaysAfter, todayIn } from './linen.js';
-import { TEMPLATE_VARS, dailyProjection, itemLines, planSite, renderPickups, stayItems, staySetup } from './planning.js';
+import { TEMPLATE_VARS, dailyProjection, isNeedWarning, itemLines, needLines, planSite, renderPickups, stayItems, staySetup } from './planning.js';
 
 // --- Gabarit ---------------------------------------------------------------------
 
@@ -166,7 +166,8 @@ function actionItems(state, lastRun, acks = new Map()) {
         if (seen.has(w)) continue;
         seen.add(w);
         const r = remedies(w, { plan, p });
-        alert(site.id, w, { text: `Ramassage du ${formatDay(p.date)}${tag}`, help: r.help, actions: r.actions });
+        const why = isNeedWarning(w) ? needLines(p, { multi: plan.multi }) : [];
+        alert(site.id, w, { text: `Ramassage du ${formatDay(p.date)}${tag}`, help: r.help, actions: r.actions, why });
       }
     }
     for (const sh of plan.shortages) {
@@ -201,6 +202,11 @@ function actionMenu(title, help, actions, ack) {
     ${actions.map(menuItem).join('')}${ack ?? ''}</div></details>`;
 }
 
+/** Bloc dépliable « Pourquoi cette date ? ». */
+function whyHtml(lines, { open = false } = {}) {
+  return `<details class="why"${open ? ' open' : ''}><summary>${icon('help', 14)}Pourquoi cette date ?</summary><ul>${lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul></details>`;
+}
+
 function inboxItem(a, tz) {
   const acts = [];
   let ackForm = '';
@@ -227,6 +233,7 @@ function inboxItem(a, tz) {
   return `<div class="item${a.acked ? ' acked' : ''}">
     <span class="ico t-${a.acked ? 'neutral' : a.tone}">${icon(a.acked ? 'check' : a.icon, 18)}</span>
     <div class="txt"><b>${esc(a.title)}</b>${a.text ? `<span>${esc(a.text)}</span>` : ''}
+      ${a.why?.length ? whyHtml(a.why) : ''}
       ${a.help && !a.acked ? `<span class="help only-desktop">${esc(a.help)}</span>` : ''}
       ${a.acked && a.ackInfo ? `<span>Acquittée le ${esc(dt(a.ackInfo.at, tz))}${a.ackInfo.by ? ` par ${esc(a.ackInfo.by)}` : ''}</span>` : ''}</div>
     ${acts.length ? `<div class="row acts only-desktop">${acts.join('')}</div>` : ''}
@@ -821,6 +828,7 @@ async function pageAdjust(env, ctx) {
     <div class="kpi" style="min-height:0"><span>Retour limite</span><b style="font-size:16px">${p.returnBy ? esc(formatDay(p.returnBy)) : p.returnMode === 'none' ? 'aucune date' : 'sans urgence'}</b></div>
   </div>
   ${p.warnings.length ? `<div class="card t-bad" style="margin-top:12px"><ul style="margin:0">${p.warnings.map((w) => `<li>${esc(w)}</li>`).join('')}</ul></div>` : ''}
+  ${p.need ? `<div class="card why-card" style="margin-top:12px"><h3 style="margin:0 0 6px">Pourquoi un retour avant le ${esc(formatDay(p.need.prepDate))} ?</h3><ul>${needLines(p, { multi }).map((l) => `<li>${esc(l)}</li>`).join('')}</ul></div>` : ''}
   <div class="actions" style="margin-top:12px">
     ${canSend ? `<form method="post" action="/actions/envoyer?${qs}" data-confirm="Envoyer ce mail à la blanchisserie maintenant ?"><button class="primary">${icon('send', 16)}${p.announced ? 'Envoyer le correctif' : 'Envoyer l’annonce'}</button></form>` : ''}
     <form method="post" action="/ramassage/manuel?${qs}"><button>${icon(p.skipped ? 'undo' : 'hand', 16)}${p.skipped ? 'Reprendre l’envoi auto' : 'Gérer à la main'}</button></form>
