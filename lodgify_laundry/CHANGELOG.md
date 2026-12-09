@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.10.1
+
+- Fiabilité : un appel Lodgify qui ne répond pas à temps (ou une coupure réseau) est maintenant réessayé comme une erreur 5xx, avec un délai porté à 30 s.
+- Si Lodgify reste injoignable, le passage planifié est refait 5 minutes plus tard ; l’échec n’est signalé à Healthchecks et à Home Assistant que s’il persiste.
+- Message d’erreur lisible (« Lodgify /v2/properties : pas de réponse en 30 s après 4 essais ») au lieu de la pile technique.
+
 ## 2.10.0
 
 - Vue **Lots** refondue : trois groupes (à la blanchisserie, à enlever, revenus sur 30 jours). Chaque lot indique sa date d’enlèvement, les réservations concernées (nom du voyageur, dates, composition, lits), la date de retour prévue et pourquoi.

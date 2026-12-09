@@ -20,11 +20,16 @@ class MemoryKV {
 let bookings;
 let calls;
 let throttle = 0; // nombre de réponses 429 à renvoyer avant de répondre normalement
+let timeouts = 0; // nombre d'appels Lodgify qui expirent (TimeoutError) avant de répondre
 const LODGIFY_TODAY = '2026-12-03';
 
 function fakeFetch(input, init = {}) {
   const url = new URL(String(input));
   calls.push({ url, init });
+  if (url.hostname === 'api.lodgify.com' && timeouts > 0) {
+    timeouts -= 1;
+    return Promise.reject(new DOMException('The operation was aborted due to timeout', 'TimeoutError'));
+  }
   if (url.hostname === 'api.lodgify.com' && throttle > 0) {
     throttle -= 1;
     return Promise.resolve(new Response('Too Many Requests', { status: 429 }));
@@ -81,6 +86,7 @@ const storedConfig = (e) => normalizeConfig(JSON.parse(e.STATE.data.get(CONFIG_K
 beforeEach(() => {
   calls = [];
   throttle = 0;
+  timeouts = 0;
   brevoFail = false;
   bookings = [
     raw(1, '2026-11-30', '2026-12-04', { adults: 4 }),
@@ -254,6 +260,31 @@ describe('traitement horaire', () => {
     await expect(runScheduled(e, THURSDAY_9H)).rejects.toThrow('HTTP 401');
     expect(pings()).toEqual(['/uuid/start', '/uuid/fail']);
     expect(JSON.parse(e.STATE.data.get('meta:lastRun'))).toMatchObject({ ok: false });
+  });
+});
+
+describe('Lodgify lent ou injoignable', () => {
+  it('réessaie un appel qui expire', async () => {
+    timeouts = 2;
+    const report = await runScheduled(makeEnv(), THURSDAY_9H);
+    expect(report.sites[0].announced).toEqual(['2026-12-07']);
+    expect(pings()).toEqual(['/uuid/start', '/uuid']);
+  });
+
+  it('refait le passage plus tard avant de signaler un échec', async () => {
+    const e = { ...makeEnv(), RUN_RETRY_MS: '1' };
+    timeouts = 4; // le premier passage échoue (4 essais), le second réussit
+    const report = await runScheduled(e, THURSDAY_9H);
+    expect(report.sites[0].announced).toEqual(['2026-12-07']);
+    expect(pings()).toEqual(['/uuid/start', '/uuid']);
+    expect(JSON.parse(e.STATE.data.get('meta:lastRun'))).toMatchObject({ ok: true });
+  });
+
+  it('signale l’échec s’il persiste, avec un message lisible', async () => {
+    const e = { ...makeEnv(), RUN_RETRY_MS: '1' };
+    timeouts = 100;
+    await expect(runScheduled(e, THURSDAY_9H)).rejects.toThrow(/pas de réponse en 30 s après 4 essais/);
+    expect(pings()).toEqual(['/uuid/start', '/uuid/fail']);
   });
 });
 

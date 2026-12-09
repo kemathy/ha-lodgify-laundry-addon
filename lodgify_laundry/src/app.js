@@ -34,17 +34,36 @@ const LODGIFY_CACHE_TTL = 24 * 3600; // secours si Lodgify refuse (429) : donné
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** Appel Lodgify, avec nouvelles tentatives espacées si Lodgify limite le débit (429) ou flanche (5xx). */
+/** Erreur passagère (Lodgify injoignable, lent, limité ou en panne) : un nouvel essai a des chances de passer. */
+const transientError = (message) => Object.assign(new Error(message), { transient: true });
+
+/**
+ * Appel Lodgify, avec nouvelles tentatives espacées si Lodgify limite le débit (429),
+ * flanche (5xx), ne répond pas à temps ou si la connexion échoue.
+ */
 async function lodgifyGet(env, url, label) {
   const base = Number(env.LODGIFY_RETRY_MS ?? 1000);
+  const timeoutMs = Number(env.LODGIFY_TIMEOUT_MS ?? 30000);
   for (let attempt = 1; ; attempt += 1) {
-    const res = await fetch(url, {
-      headers: { 'X-ApiKey': env.LODGIFY_API_KEY, Accept: 'application/json' },
-      signal: AbortSignal.timeout(20000),
-    });
+    let res;
+    try {
+      res = await fetch(url, {
+        headers: { 'X-ApiKey': env.LODGIFY_API_KEY, Accept: 'application/json' },
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    } catch (err) {
+      // Délai dépassé, coupure réseau, DNS… : on réessaie comme pour un 5xx
+      const why = err?.name === 'TimeoutError' || err?.name === 'AbortError'
+        ? `pas de réponse en ${Math.round(timeoutMs / 1000)} s`
+        : `connexion impossible (${err?.cause?.code ?? err?.message ?? err})`;
+      if (attempt >= RETRIES) throw transientError(`Lodgify ${label} : ${why} après ${RETRIES} essais`);
+      await sleep(base * 2 ** (attempt - 1));
+      continue;
+    }
     if (res.ok) return res.json();
     const retryable = res.status === 429 || res.status >= 500;
-    if (!retryable || attempt >= RETRIES) throw new Error(`Lodgify ${label} : HTTP ${res.status}`);
+    if (!retryable) throw new Error(`Lodgify ${label} : HTTP ${res.status}`);
+    if (attempt >= RETRIES) throw transientError(`Lodgify ${label} : HTTP ${res.status}`);
     const after = Number(res.headers.get('retry-after'));
     await sleep(Number.isFinite(after) && after > 0 ? Math.min(after, 20) * 1000 : base * 2 ** (attempt - 1));
   }
@@ -533,7 +552,7 @@ export function summarize(report) {
 }
 
 /** Exécute le traitement et mémorise le résultat du passage. */
-export async function tracked(env, mode, now = new Date(), opts = {}) {
+export async function tracked(env, mode, now = new Date(), { silent = false, ...opts } = {}) {
   try {
     const report = await runPipeline(env, { now, ...opts });
     await env.STATE.put(LAST_RUN_KEY, JSON.stringify({ at: now.toISOString(), mode, ok: true, summary: summarize(report) }));
@@ -541,8 +560,10 @@ export async function tracked(env, mode, now = new Date(), opts = {}) {
   } catch (err) {
     await env.STATE.put(LAST_RUN_KEY, JSON.stringify({ at: now.toISOString(), mode, ok: false, error: String(err?.message || err) }))
       .catch(() => {});
-    const config = await loadConfig(env).catch(() => null);
-    await notifyRunFailed(env, config, err?.message || err, todayIn(env.TZ || 'Europe/Paris', now));
+    if (!silent) {
+      const config = await loadConfig(env).catch(() => null);
+      await notifyRunFailed(env, config, err?.message || err, todayIn(env.TZ || 'Europe/Paris', now));
+    }
     throw err;
   }
 }
@@ -613,10 +634,28 @@ async function ping(env, suffix = '', body = '') {
   }
 }
 
+/**
+ * Passage planifié. Si Lodgify est momentanément injoignable, un second essai a lieu
+ * quelques minutes plus tard : l'échec n'est signalé (Healthchecks, Home Assistant)
+ * que s'il persiste.
+ */
 export async function runScheduled(env, now = new Date()) {
   await ping(env, '/start');
+  const retryMs = Number(env.RUN_RETRY_MS ?? 5 * 60 * 1000);
   try {
-    const report = await tracked(env, 'cron', now);
+    let report;
+    try {
+      report = await tracked(env, 'cron', now, { silent: true });
+    } catch (err) {
+      if (!err?.transient) {
+        const config = await loadConfig(env).catch(() => null);
+        await notifyRunFailed(env, config, err?.message || err, todayIn(env.TZ || 'Europe/Paris', now));
+        throw err;
+      }
+      console.warn(`Lodgify indisponible, nouvel essai dans ${Math.round(retryMs / 60000)} min : ${err.message}`);
+      await sleep(retryMs);
+      report = await tracked(env, 'cron', new Date(now.getTime() + retryMs));
+    }
     await ping(env, '', summarize(report));
     return report;
   } catch (err) {
