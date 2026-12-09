@@ -175,7 +175,9 @@ code{font:12px ui-monospace,Menlo,monospace;background:var(--t-neutral-bg);paddi
 .daylist .chip,.ev .chip{max-width:100%;overflow:hidden}.daylist .chip>span,.ev .chip>span{overflow:hidden;text-overflow:ellipsis}
 /* Vue Lots */
 .why{margin-top:6px;font-size:13px}.why summary{cursor:pointer;color:var(--ll-accent-text,var(--ll-accent));display:inline-flex;gap:4px;align-items:center;list-style:none}.why summary::-webkit-details-marker{display:none}.why ul,.why-card ul{margin:6px 0 0;padding-left:18px;color:var(--ll-text)}.why li,.why-card li{margin:2px 0}.why-card{font-size:14px}
-.lots .lot{display:block;padding:12px 16px;border-top:1px solid var(--ll-line);color:inherit;text-decoration:none}.lots .lot:first-child{border-top:0}.lots .lot:hover{background:var(--t-neutral-bg)}
+.lots .lot{display:block;padding:12px 16px;border-top:1px solid var(--ll-line);color:inherit}.lots .lot:first-child{border-top:0}.lots .lot .lh a{color:inherit;text-decoration:none;min-width:0}.lots .lot .lh a:hover b{text-decoration:underline}
+.lots-h{font-size:16px;margin:18px 0 8px}.lots-h .mut{font-weight:400}.lot-stays{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:3px;font-size:13px}.lot-stays li{padding-left:12px;position:relative}.lot-stays li:before{content:'';position:absolute;left:0;top:7px;width:5px;height:5px;border-radius:50%;background:var(--ll-muted)}
+.lot-ret{font-size:13px;margin-top:8px;display:flex;gap:6px;align-items:baseline;flex-wrap:wrap}.lot-acts{margin-top:10px;gap:6px;flex-wrap:wrap;align-items:flex-start}.lot-nr summary{list-style:none}.lot-nr summary::-webkit-details-marker{display:none}.lot-nr[open]{flex-basis:100%}.lot-nr form{margin-top:8px;gap:6px;flex-wrap:wrap;align-items:center}
 .lh{display:flex;justify-content:space-between;align-items:center;gap:8px}.lh b{font-weight:600;min-width:0}
 .track{position:relative;display:grid;grid-template-columns:repeat(3,1fr);margin:12px 0 2px}
 .track:before{content:'';position:absolute;left:16.6%;right:16.6%;top:10px;height:2px;background:var(--ll-line)}

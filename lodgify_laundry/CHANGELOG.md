@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.10.0
+
+- Vue **Lots** refondue : trois groupes (à la blanchisserie, à enlever, revenus sur 30 jours). Chaque lot indique sa date d’enlèvement, les réservations concernées (nom du voyageur, dates, composition, lits), la date de retour prévue et pourquoi.
+- Retour accepté d’office à la date prévue ; **Reçu** pour un retour anticipé, **Pas reçu…** pour fixer la vraie date, même après la date prévue. Retour sur la vue Lots après chaque action.
+- Le nom du voyageur est lu dans Lodgify, et les séjours sont mémorisés avec chaque annonce pour rester affichés une fois la réservation passée.
+
 ## 2.9.0
 
 - « Pourquoi cette date ? » : chaque alerte de date de retour (délai convenu, blanchisserie indisponible, retour trop tard) explique d’où vient le besoin de linge propre : arrivée concernée, composition (adultes, enfants, bébés), lits à préparer et date de préparation, et pour chaque article ce qu’il faut, ce qui restera propre au placard et la réserve. Dans le mail d’alerte, dans l’app (bloc dépliable sur Aujourd’hui, encadré dans le détail du ramassage) et en une ligne dans la notification Home Assistant.

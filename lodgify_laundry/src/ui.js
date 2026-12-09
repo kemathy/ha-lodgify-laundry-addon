@@ -47,7 +47,7 @@ import { clearCalendarCache, createToken, listTokens, revokeToken } from './cale
 import { CONFIG_NAV, chip, icon, layout, pickupChip, pickupState, sparkSvg } from './uikit.js';
 import { haAvailable, haNotify, notifyServices, resolvePanelUrl, publishSensors } from './homeassistant.js';
 import { addDays, closureOn, esc, formatDay, isLaundryDay, laundryDaysAfter, todayIn } from './linen.js';
-import { TEMPLATE_VARS, dailyProjection, isNeedWarning, itemLines, needLines, planSite, renderPickups, stayItems, staySetup } from './planning.js';
+import { TEMPLATE_VARS, dailyProjection, isNeedWarning, itemLines, needLines, planSite, setupText, renderPickups, stayItems, staySetup } from './planning.js';
 
 // --- Gabarit ---------------------------------------------------------------------
 
@@ -57,8 +57,9 @@ function page(ctx, title, body, opts) {
 
 const redirect = (path, msg, kind = 'ok') => new Response(null, {
   status: 303,
-  headers: { location: `${path}${msg ? `?${kind}=${encodeURIComponent(msg)}` : ''}` },
+  headers: { location: `${path}${msg ? `${path.includes('?') ? '&' : '?'}${kind}=${encodeURIComponent(msg)}` : ''}` },
 });
+const redirectTo = redirect;
 
 /** Bouton « Actualiser » : relit Lodgify sans rien envoyer, puis revient sur la page. */
 function refreshButton(back, at, tz) {
@@ -1250,6 +1251,7 @@ async function pageReturn(env, ctx) {
 async function postReturn(env, ctx, form) {
   const siteId = ctx.url.searchParams.get('site');
   const date = ctx.url.searchParams.get('date');
+  const redirect = (path, ...rest) => redirectTo(['/planning?vue=lots'].includes(ctx.url.searchParams.get('back')) ? ctx.url.searchParams.get('back') : path, ...rest);
   const mode = String(form.get('mode'));
   const iso = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v ?? '')) ? String(v) : null);
   try {
@@ -1282,32 +1284,63 @@ const shortDay = (d) => { const x = new Date(`${d}T12:00:00Z`); return `${DOW_SH
 
 function lotsHtml(state, plans, start, end, pendingSet, items) {
   const { today } = state;
-  const step = (cls, label, when) => `<div class="st ${cls}"><i></i>${esc(label)}<b>${esc(when)}</b></div>`;
-  const cards = [];
+  const multiSite = plans.length > 1 && state.plans.length > 1;
+  const back = '/planning?vue=lots';
+  const dmy = (d) => shortDay(d);
+  const stayLine = (s, multi) => {
+    const who = s.setup ? setupText(s.setup) : null;
+    const name = s.guestName || `Réservation ${s.id}`;
+    return `<li><b>${esc(name)}</b>${multi && s.propertyName ? ` · ${esc(s.propertyName)}` : ''}${s.arrival ? ` · ${esc(dm(s.arrival))} → ${esc(dm(s.departure))}` : ''}${who ? `<span class="mut"> · ${esc(who.who)} · ${esc(who.beds)}</span>` : ''}</li>`;
+  };
+  const stays = (list, multi) => (list.length ? `<ul class="lot-stays">${list.map((s) => stayLine(s, multi)).join('')}</ul>` : '');
+  const qs = (sid, date) => `site=${encodeURIComponent(sid)}&date=${encodeURIComponent(date)}&back=${encodeURIComponent(back)}`;
+  const notReceived = (sid, date, min) => `<details class="lot-nr"><summary class="btn small">${icon('clock', 16)}Pas reçu…</summary>
+    <form method="post" action="/retour?${qs(sid, date)}" class="row"><input type="hidden" name="mode" value="reporter"><input type="hidden" name="to" value="custom">
+      <label class="small mut" style="margin:0">Nouvelle date attendue</label><input type="date" name="custom" required min="${esc(min)}" value="${esc(addDays(today, 1))}" style="width:auto">
+      <button class="small primary">${icon('check', 16)}Enregistrer</button></form></details>`;
+  const received = (sid, date, label = 'Reçu') => `<form method="post" action="/retour?${qs(sid, date)}"><input type="hidden" name="mode" value="revenu"><input type="hidden" name="date" value="${esc(today)}"><button class="small">${icon('check', 16)}${esc(label)}</button></form>`;
+  const reset = (sid, date) => `<form method="post" action="/retour?${qs(sid, date)}"><input type="hidden" name="mode" value="annuler"><button class="small ghost">${icon('undo', 16)}Date prévue</button></form>`;
+  const card = (title, chipHtml, href, body, actions = '') => `<div class="lot">
+      <div class="lh"><a href="${href}" data-drawer><b>${title}</b></a>${chipHtml}</div>${body}${actions ? `<div class="row lot-acts">${actions}</div>` : ''}</div>`;
+
+  const atLaundry = [];
+  const upcoming = [];
+  const done = [];
   for (const plan of plans) {
     const sid = plan.site.id;
-    for (const r of plan.awaiting ?? []) {
-      const delayed = Boolean(r.returnDelayTo);
-      cards.push({ sort: r.expectedReturn, html: `<a class="lot" href="${returnHref(sid, r.date)}" data-drawer>
-        <div class="lh"><b>${plans.length > 1 && state.plans.length > 1 ? `${esc(plan.site.name)} · ` : ''}Lot du ${esc(shortDay(r.date))} · ${pieces(r.items ?? {})} pièces</b>${delayed ? chip('warn', 'clock', 'reporté', '', 'reporté') : chip('info', 'truck', 'à la blanchisserie', '', 'ramassé')}</div>
-        <div class="track">${step('done', 'Sale', '—')}${step('done', 'Ramassé', shortDay(r.date))}${step('now', delayed ? 'Retour reporté' : 'Retour attendu', shortDay(r.expectedReturn))}</div>
-        </a>` });
+    const prefix = multiSite ? `${esc(plan.site.name)} · ` : '';
+    for (const r of plan.history ?? []) {
+      const title = `${prefix}Enlevé le ${esc(dmy(r.date))} · ${pieces(r.items ?? {})} pièces`;
+      const body = stays(r.stays ?? [], plan.multi);
+      if (r.status === 'awaiting' || r.status === 'delayed') {
+        const delayed = r.status === 'delayed';
+        const info = `<div class="lot-ret">${icon('undo', 14)}Retour ${delayed ? 'reporté au' : 'prévu le'} <b>${esc(formatDay(r.expectedReturn))}</b></div><div class="mut small" style="margin:2px 0 0 20px">Compté comme reçu ce jour-là, sauf si tu indiques le contraire.</div>`;
+        atLaundry.push({ sort: r.expectedReturn, html: card(title, delayed ? chip('warn', 'clock', 'reporté', '', 'reporté') : chip('info', 'truck', 'à la blanchisserie', '', 'en cours'), returnHref(sid, r.date), body + info,
+          received(sid, r.date) + notReceived(sid, r.date, today) + (delayed ? reset(sid, r.date) : '')) });
+      } else if (r.date >= addDays(today, -30)) {
+        const auto = r.status === 'auto';
+        const info = `<div class="lot-ret">${icon('check', 14)}${auto ? `Reçu le <b>${esc(formatDay(r.receivedOn))}</b> (date prévue, acceptée d’office)` : `Reçu le <b>${esc(formatDay(r.receivedOn))}</b> (indiqué à la main)`}</div>`;
+        done.push({ sort: r.receivedOn ?? r.date, html: card(title, chip('ok', 'check', 'reçu', '', 'reçu'), returnHref(sid, r.date), body + info,
+          auto ? notReceived(sid, r.date, today) : reset(sid, r.date)) });
+      }
     }
     for (const p of plan.pickups) {
       if (!p.departures.length || !p.anchor || p.date < today || p.date >= end) continue;
-      const first = p.departures.map((x) => x.departure).sort()[0];
       const st = pickupState(p, today, { pending: pendingSet.has(`${sid}:${p.date}`) });
-      const dirty = first <= today;
-      const ret = p.returnBy ? `avant ${shortDay(p.returnBy)}` : p.returnMode === 'none' ? 'pas de date' : 'sans urgence';
-      cards.push({ sort: p.date, html: `<a class="lot" href="${pickupHref(sid, p.anchor)}" data-drawer>
-        <div class="lh"><b>${plans.length > 1 && state.plans.length > 1 ? `${esc(plan.site.name)} · ` : ''}Lot du ${esc(shortDay(p.date))} · ${pieces(p.items)} pièces</b>${chip(st.tone, st.icon, st.label, '', SHORT_STATE[st.label] ?? `annonce le ${dm(p.notifyBy)}`)}</div>
-        <div class="track">${step(dirty ? 'done' : '', 'Sale', shortDay(first))}${step(p.date === today ? 'now' : dirty ? 'next' : '', 'Ramassage', shortDay(p.date))}${step('', 'Retour', ret)}</div>
-        ${p.warnings.length ? `<div class="lm bad-t">${icon('alert', 14)}<span>${p.warnings.length > 1 ? `${p.warnings.length} alertes : ` : ''}${esc(p.warnings[0])}</span></div>` : ''}</a>` });
+      const ret = p.returnBy ? `Retour prévu au plus tard le <b>${esc(formatDay(p.returnBy))}</b>` : p.returnMode === 'none' ? 'Pas de date de retour demandée' : `Retour sans urgence, attendu vers le <b>${esc(formatDay(p.expectedReturn))}</b>`;
+      const why = p.need ? `<details class="why"><summary>${icon('help', 14)}Pourquoi cette date ?</summary><ul>${needLines(p, { multi: plan.multi }).map((l) => `<li>${esc(l)}</li>`).join('')}</ul></details>` : '';
+      const body = stays(p.departures, plan.multi) + `<div class="lot-ret">${icon('undo', 14)}${ret}</div>${why}`
+        + (p.warnings.length ? `<div class="lm bad-t">${icon('alert', 14)}<span>${p.warnings.length > 1 ? `${p.warnings.length} alertes : ` : ''}${esc(p.warnings[0])}</span></div>` : '');
+      upcoming.push({ sort: p.date, html: card(`${prefix}Enlèvement le ${esc(dmy(p.date))} · ${pieces(p.items)} pièces`, chip(st.tone, st.icon, st.label, '', SHORT_STATE[st.label] ?? `annonce le ${dm(p.notifyBy)}`), pickupHref(sid, p.anchor), body) });
     }
   }
-  cards.sort((a, b) => a.sort.localeCompare(b.sort));
-  return cards.length ? `<div class="card flat lots">${cards.map((c) => c.html).join('')}</div>`
-    : '<div class="card mut">Aucun lot de linge en cours ni prévu sur la période.</div>';
+  const section = (title, sub, list, desc = false) => (list.length
+    ? `<h2 class="lots-h">${esc(title)} <span class="mut">${list.length}</span></h2>${sub ? `<p class="sub" style="margin:-4px 0 8px">${esc(sub)}</p>` : ''}<div class="card flat lots">${list.sort((a, b) => (desc ? b.sort.localeCompare(a.sort) : a.sort.localeCompare(b.sort))).map((c) => c.html).join('')}</div>`
+    : '');
+  const html = section('À la blanchisserie', 'Linge enlevé, en attente de retour.', atLaundry)
+    + section('À enlever', 'Prochains ramassages et linge concerné.', upcoming)
+    + section('Revenus', '30 derniers jours. « Pas reçu… » si le linge n’est finalement pas revenu.', done, true);
+  return html || '<div class="card mut">Aucun lot de linge en cours ni prévu sur la période.</div>';
 }
 
 /** Vue semaine : 7 jours avec un point par type d'événement, détail du jour choisi. */

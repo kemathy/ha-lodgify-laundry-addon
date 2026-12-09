@@ -418,7 +418,15 @@ export function planSite(bookings, { site, properties, items, today, announced =
       p.warnings.push(`nombre de voyageurs inconnu pour la réservation ${p.returnFor.id} (${p.returnFor.propertyName}) : capacité maximale retenue`);
     }
   }
-  return { site, rules, pickups, shortages, stockNow, stays, projection, keys, awaiting };
+  // Lots déjà ramassés : revenus (marqués ou acceptés d'office à la date prévue), attendus ou reportés
+  const returnDays = site.returnDays ?? 0;
+  const history = past.map((e) => {
+    const expected = e.returnDelayTo ?? e.returnBy ?? (returnDays > 0 ? laundryDaysAfter(e.date, returnDays, rules) : addDays(e.date, 7));
+    const status = e.returnedAt ? 'received' : expected < today ? 'auto' : e.returnDelayTo ? 'delayed' : 'awaiting';
+    const staysOf = e.stays ?? (e.departures ?? []).map((id) => stays.find((s) => s.id === id) ?? { id });
+    return { ...e, expectedReturn: expected, status, receivedOn: e.returnedAt ?? (status === 'auto' ? expected : null), stays: staysOf };
+  }).sort((x, y) => y.date.localeCompare(x.date));
+  return { site, rules, pickups, shortages, stockNow, stays, projection, keys, awaiting, history };
 }
 
 /** Ramassages à annoncer aujourd'hui : préavis atteint, pas encore passés. */

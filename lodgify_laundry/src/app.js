@@ -289,6 +289,8 @@ async function remember(env, siteId, pickup, nowIso, previous) {
       siteId,
       date: pickup.date,
       departures: pickup.departures.map((s) => s.id),
+      // Instantané des séjours (pour la vue Lots, une fois les réservations passées)
+      stays: pickup.departures.map((s) => ({ id: s.id, guestName: s.guestName ?? '', propertyName: s.propertyName, arrival: s.arrival, departure: s.departure, setup: s.setup })),
       items: pickup.items,
       returnBy: pickup.returnBy,
       fingerprint: pickup.fingerprint,

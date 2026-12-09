@@ -254,11 +254,20 @@ Sans action de ta part, le linge est considéré comme revenu à sa date attendu
 30 ou 60 jours ; vue **Lots**, **Semaine**, **Frise**, **Liste** ou **Tableau** ;
 tous les lieux ou un seul.
 
-**Lots** (par défaut sur téléphone) : une carte par lot de linge, qui suit ses
-trois étapes, **sale → ramassage → retour**, avec l'étape en cours, le statut et
-la première alerte. Les lots déjà ramassés (retour attendu ou reporté) sont en
-tête. Touche une carte pour ouvrir le ramassage, ou le retour pour le marquer
-revenu ou le reporter.
+**Lots** (par défaut sur téléphone) : une carte par lot de linge, en trois groupes.
+
+- **À la blanchisserie** : linge enlevé, avec la date de retour prévue (ou reportée).
+  Le lot est **compté comme reçu d'office à cette date**. Boutons **Reçu**
+  (revenu plus tôt) et **Pas reçu…** (choisis la nouvelle date attendue :
+  stock et alertes sont recalculés).
+- **À enlever** : prochains ramassages, avec leur statut d'annonce, la date de retour
+  demandée, « Pourquoi cette date ? » et la première alerte.
+- **Revenus** (30 derniers jours) : reçus d'office à la date prévue ou indiqués à la main.
+  **Pas reçu…** reste possible si le linge n'est finalement pas revenu.
+
+Chaque carte liste les réservations concernées : nom du voyageur, dates,
+composition (adultes, enfants, bébés) et lits. Touche le titre pour ouvrir le
+détail du ramassage ou du retour.
 
 **Semaine** : sept jours façon agenda, avec un point coloré par type
 d'événement (ramassage, retour, retour limite, annonce, indisponibilité,

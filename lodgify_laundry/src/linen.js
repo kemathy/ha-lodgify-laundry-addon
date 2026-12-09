@@ -220,6 +220,7 @@ export function normalizeBooking(raw) {
     departure,
     status: String(raw.status ?? '').toLowerCase(),
     canceled: Boolean(raw.canceled_at),
+    guestName: String(raw.guest?.name ?? raw.guest_name ?? '').trim(),
     ...guestBreakdown(raw),
   };
 }
