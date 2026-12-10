@@ -251,7 +251,7 @@ export async function sendTestMail(env, general, to, by = '') {
     htmlContent: msg.html,
     textContent: msg.text,
   });
-  await logSent(env, { kind: 'test', to: [to], subject: msg.subject, text: msg.text }).catch(() => {});
+  await logSent(env, { kind: 'test', channel: 'email', messageId: res.messageId ?? null, to: [to], subject: msg.subject, text: msg.text }).catch(() => {});
   return { messageId: res.messageId ?? null };
 }
 
@@ -265,13 +265,89 @@ async function logSent(env, entry) {
 export async function loadLog(env, limit = 30) {
   const page = await env.STATE.list({ prefix: LOG_PREFIX });
   const names = page.keys.map((k) => k.name).sort().reverse().slice(0, limit);
-  return (await Promise.all(names.map((n) => env.STATE.get(n, 'json')))).filter(Boolean);
+  return (await Promise.all(names.map(async (n) => {
+    const e = await env.STATE.get(n, 'json');
+    return e ? { ...e, key: n } : null;
+  }))).filter(Boolean);
+}
+
+// --- Suivi des envois (événements Brevo) ---------------------------------------------
+
+// [ton, libellé, rang] : le rang ordonne le parcours (plus haut = plus avancé)
+const EMAIL_EVENTS = {
+  requests: ['neutral', 'Accepté par Brevo', 1], deferred: ['warn', 'Différé, Brevo réessaie', 2],
+  delivered: ['ok', 'Délivré', 3], loadedByProxy: ['ok', 'Ouvert (via un service de confidentialité)', 4],
+  opened: ['ok', 'Ouvert', 5], clicks: ['ok', 'Lien cliqué', 6], unsubscribed: ['warn', 'Désabonné', 7],
+  softBounces: ['warn', 'Rejet temporaire', 8], hardBounces: ['bad', 'Rejeté', 9], bounces: ['bad', 'Rejeté', 9],
+  invalid: ['bad', 'Adresse invalide', 9], blocked: ['bad', 'Bloqué par Brevo', 9], spam: ['bad', 'Signalé comme indésirable', 9],
+  error: ['bad', 'Erreur', 9],
+};
+const SMS_EVENTS = {
+  sent: ['neutral', 'Envoyé', 1], accepted: ['neutral', 'Accepté par l’opérateur', 2], delivered: ['ok', 'Délivré', 3],
+  replies: ['info', 'Réponse', 4], unsubscription: ['warn', 'Désabonnement (STOP)', 7], skipped: ['warn', 'Ignoré', 7],
+  softBounces: ['warn', 'Non délivré (temporaire)', 8], hardBounces: ['bad', 'Non délivré', 9], bounces: ['bad', 'Non délivré', 9],
+  rejected: ['bad', 'Refusé', 9], blocked: ['bad', 'Bloqué', 9],
+};
+const FINAL_EMAIL = new Set(['opened', 'clicks', 'hardBounces', 'bounces', 'invalid', 'blocked', 'spam', 'error', 'unsubscribed']);
+const FINAL_SMS = new Set(['delivered', 'replies', 'hardBounces', 'bounces', 'rejected', 'blocked', 'skipped', 'unsubscription']);
+
+/** État résumé : le pire problème s'il y en a un, sinon l'étape la plus avancée. */
+function deliveryStatus(events, table) {
+  if (!events.length) return null;
+  const ranked = events.map((e) => ({ e, d: table[e.event] ?? ['neutral', e.event, 0] }));
+  const bad = ranked.filter((r) => r.d[0] === 'bad');
+  const pick = (bad.length ? bad : ranked).reduce((a, b) => (b.d[2] >= a.d[2] ? b : a));
+  return { tone: pick.d[0], label: pick.d[1], event: pick.e.event };
+}
+
+/**
+ * Événements Brevo d'un envoi du journal (mail ou SMS), avec un état résumé.
+ * Le résultat est mémorisé dans l'entrée du journal pour l'afficher sans rappeler Brevo.
+ */
+export async function deliveryEvents(env, key) {
+  const entry = await env.STATE.get(key, 'json');
+  if (!entry?.messageId) return { entry, events: [], status: null };
+  const sms = entry.channel === 'sms';
+  let events;
+  if (sms) {
+    const phone = String(entry.to?.[0] ?? '').replace(/^\+/, '');
+    const data = await brevo(env, `/transactionalSMS/statistics/events?phoneNumber=${encodeURIComponent(phone)}&days=90&limit=100&sort=asc`, null, 'GET');
+    events = (data.events ?? []).filter((e) => String(e.messageId) === String(entry.messageId));
+  } else {
+    const data = await brevo(env, `/smtp/statistics/events?messageId=${encodeURIComponent(entry.messageId)}&days=90&limit=100&sort=asc`, null, 'GET');
+    events = data.events ?? [];
+  }
+  const table = sms ? SMS_EVENTS : EMAIL_EVENTS;
+  const list = events
+    .map((e) => ({ date: e.date, event: e.event, who: e.email ?? (e.phoneNumber ? `+${String(e.phoneNumber).replace(/^\+/, '')}` : ''), reason: e.reason ?? '', reply: e.reply ?? '',
+      tone: (table[e.event] ?? ['neutral'])[0], label: (table[e.event] ?? [null, e.event])[1] }))
+    .sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  // L'état résumé suit les destinataires principaux (pas la copie à soi-même)
+  const primary = (entry.primaryTo ?? []).map((x) => x.toLowerCase());
+  const main = primary.length ? list.filter((e) => primary.includes(String(e.who).toLowerCase())) : [];
+  const status = deliveryStatus(main.length ? main : list, table);
+  if (status) {
+    const final = (sms ? FINAL_SMS : FINAL_EMAIL).has(status.event);
+    const age = (Date.now() - new Date(entry.at)) / 1000;
+    await env.STATE.put(key, JSON.stringify({ ...entry, status, statusFinal: final, checkedAt: new Date().toISOString() }), {
+      expirationTtl: Math.max(60, Math.round(LOG_TTL - age)),
+    }).catch(() => {});
+  }
+  return { entry, events: list, status };
+}
+
+/** Met à jour l'état des envois récents (3 jours) encore en cours, après chaque passage. */
+export async function refreshDeliveries(env, { max = 10 } = {}) {
+  const log = await loadLog(env, 40);
+  const since = Date.now() - 3 * 86400e3;
+  const todo = log.filter((e) => e.messageId && !e.statusFinal && new Date(e.at) >= since).slice(0, max);
+  for (const e of todo) await deliveryEvents(env, e.key).catch((err) => console.error('Suivi Brevo :', err.message));
 }
 
 async function sendMail(env, general, { to, cc = [] }, msg, meta) {
   if (!to.length) return;
   if (!general.mailFrom) throw new Error('Adresse d\'expédition non configurée (Réglages généraux)');
-  await brevo(env, '/smtp/email', {
+  const res = await brevo(env, '/smtp/email', {
     sender: { email: general.mailFrom, name: general.mailFromName || 'Blanchisserie' },
     to: to.map((email) => ({ email })),
     ...(cc.length ? { cc: cc.map((email) => ({ email })) } : {}),
@@ -280,7 +356,8 @@ async function sendMail(env, general, { to, cc = [] }, msg, meta) {
     htmlContent: msg.html,
     textContent: msg.text,
   });
-  await logSent(env, { ...meta, to: [...to, ...cc], subject: msg.subject, text: msg.text }).catch(() => {});
+  const messageId = res?.messageId ?? res?.messageIds?.[0] ?? null;
+  await logSent(env, { ...meta, channel: 'email', messageId, to: [...to, ...cc], primaryTo: to, subject: msg.subject, text: msg.text }).catch(() => {});
 }
 
 async function notifyLaundry(env, general, site, msg, kind) {
@@ -288,15 +365,16 @@ async function notifyLaundry(env, general, site, msg, kind) {
   if (site.laundry.smsTo && site.laundry.smsSender) {
     // Le mail est parti : un SMS refusé (crédits épuisés, expéditeur refusé…) ne doit pas
     // faire échouer le passage, sinon le mail serait renvoyé à chaque passage.
-    const meta = { kind: `${kind}-sms`, siteId: site.id, siteName: site.name, to: [site.laundry.smsTo], text: msg.sms };
+    const meta = { kind: `${kind}-sms`, channel: 'sms', siteId: site.id, siteName: site.name, to: [site.laundry.smsTo], text: msg.sms };
     try {
-      await brevo(env, '/transactionalSMS/sms', {
+      const res = await brevo(env, '/transactionalSMS/sms', {
         sender: site.laundry.smsSender,
         recipient: site.laundry.smsTo,
         content: msg.sms,
         type: 'transactional',
       });
-      await logSent(env, { ...meta, subject: 'SMS envoyé' }).catch(() => {});
+      await logSent(env, { ...meta, subject: 'SMS envoyé', messageId: res?.messageId != null ? String(res.messageId) : null,
+        smsCount: res?.smsCount ?? null, remainingCredits: res?.remainingCredits ?? null }).catch(() => {});
     } catch (err) {
       console.error('SMS non envoyé :', err.message);
       await logSent(env, { ...meta, subject: `SMS non envoyé : ${brevoErrorText(err.message)}`, failed: true }).catch(() => {});
@@ -693,6 +771,7 @@ export async function runScheduled(env, now = new Date()) {
       report = await tracked(env, 'cron', new Date(now.getTime() + retryMs));
     }
     await ping(env, '', summarize(report));
+    await refreshDeliveries(env).catch(() => {});
     return report;
   } catch (err) {
     await ping(env, '/fail', String(err?.stack || err));

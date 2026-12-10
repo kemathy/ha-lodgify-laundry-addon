@@ -38,6 +38,8 @@ import {
   lodgifyErrorText,
   forgetPickups,
   loadLog,
+  LOG_PREFIX,
+  deliveryEvents,
   loadState,
   regKey,
   runPipeline,
@@ -318,6 +320,14 @@ async function pageState(env, ctx) {
   ].map(([ic, t, d, h], i) => `<div class="item"><span class="ico t-info">${icon(ic)}</span><div class="txt"><b>${i + 1}. ${t}</b><span>${d}</span></div><a class="btn small" href="${h}">Ouvrir</a></div>`).join('')}</div>`);
   }
   const items = actionItems(state, lastRun, acks);
+  // Envois récents (7 jours) que Brevo n'a pas pu remettre
+  const since = Date.now() - 7 * 86400e3;
+  for (const e of (await loadLog(env, 30)).filter((x) => new Date(x.at) >= since && (x.failed || x.status?.tone === 'bad'))) {
+    const what = e.channel === 'sms' ? 'SMS' : 'Mail';
+    items.unshift({ tone: 'bad', icon: 'alert', title: `${what} non remis : ${e.failed ? 'envoi refusé' : e.status.label.toLowerCase()}`,
+      text: `${e.subject} · ${(e.to || []).join(', ')} · ${dt(e.at, tz)}`, help: 'Vérifie l’adresse ou le numéro, puis renvoie depuis le détail du ramassage.',
+      actions: e.messageId ? [{ label: 'Suivi', icon: 'clock', drawer: `/journal/suivi?k=${encodeURIComponent(e.key)}` }] : [{ label: 'Journal', icon: 'list', href: '/journal' }] });
+  }
   const openItems = items.filter((a) => !a.acked);
   const pendingSet = new Set(plans.flatMap((pl) => classifyChanges(pl, registry).corrections.map((p) => `${pl.site.id}:${p.date}`)));
   const all = plans.flatMap((plan) => plan.pickups.filter((p) => p.date >= today).map((p) => ({ plan, p }))).sort((a, b) => a.p.date.localeCompare(b.p.date));
@@ -1619,14 +1629,55 @@ async function pageJournal(env, ctx) {
   const tz = env.TZ || 'Europe/Paris';
   const [log, configLog] = await Promise.all([loadLog(env), loadConfigLog(env)]);
   const kinds = { annonce: 'ok', correctif: 'info', annulation: 'warn', alerte: 'bad', test: 'neutral' };
-  const sent = log.length ? log.map((e) => `<div class="card"><div class="row">${badge(kinds[e.kind] ?? 'info', e.kind)}
-    <span class="mut">${esc(dt(e.at, tz))}${e.siteName ? ` · ${esc(e.siteName)}` : ''} · ${esc((e.to || []).join(', '))}</span></div>
-    <details><summary>${esc(e.subject)}</summary><pre>${esc(e.text)}</pre></details></div>`).join('') : '<div class="card mut">Aucun envoi.</div>';
+  const kindOf = (k) => String(k ?? '').replace(/-sms$/, '');
+  const sent = log.length ? log.map((e) => {
+    const track = e.messageId
+      ? `<a class="btn small ghost" href="/journal/suivi?k=${encodeURIComponent(e.key)}" data-drawer>${icon('clock', 14)}Suivi</a>`
+      : '';
+    const st = e.failed ? chip('bad', 'alert', 'non envoyé', '', 'échec')
+      : e.status ? chip(e.status.tone, e.status.tone === 'ok' ? 'check' : e.status.tone === 'bad' ? 'alert' : 'clock', e.status.label, e.checkedAt ? `vérifié ${dt(e.checkedAt, tz)}` : '', e.status.label)
+      : e.messageId ? chip('neutral', 'clock', 'envoyé', 'Touche Suivi pour voir où il en est', 'envoyé') : '';
+    return `<div class="card"><div class="row">${badge(kinds[kindOf(e.kind)] ?? 'info', kindOf(e.kind))}${e.channel === 'sms' ? badge('neutral', 'SMS') : ''}${st}
+    <span class="mut grow">${esc(dt(e.at, tz))}${e.siteName ? ` · ${esc(e.siteName)}` : ''} · ${esc((e.to || []).join(', '))}</span>${track}</div>
+    <details><summary>${esc(e.subject)}</summary><pre>${esc(e.text)}</pre></details></div>`;
+  }).join('') : '<div class="card mut">Aucun envoi.</div>';
   const changes = configLog.length ? `<div class="card scroll"><table><tr><th>Date</th><th>Par</th><th>Modification</th></tr>
     ${configLog.map((c) => `<tr><td>${esc(dt(c.at, tz))}</td><td>${esc(c.by)}</td><td>${esc(c.what)}${c.details?.changes
       ? `<br><span class="mut">${Object.entries(c.details.changes).map(([k, [a, b]]) => `${esc(k)} : ${a} → ${b}`).join(' · ')}${c.details.reason ? ` — ${esc(c.details.reason)}` : ''}</span>` : ''}</td></tr>`).join('')}
     </table></div>` : '<div class="card mut">Aucune modification.</div>';
   return page(ctx, 'Journal', `<h1>Journal</h1><h2>Envois (90 jours)</h2>${sent}<h2>Modifications de configuration</h2>${changes}`);
+}
+
+/** Suivi d'un envoi : parcours chez Brevo (accepté, délivré, ouvert, rejeté…). */
+async function pageDelivery(env, ctx) {
+  const tz = env.TZ || 'Europe/Paris';
+  const key = String(ctx.url.searchParams.get('k') ?? '');
+  if (!key.startsWith(LOG_PREFIX)) return page(ctx, 'Suivi', '<h1>Envoi introuvable</h1>');
+  let result;
+  let error = '';
+  try {
+    result = await deliveryEvents(env, key);
+  } catch (err) {
+    error = brevoErrorText(err.message);
+    result = { entry: await env.STATE.get(key, 'json'), events: [], status: null };
+  }
+  const { entry, events, status } = result;
+  if (!entry) return page(ctx, 'Suivi', '<h1>Envoi introuvable</h1>');
+  const sms = entry.channel === 'sms';
+  const byWho = new Map();
+  for (const e of events) (byWho.get(e.who) ?? byWho.set(e.who, []).get(e.who)).push(e);
+  const timeline = (list) => `<ol class="dl-tl">${list.map((e) => `<li class="t-${e.tone}"><b>${esc(e.label)}</b><span class="mut small">${esc(dt(e.date, tz))}</span>${e.reason ? `<span class="small">${esc(e.reason)}</span>` : ''}${e.reply ? `<span class="small">« ${esc(e.reply)} »</span>` : ''}</li>`).join('')}</ol>`;
+  const body = events.length
+    ? [...byWho].map(([who, list]) => `${byWho.size > 1 || who ? `<h3 style="margin:14px 0 4px">${esc(who || 'Destinataire')}</h3>` : ''}${timeline(list)}`).join('')
+    : `<p class="mut">${error ? '' : `Brevo n’a encore rien remonté pour cet envoi. Les événements apparaissent en général en quelques secondes${sms ? '' : ' (l’ouverture, seulement quand le destinataire ouvre le mail et que son logiciel charge les images)'}.`}</p>`;
+  return page(ctx, 'Suivi de l’envoi', `<h1>${sms ? 'SMS' : 'Mail'} du ${esc(dt(entry.at, tz))}</h1>
+    <p class="sub">${esc((entry.to || []).join(', '))}${status ? ` · ${chip(status.tone, status.tone === 'ok' ? 'check' : status.tone === 'bad' ? 'alert' : 'clock', status.label)}` : ''}</p>
+    ${error ? `<div class="card t-bad">${esc(error)}</div>` : ''}
+    <div class="card">${body}</div>
+    ${sms && entry.smsCount ? `<p class="mut small">${entry.smsCount} SMS facturé(s)${entry.remainingCredits != null ? ` · crédits restants après l’envoi : ${esc(String(entry.remainingCredits))}` : ''}.</p>` : ''}
+    ${sms ? '' : '<p class="mut small">« Ouvert » dépend du logiciel du destinataire (images chargées) : un mail délivré mais jamais « ouvert » peut très bien avoir été lu.</p>'}
+    <details><summary>${esc(entry.subject)}</summary><pre>${esc(entry.text)}</pre></details>
+    <p class="mut small">Identifiant Brevo : <code>${esc(entry.messageId)}</code></p>`);
 }
 
 // --- Actions ---------------------------------------------------------------------------------
@@ -1735,6 +1786,7 @@ export async function handleUi(request, env, _workerCtx, baseCtx) {
     case 'POST /reglages/ha/test': return postHaTest(env, ctx);
     case 'POST /reglages/brevo/test': return postBrevoTest(env, ctx, form);
     case 'GET /journal': return pageJournal(env, ctx);
+    case 'GET /journal/suivi': return pageDelivery(env, ctx);
     case 'POST /actions/run': return postRun(env, ctx);
     case 'POST /actions/actualiser': return postRefresh(env, ctx, form);
     case 'POST /actions/forget': return postForget(env, ctx, form);

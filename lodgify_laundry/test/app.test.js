@@ -57,6 +57,23 @@ function fakeFetch(input, init = {}) {
   if (url.pathname === '/v3/senders') return Promise.resolve(new Response(JSON.stringify({ senders: [{ email: 'hote@exemple.fr', active: true }] })));
   if (url.pathname === '/v3/senders/domains') return Promise.resolve(new Response(JSON.stringify({ domains: [{ domain_name: 'exemple.fr', authenticated: true }] })));
   if (url.pathname === '/v3/transactionalSMS/sms' && smsFail) return Promise.resolve(new Response('{"code":"not_enough_credits","message":"Not enough credits"}', { status: 402 }));
+  if (url.pathname === '/v3/smtp/statistics/events') {
+    const id = url.searchParams.get('messageId');
+    return Promise.resolve(new Response(JSON.stringify({ events: [
+      { email: 'blanchisserie@exemple.fr', event: 'requests', date: '2026-12-03T09:00:01Z', messageId: id },
+      { email: 'blanchisserie@exemple.fr', event: 'delivered', date: '2026-12-03T09:00:03Z', messageId: id },
+      { email: 'hote@exemple.fr', event: 'delivered', date: '2026-12-03T09:00:02Z', messageId: id },
+      { email: 'hote@exemple.fr', event: 'opened', date: '2026-12-03T09:10:00Z', messageId: id },
+    ] })));
+  }
+  if (url.pathname === '/v3/transactionalSMS/statistics/events') {
+    return Promise.resolve(new Response(JSON.stringify({ events: [
+      { phoneNumber: '33600000000', event: 'sent', date: '2026-12-03T09:00:01Z', messageId: 7982308064527319 },
+      { phoneNumber: '33600000000', event: 'delivered', date: '2026-12-03T09:00:05Z', messageId: 7982308064527319 },
+      { phoneNumber: '33600000000', event: 'delivered', date: '2026-12-02T09:00:05Z', messageId: 1 },
+    ] })));
+  }
+  if (url.pathname === '/v3/transactionalSMS/sms' && !smsFail) return Promise.resolve(new Response('{"reference":"ab","messageId":7982308064527319,"smsCount":1,"usedCredits":1,"remainingCredits":99}', { status: 201 }));
   if (url.pathname === '/v3/smtp/email') return Promise.resolve(new Response('{"messageId":"<abc@smtp-relay.brevo.com>"}', { status: 201 }));
   return Promise.resolve(new Response('{}', { status: 201 }));
 }
@@ -281,6 +298,32 @@ describe('SMS', () => {
     expect(JSON.parse(smsCalls()[0].init.body)).toMatchObject({ recipient: '+33600000000', sender: 'GiteTest' });
     const log = [...e.STATE.data.entries()].filter(([k]) => k.startsWith('log:')).map(([, v]) => JSON.parse(v));
     expect(log.some((l) => l.subject === 'SMS envoyé')).toBe(true);
+  });
+
+  it('suit la remise du mail et du SMS (journal et détail)', async () => {
+    const e = makeEnv(smsCfg());
+    await runScheduled(e, THURSDAY_9H); // met aussi à jour l'état des envois récents
+    const ui = (path) => handleIngress(new Request(`http://ingress${path}`), e, { user: 'Hôte' }).then((r) => r.text());
+    const journal = await ui('/journal');
+    expect(journal).toContain('/journal/suivi?k=');
+    expect(journal).toContain('Délivré');
+    const keys = [...e.STATE.data.keys()].filter((k) => k.startsWith('log:'));
+    const smsKey = keys.find((k) => JSON.parse(e.STATE.data.get(k)).channel === 'sms');
+    const mailKey = keys.find((k) => JSON.parse(e.STATE.data.get(k)).channel === 'email');
+    const smsPage = await ui(`/journal/suivi?k=${encodeURIComponent(smsKey)}`);
+    expect(smsPage).toContain('Envoyé');
+    expect((smsPage.match(/<b>Délivré<\/b>/g) || []).length).toBe(1); // seuls les événements de ce SMS
+    expect(smsPage).toContain('crédits restants après l’envoi : 99');
+    // État du mail : celui de la blanchisserie (délivré), pas de la copie ouverte par l'hôte
+    expect(JSON.parse(e.STATE.data.get(mailKey)).status).toMatchObject({ label: 'Délivré' });
+    expect(JSON.parse(e.STATE.data.get(smsKey)).status).toMatchObject({ label: 'Délivré' });
+    const mailPage = await ui(`/journal/suivi?k=${encodeURIComponent(mailKey)}`);
+    // Un envoi non remis remonte sur Aujourd'hui
+    e.STATE.data.set(mailKey, JSON.stringify({ ...JSON.parse(e.STATE.data.get(mailKey)), at: new Date().toISOString(), status: { tone: 'bad', label: 'Rejeté', event: 'hardBounces' } }));
+    expect(await ui('/')).toContain('Mail non remis : rejeté');
+    expect(mailPage).toContain('blanchisserie@exemple.fr');
+    expect(mailPage).toContain('Accepté par Brevo');
+    expect(mailPage).toContain('<b>Ouvert</b>');
   });
 
   it('un SMS refusé ne fait pas échouer le passage ni renvoyer le mail', async () => {

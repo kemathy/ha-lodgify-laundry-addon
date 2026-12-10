@@ -603,8 +603,16 @@ automation:
 
 ![Page Journal](https://raw.githubusercontent.com/kemathy/ha-lodgify-laundry-addon/main/docs/captures/journal.png)
 
-- **Envois** (90 derniers jours) : chaque mail envoyé, avec son type
-  (annonce, correctif, annulation, alerte), ses destinataires et son texte.
+- **Envois** (90 derniers jours) : chaque mail et SMS envoyé, avec son type
+  (annonce, correctif, annulation, alerte), ses destinataires, son texte et
+  son **état chez Brevo** (délivré, ouvert, différé, rejeté…). L'état suit le
+  destinataire principal, pas la copie à toi-même ; il est mis à jour après
+  chaque passage pendant 3 jours.
+- **Suivi** : parcours horodaté de l'envoi par destinataire (accepté, délivré,
+  ouvert, lien cliqué, rejet et sa raison), réponse à un SMS, crédits SMS restants.
+  « Ouvert » dépend du logiciel du destinataire : un mail délivré mais jamais
+  « ouvert » a pu être lu.
+- Un envoi non remis dans les 7 derniers jours remonte aussi sur Aujourd'hui.
 - **Modifications** : qui a changé quoi et quand (stock avec son motif,
   lieux, logements, articles, réglages, abonnements au calendrier).
 

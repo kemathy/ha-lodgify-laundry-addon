@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.12.0
+
+- Suivi des envois (Journal) : état de chaque mail et SMS d’après Brevo (accepté, délivré, ouvert, différé, rejeté…), et bouton **Suivi** avec le parcours horodaté par destinataire, la raison d’un rejet, la réponse à un SMS et les crédits SMS restants.
+- L’état suit le destinataire principal (la blanchisserie), pas la copie à soi-même. Il est mis à jour après chaque passage pour les envois des 3 derniers jours.
+- Aujourd’hui : alerte « Mail non remis » / « SMS non remis » si Brevo n’a pas pu délivrer un envoi des 7 derniers jours.
+
 ## 2.11.0
 
 - SMS personnalisables par lieu (Lieux et blanchisseries → Modèle des SMS) : message d’annonce, ligne de chaque ramassage, message d’annulation. Aperçu en direct sur un exemple, nombre de caractères et de SMS facturés (bascule Unicode signalée).
