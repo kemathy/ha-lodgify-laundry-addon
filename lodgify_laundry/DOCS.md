@@ -388,7 +388,7 @@ communs à ses logements.
 | **Mail(s) de la blanchisserie** | Destinataires des annonces. Plusieurs adresses possibles, séparées par des virgules. Sans adresse, rien n'est envoyé et une alerte te prévient. |
 | **Copie à** | Pour garder une trace des mails (par exemple ta propre adresse). |
 | **Formule d'appel**, **Signature** | Début et fin des mails. |
-| **SMS en plus** | Facultatif : numéro au format +33… et expéditeur SMS enregistré chez Brevo. Le SMS reprend l'essentiel du mail. |
+| **SMS en plus** | Facultatif : numéro au format +33… et expéditeur SMS (11 caractères, lettres et chiffres). Il faut des crédits SMS chez Brevo. Le texte se règle dans **Modèle des SMS** : message d'annonce, ligne de chaque ramassage (`{ramassages}`), message d'annulation, avec aperçu et nombre de SMS facturés. Un SMS refusé est noté au Journal sans bloquer le mail. |
 | **Jours ouvrés** | Jours où la blanchisserie ramasse et livre. |
 | **Exclure les jours fériés français** | Les jours fériés sont traités comme le week-end. |
 | **Préavis** | Jours ouvrés entre le mail et le ramassage. |

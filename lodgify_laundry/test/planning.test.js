@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_ITEMS } from '../src/config.js';
 import { normalizeBooking } from '../src/linen.js';
-import { dailyProjection, duePickups, isNeedWarning, itemLines, needLines, planSite, renderPickupCancellation, renderPickups, reserveItems, stayItems, staySetup } from '../src/planning.js';
+import { dailyProjection, duePickups, isNeedWarning, itemLines, needLines, planSite, renderPickupCancellation, renderPickups, reserveItems, smsLength, stayItems, staySetup } from '../src/planning.js';
 import { property, site } from './fixtures.js';
 import { raw } from './helpers.js';
 
@@ -219,6 +219,30 @@ describe('délai de retour convenu', () => {
     const { pickups } = plan([A, B, C], { site: site('pins', { returnDays: 2 }) });
     expect(pickups[0].earliestReturn).toBe('2026-12-09');
     expect(pickups[0].returnBy).toBeNull();
+  });
+});
+
+describe('modèles de SMS', () => {
+  it('SMS par défaut', () => {
+    const { pickups } = plan([A, B, C, D]);
+    const msg = renderPickups(pickups.slice(0, 1), { site: site(), items: ITEMS });
+    expect(msg.sms).toBe('Gîte Test : Ramassage lundi 7 décembre (41 pièces), retour avant le vendredi 11 décembre. Détail par mail.');
+  });
+
+  it('SMS personnalisé, correctif et annulation', () => {
+    const s = site('pins', { mail: { sms: 'Bonjour, {ramassages} Kevin', smsBlock: 'Passage {date_courte}, {pieces} p., retour {retour_date_courte}.', smsCancel: 'Annulé : {date_courte}' } });
+    const { pickups } = plan([A, B, C, D]);
+    expect(renderPickups(pickups.slice(0, 1), { site: s, items: ITEMS }).sms).toBe('Bonjour, Passage lun. 07/12, 41 p., retour ven. 11/12. Kevin');
+    expect(renderPickups(pickups.slice(0, 1), { site: s, items: ITEMS, correction: true }).sms).toMatch(/^CORRECTIF Bonjour/);
+    expect(renderPickupCancellation(['2026-12-07'], { site: s }).sms).toBe('Annulé : lun. 07/12');
+  });
+
+  it('compte les caractères et les SMS facturés', () => {
+    expect(smsLength('a'.repeat(160))).toEqual({ chars: 160, unicode: false, parts: 1 });
+    expect(smsLength('a'.repeat(161)).parts).toBe(2);
+    expect(smsLength('é€').chars).toBe(3); // € compte double
+    expect(smsLength('Gîte')).toMatchObject({ unicode: true, parts: 1 });
+    expect(smsLength('🧺'.repeat(71)).parts).toBe(2);
   });
 });
 

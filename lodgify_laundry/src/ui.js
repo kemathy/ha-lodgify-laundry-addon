@@ -47,7 +47,7 @@ import { clearCalendarCache, createToken, listTokens, revokeToken } from './cale
 import { CONFIG_NAV, chip, icon, layout, pickupChip, pickupState, sparkSvg } from './uikit.js';
 import { haAvailable, haNotify, notifyServices, resolvePanelUrl, publishSensors } from './homeassistant.js';
 import { addDays, closureOn, esc, formatDay, isLaundryDay, laundryDaysAfter, todayIn } from './linen.js';
-import { TEMPLATE_VARS, dailyProjection, isNeedWarning, itemLines, needLines, planSite, setupText, renderPickups, stayItems, staySetup } from './planning.js';
+import { SMS_VARS, TEMPLATE_VARS, dailyProjection, isNeedWarning, itemLines, needLines, planSite, setupText, renderPickups, stayItems, staySetup } from './planning.js';
 
 // --- Gabarit ---------------------------------------------------------------------
 
@@ -515,6 +515,7 @@ function siteForm(site, config) {
       <label>Conclusion (avant la signature)</label><textarea name="m_outro" rows="2">${esc(site.mail.outro)}</textarea>
       <p class="mut">Variables : ${Object.entries(TEMPLATE_VARS).map(([k, v]) => `<code>{${k}}</code> ${esc(v)}`).join(' · ')}. Aperçu : contenu des mails sur la page <a href="/">État</a>.</p>
     </details>
+    ${smsTemplateHtml(site)}
     <div class="actions"><button class="primary">Enregistrer</button>
       <button class="danger" formaction="/lieux/supprimer?id=${encodeURIComponent(site.id)}" ${props.length ? 'disabled title="Détache d’abord ses logements"' : ''}>Supprimer</button></div>
   </form>
@@ -585,6 +586,9 @@ async function postSite(env, ctx, form) {
       intro: form.get('m_intro'),
       block: form.get('m_block'),
       outro: form.get('m_outro'),
+      sms: form.get('m_sms'),
+      smsBlock: form.get('m_smsBlock'),
+      smsCancel: form.get('m_smsCancel'),
     },
   });
   site.laundry = {
@@ -598,6 +602,29 @@ async function postSite(env, ctx, form) {
   if (!site.workdays.length) return redirect('/lieux', 'Au moins un jour ouvré est nécessaire', 'err');
   await saveConfig(env, config, { by: ctx.user, what: `Lieu ${site.name}`, details: { ...site, stock: undefined } });
   return redirect('/lieux', `${site.name} enregistré`);
+}
+
+/** Éditeur des SMS d'un lieu : modèles, aperçu sur un exemple et compteur de SMS facturés. */
+function smsTemplateHtml(site) {
+  const m = site.mail;
+  const sample = {
+    lieu: site.name, date: 'lundi 14 décembre', date_courte: 'lun. 14/12', departs: 'samedi 12 et lundi 14 décembre',
+    linge: '2 parures lit double ; 4 grandes serviettes', linge_liste: '- 2 parures lit double\n- 4 grandes serviettes', pieces: 34,
+    retour: 'Retour du linge propre : au plus tard le samedi 19 décembre au matin.', retour_court: 'avant le samedi 19 décembre',
+    retour_date: 'samedi 19 décembre', retour_date_courte: 'sam. 19/12',
+  };
+  const vars = Object.entries({ ...TEMPLATE_VARS, ...SMS_VARS }).filter(([k]) => !['linge_liste', 'retour'].includes(k));
+  return `<details class="sms-tpl"><summary>Modèle des SMS${site.laundry.smsTo ? '' : ' <span class="mut small">(renseigne un numéro SMS pour les envoyer)</span>'}</summary>
+      <label>Message d’annonce</label><textarea name="m_sms" rows="2" data-sms="main">${esc(m.sms)}</textarea>
+      <label>Ligne de chaque ramassage (remplace <code>{ramassages}</code>)</label><textarea name="m_smsBlock" rows="2" data-sms="block">${esc(m.smsBlock)}</textarea>
+      <label>Message d’annulation</label><textarea name="m_smsCancel" rows="2" data-sms="cancel">${esc(m.smsCancel)}</textarea>
+      <div class="sms-prev"><div class="mut small">Aperçu sur un exemple (ramassage du lundi 14 décembre, 34 pièces) :</div>
+        <div class="sms-bubble" data-sms-out="main"></div><div class="sms-count mut small" data-sms-count="main"></div>
+        <div class="sms-bubble" data-sms-out="cancel"></div><div class="sms-count mut small" data-sms-count="cancel"></div></div>
+      <p class="mut small">Un correctif est précédé de « CORRECTIF ». Un SMS compte 160 caractères, mais seulement 70 dès qu’il contient un emoji ou un accent hors alphabet SMS (â, ê, î, ô, û, ç…) ; au-delà, il est facturé en plusieurs SMS. Laisser un champ vide rétablit le modèle par défaut.<br>
+      Variables : ${vars.map(([k, v]) => `<code>{${k}}</code> ${esc(v)}`).join(' · ')}.</p>
+      <script type="application/json" class="sms-sample">${JSON.stringify(sample).replace(/</g, '\\u003c')}</script>
+    </details>`;
 }
 
 async function postNewSite(env, ctx, form) {

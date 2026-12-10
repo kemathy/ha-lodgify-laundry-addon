@@ -458,7 +458,31 @@ export const TEMPLATE_VARS = {
   retour: 'phrase complète sur le retour du linge propre',
   retour_court: '« avant le … » ou « sans urgence »',
   retour_date: 'date limite de retour (ou « sans date »)',
+  date_courte: 'date du ramassage abrégée (lun. 14/12), pratique en SMS',
+  retour_date_courte: 'date limite abrégée (ou « sans date »)',
 };
+
+/** Variables propres au SMS. */
+export const SMS_VARS = { ramassages: 'les lignes de chaque ramassage (modèle « ligne par ramassage »)' };
+
+const DOW_SHORT = ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'];
+const shortDate = (iso) => { const [y, m, d] = iso.split('-').map(Number); return `${DOW_SHORT[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]} ${String(d).padStart(2, '0')}/${String(m).padStart(2, '0')}`; };
+
+/** Longueur d'un SMS : caractères, encodage (GSM 7 bits ou Unicode) et nombre de SMS facturés. */
+export function smsLength(text) {
+  const GSM = '@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !"#¤%&\'()*+,-./0123456789:;<=>?¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà';
+  const EXT = '^{}\\[~]|€';
+  let units = 0;
+  let unicode = false;
+  for (const ch of text) {
+    if (GSM.includes(ch)) units += 1;
+    else if (EXT.includes(ch)) units += 2;
+    else { unicode = true; break; }
+  }
+  const chars = [...text].length;
+  if (unicode) return { chars, unicode: true, parts: chars <= 70 ? 1 : Math.ceil(chars / 67) };
+  return { chars: units, unicode: false, parts: units <= 160 ? 1 : Math.ceil(units / 153) };
+}
 
 function pickupVars(p, { site, items, multi }) {
   const lines = itemLines(p.items, items);
@@ -482,6 +506,8 @@ function pickupVars(p, { site, items, multi }) {
     retour,
     retour_court: p.returnBy ? `avant le ${formatDay(p.returnBy)}` : 'sans urgence',
     retour_date: p.returnBy ? formatDay(p.returnBy) : 'sans date',
+    date_courte: shortDate(p.date),
+    retour_date_courte: p.returnBy ? shortDate(p.returnBy) : 'sans date',
   };
 }
 
@@ -507,7 +533,7 @@ export function renderPickups(pickups, { site, items, multi = false, correction 
     let block = fillTemplate(o?.mailText || blockTpl, vars);
     if (o?.mailNote) block += `\n${fillTemplate(o.mailNote, vars)}`;
     blocks.push(block);
-    sms.push(`Ramassage ${vars.date} (${vars.pieces} pièces), retour ${vars.retour_court}.`);
+    sms.push(fillTemplate(mail.smsBlock || DEFAULT_MAIL.smsBlock, vars));
   }
   const vars0 = pickupVars(pickups[0], { site, items, multi });
   const parts = [
@@ -522,7 +548,7 @@ export function renderPickups(pickups, { site, items, multi = false, correction 
     subject: `${correction ? 'CORRECTIF – ' : ''}${fillTemplate(mail.subject, vars0)}`,
     text,
     html: textToHtml(text),
-    sms: `${correction ? 'CORRECTIF ' : ''}${site.name} : ${sms.join(' ')} Détail par mail.`,
+    sms: `${correction ? 'CORRECTIF ' : ''}${fillTemplate(mail.sms || DEFAULT_MAIL.sms, { ...vars0, ramassages: sms.join(' ') })}`.trim(),
   };
 }
 
@@ -533,7 +559,7 @@ export function renderPickupCancellation(dates, { site }) {
     subject: `ANNULATION – ${site.name} – linge : ramassage du ${formatDay(dates[0])}`,
     text: `${greeting}\n\n${lines.join('\n')}\n\nMerci,${signature ? `\n${signature}` : ''}`,
     html: `<p>${esc(greeting)}</p><p>${lines.map(esc).join('<br>')}</p><p>Merci,${signature ? `<br>${esc(signature)}` : ''}</p>`,
-    sms: `ANNULATION ${site.name} : ${lines.join(' ')}`,
+    sms: dates.map((d) => fillTemplate(({ ...DEFAULT_MAIL, ...(site.mail ?? {}) }).smsCancel || DEFAULT_MAIL.smsCancel, { lieu: site.name, date: formatDay(d), date_courte: shortDate(d) })).join(' '),
   };
 }
 

@@ -71,6 +71,10 @@ export const DEFAULT_MAIL = {
   intro: '',
   block: '',
   outro: 'Merci et bonne journée,',
+  // SMS (si un numéro est renseigné) : message, ligne par ramassage, annulation
+  sms: '{lieu} : {ramassages} Détail par mail.',
+  smsBlock: 'Ramassage {date} ({pieces} pièces), retour {retour_court}.',
+  smsCancel: 'ANNULATION {lieu} : le ramassage du {date} est annulé (réservation annulée).',
 };
 
 export function defaultProperty() {
@@ -250,6 +254,9 @@ function normalizeMail(m = {}) {
     intro: long(raw.intro, 2000),
     block: long(raw.block, 2000),
     outro: long(raw.outro, 500),
+    sms: long(raw.sms, 640) || DEFAULT_MAIL.sms,
+    smsBlock: long(raw.smsBlock, 320) || DEFAULT_MAIL.smsBlock,
+    smsCancel: long(raw.smsCancel, 640) || DEFAULT_MAIL.smsCancel,
   };
 }
 

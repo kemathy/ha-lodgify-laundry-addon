@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.11.0
+
+- SMS personnalisables par lieu (Lieux et blanchisseries → Modèle des SMS) : message d’annonce, ligne de chaque ramassage, message d’annulation. Aperçu en direct sur un exemple, nombre de caractères et de SMS facturés (bascule Unicode signalée).
+- Nouvelles variables `{date_courte}` (lun. 14/12) et `{retour_date_courte}`, utilisables aussi dans les mails.
+
 ## 2.10.3
 
 - SMS : un SMS refusé par Brevo (crédits SMS épuisés, expéditeur refusé…) ne fait plus échouer le passage. Avant, le mail déjà parti était renvoyé à chaque passage. Les SMS envoyés ou refusés sont notés dans le Journal.

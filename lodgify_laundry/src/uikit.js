@@ -174,6 +174,7 @@ code{font:12px ui-monospace,Menlo,monospace;background:var(--t-neutral-bg);paddi
 .daylist .ev{display:flex;flex-wrap:wrap;gap:4px;min-width:0}.chip .sh{display:none}
 .daylist .chip,.ev .chip{max-width:100%;overflow:hidden}.daylist .chip>span,.ev .chip>span{overflow:hidden;text-overflow:ellipsis}
 /* Vue Lots */
+.sms-prev{margin:10px 0 6px;display:grid;gap:4px}.sms-bubble{background:var(--t-ok-bg);color:var(--ll-text);border-radius:14px 14px 14px 4px;padding:8px 12px;max-width:360px;white-space:pre-wrap;font-size:14px;margin-top:6px}.sms-count.over{color:var(--t-warn-fg)}
 .why{margin-top:6px;font-size:13px}.why summary{cursor:pointer;color:var(--ll-accent-text,var(--ll-accent));display:inline-flex;gap:4px;align-items:center;list-style:none}.why summary::-webkit-details-marker{display:none}.why ul,.why-card ul{margin:6px 0 0;padding-left:18px;color:var(--ll-text)}.why li,.why-card li{margin:2px 0}.why-card{font-size:14px}
 .lots .lot{display:block;padding:12px 16px;border-top:1px solid var(--ll-line);color:inherit}.lots .lot:first-child{border-top:0}.lots .lot .lh a{color:inherit;text-decoration:none;min-width:0}.lots .lot .lh a:hover b{text-decoration:underline}
 .lots-h{font-size:16px;margin:18px 0 8px}.lots-h .mut{font-weight:400}.lot-stays{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:3px;font-size:13px}.lot-stays li{padding-left:12px;position:relative}.lot-stays li:before{content:'';position:absolute;left:0;top:7px;width:5px;height:5px;border-radius:50%;background:var(--ll-muted)}
@@ -309,6 +310,21 @@ d.addEventListener('keydown',function(e){if(e.key==='Escape')d.querySelectorAll(
 // Toasts
 var t=d.querySelector('.toast');if(t)setTimeout(function(){t.remove();},6000);
 d.querySelectorAll('[data-open-drawer]').forEach(function(a){openDrawer(a.getAttribute('href'));});
+// Modèle des SMS : aperçu et compteur
+document.querySelectorAll('.sms-tpl').forEach(function(box){
+  var sample=JSON.parse(box.querySelector('.sms-sample').textContent);
+  var GSM='@£$¥èéùìòÇ\\nØø\\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !"#¤%&\\'()*+,-./0123456789:;<=>?¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà',EXT='^{}\\\\[~]|€';
+  function fill(t,v){return t.replace(/\{([a-z_]+)\}/g,function(m,k){return k in v?String(v[k]):m;});}
+  function len(t){var u=0,uni=false;for(var c of t){if(GSM.indexOf(c)>=0)u++;else if(EXT.indexOf(c)>=0)u+=2;else{uni=true;break;}}
+    var n=[...t].length;return uni?{c:n,u:true,p:n<=70?1:Math.ceil(n/67)}:{c:u,u:false,p:u<=160?1:Math.ceil(u/153)};}
+  function val(k){var el=box.querySelector('[data-sms='+k+']');return el.value.trim()||el.defaultValue;}
+  function upd(){
+    var line=fill(val('block'),sample),out={main:fill(val('main'),Object.assign({},sample,{ramassages:line})),cancel:fill(val('cancel'),sample)};
+    ['main','cancel'].forEach(function(k){box.querySelector('[data-sms-out='+k+']').textContent=out[k];var l=len(out[k]),c=box.querySelector('[data-sms-count='+k+']');
+      c.textContent=l.c+' caractères'+(l.u?' (Unicode)':'')+' · '+l.p+' SMS';c.classList.toggle('over',l.p>1);});
+  }
+  box.addEventListener('input',upd);upd();
+});
 })();`;
 
 // --- Gabarit --------------------------------------------------------------------------
