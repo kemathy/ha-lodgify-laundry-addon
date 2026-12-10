@@ -1658,7 +1658,7 @@ async function postForget(env, ctx, form) {
   if (!/^[\w-]+:\d{4}-\d{2}-\d{2}$/.test(key)) return redirect('/', 'Ramassage inconnu', 'err');
   await forgetPickups(env, [key]);
   await saveConfig(env, await loadConfig(env), { by: ctx.user, what: `Annonce oubliée : ${key}` });
-  return redirect('/', 'Annonce oubliée : le ramassage sera réannoncé au prochain passage');
+  return redirect('/', 'Annonce oubliée : le ramassage sera réannoncé au prochain passage, ou tout de suite avec « Envoyer maintenant »');
 }
 
 // --- Routage ---------------------------------------------------------------------------------

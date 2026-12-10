@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.10.3
+
+- SMS : un SMS refusé par Brevo (crédits SMS épuisés, expéditeur refusé…) ne fait plus échouer le passage. Avant, le mail déjà parti était renvoyé à chaque passage. Les SMS envoyés ou refusés sont notés dans le Journal.
+
 ## 2.10.2
 
 - Fiabilité : un refus passager de Brevo (429, 502, 503, 504, connexion impossible) est réessayé quelques secondes plus tard ; s’il persiste, le passage planifié est refait 5 minutes après, sans doublon d’envoi.

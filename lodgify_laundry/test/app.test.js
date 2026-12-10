@@ -56,10 +56,12 @@ function fakeFetch(input, init = {}) {
   if (url.pathname === '/v3/account') return Promise.resolve(new Response(JSON.stringify({ email: 'hote@exemple.fr', companyName: 'Gîte Test', plan: [{ type: 'free', credits: 300, creditsType: 'sendLimit' }] })));
   if (url.pathname === '/v3/senders') return Promise.resolve(new Response(JSON.stringify({ senders: [{ email: 'hote@exemple.fr', active: true }] })));
   if (url.pathname === '/v3/senders/domains') return Promise.resolve(new Response(JSON.stringify({ domains: [{ domain_name: 'exemple.fr', authenticated: true }] })));
+  if (url.pathname === '/v3/transactionalSMS/sms' && smsFail) return Promise.resolve(new Response('{"code":"not_enough_credits","message":"Not enough credits"}', { status: 402 }));
   if (url.pathname === '/v3/smtp/email') return Promise.resolve(new Response('{"messageId":"<abc@smtp-relay.brevo.com>"}', { status: 201 }));
   return Promise.resolve(new Response('{}', { status: 201 }));
 }
 let brevoFail = false;
+let smsFail = false;
 let brevoDown = 0; // nombre de réponses 503 de Brevo avant de répondre normalement
 
 function makeEnv(cfg = config()) {
@@ -90,6 +92,7 @@ beforeEach(() => {
   throttle = 0;
   timeouts = 0;
   brevoFail = false;
+  smsFail = false;
   brevoDown = 0;
   bookings = [
     raw(1, '2026-11-30', '2026-12-04', { adults: 4 }),
@@ -263,6 +266,33 @@ describe('traitement horaire', () => {
     await expect(runScheduled(e, THURSDAY_9H)).rejects.toThrow('HTTP 401');
     expect(pings()).toEqual(['/uuid/start', '/uuid/fail']);
     expect(JSON.parse(e.STATE.data.get('meta:lastRun'))).toMatchObject({ ok: false });
+  });
+});
+
+describe('SMS', () => {
+  const smsCfg = () => config({ sites: [site('pins', { laundry: { smsTo: '+33600000000', smsSender: 'GiteTest' } })] });
+  const smsCalls = () => calls.filter((c) => c.url.pathname === '/v3/transactionalSMS/sms');
+
+  it('envoie un SMS en plus du mail et le note au journal', async () => {
+    const e = makeEnv(smsCfg());
+    const report = await runScheduled(e, THURSDAY_9H);
+    expect(report.sites[0].announced).toEqual(['2026-12-07']);
+    expect(smsCalls()).toHaveLength(1);
+    expect(JSON.parse(smsCalls()[0].init.body)).toMatchObject({ recipient: '+33600000000', sender: 'GiteTest' });
+    const log = [...e.STATE.data.entries()].filter(([k]) => k.startsWith('log:')).map(([, v]) => JSON.parse(v));
+    expect(log.some((l) => l.subject === 'SMS envoyé')).toBe(true);
+  });
+
+  it('un SMS refusé ne fait pas échouer le passage ni renvoyer le mail', async () => {
+    const e = makeEnv(smsCfg());
+    smsFail = true;
+    const report = await runScheduled(e, THURSDAY_9H);
+    expect(report.sites[0].announced).toEqual(['2026-12-07']);
+    expect(pings()).toEqual(['/uuid/start', '/uuid']);
+    await runScheduled(e, at('2026-12-03T09:00:00Z'));
+    expect(mails()).toHaveLength(1);
+    const log = [...e.STATE.data.entries()].filter(([k]) => k.startsWith('log:')).map(([, v]) => JSON.parse(v));
+    expect(log.some((l) => l.failed && /SMS non envoyé/.test(l.subject))).toBe(true);
   });
 });
 

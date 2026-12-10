@@ -286,12 +286,21 @@ async function sendMail(env, general, { to, cc = [] }, msg, meta) {
 async function notifyLaundry(env, general, site, msg, kind) {
   await sendMail(env, general, { to: site.laundry.to, cc: site.laundry.cc }, msg, { kind, siteId: site.id, siteName: site.name });
   if (site.laundry.smsTo && site.laundry.smsSender) {
-    await brevo(env, '/transactionalSMS/sms', {
-      sender: site.laundry.smsSender,
-      recipient: site.laundry.smsTo,
-      content: msg.sms,
-      type: 'transactional',
-    });
+    // Le mail est parti : un SMS refusé (crédits épuisés, expéditeur refusé…) ne doit pas
+    // faire échouer le passage, sinon le mail serait renvoyé à chaque passage.
+    const meta = { kind: `${kind}-sms`, siteId: site.id, siteName: site.name, to: [site.laundry.smsTo], text: msg.sms };
+    try {
+      await brevo(env, '/transactionalSMS/sms', {
+        sender: site.laundry.smsSender,
+        recipient: site.laundry.smsTo,
+        content: msg.sms,
+        type: 'transactional',
+      });
+      await logSent(env, { ...meta, subject: 'SMS envoyé' }).catch(() => {});
+    } catch (err) {
+      console.error('SMS non envoyé :', err.message);
+      await logSent(env, { ...meta, subject: `SMS non envoyé : ${brevoErrorText(err.message)}`, failed: true }).catch(() => {});
+    }
   }
 }
 
