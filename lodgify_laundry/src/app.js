@@ -155,17 +155,44 @@ export async function fetchLodgify(env, today, daysBack, { fresh = false, now = 
 
 // --- Envois (Brevo) -----------------------------------------------------------------
 
+const BREVO_RETRIES = 3;
+// Codes où Brevo n'a pas traité la demande : on peut la renvoyer sans risque de doublon
+const BREVO_RETRY_STATUS = new Set([429, 502, 503, 504]);
+
+/**
+ * Appel Brevo. Un refus passager (débit limité, passerelle indisponible, connexion
+ * impossible) est réessayé quelques secondes plus tard ; s'il persiste, l'erreur est
+ * marquée passagère pour que le passage planifié soit refait plus tard.
+ */
 async function brevo(env, path, body, method = 'POST') {
   if (!env.BREVO_API_KEY) throw new Error('Brevo : clé API absente (onglet Configuration du module dans Home Assistant)');
-  const res = await fetch(`https://api.brevo.com/v3${path}`, {
-    method,
-    headers: { 'api-key': env.BREVO_API_KEY, 'content-type': 'application/json', accept: 'application/json' },
-    ...(body ? { body: JSON.stringify(body) } : {}),
-    signal: AbortSignal.timeout(20000),
-  });
-  const text = await res.text();
-  if (!res.ok) throw new Error(`Brevo ${path} : HTTP ${res.status} ${text}`);
-  try { return text ? JSON.parse(text) : {}; } catch { return {}; }
+  const base = Number(env.BREVO_RETRY_MS ?? 2000);
+  for (let attempt = 1; ; attempt += 1) {
+    let res;
+    try {
+      res = await fetch(`https://api.brevo.com/v3${path}`, {
+        method,
+        headers: { 'api-key': env.BREVO_API_KEY, 'content-type': 'application/json', accept: 'application/json' },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+        signal: AbortSignal.timeout(20000),
+      });
+    } catch (err) {
+      // Délai dépassé : Brevo a peut-être envoyé le mail, on ne le renvoie pas tout de suite
+      const timeout = err?.name === 'TimeoutError' || err?.name === 'AbortError';
+      if (timeout || attempt >= BREVO_RETRIES) throw transientError(`Brevo ${path} : ${timeout ? 'pas de réponse en 20 s' : `connexion impossible (${err?.cause?.code ?? err?.message ?? err})`}`);
+      await sleep(base * 2 ** (attempt - 1));
+      continue;
+    }
+    const text = await res.text();
+    if (res.ok) {
+      try { return text ? JSON.parse(text) : {}; } catch { return {}; }
+    }
+    const message = `Brevo ${path} : HTTP ${res.status} ${text}`;
+    if (!BREVO_RETRY_STATUS.has(res.status) && res.status < 500) throw new Error(message);
+    if (!BREVO_RETRY_STATUS.has(res.status) || attempt >= BREVO_RETRIES) throw transientError(message);
+    const after = Number(res.headers.get('retry-after'));
+    await sleep(Number.isFinite(after) && after > 0 ? Math.min(after, 20) * 1000 : base * 2 ** (attempt - 1));
+  }
 }
 
 /** Explication lisible d'une erreur Brevo. */

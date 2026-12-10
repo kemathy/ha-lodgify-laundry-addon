@@ -142,8 +142,9 @@ function actionItems(state, lastRun, acks = new Map()) {
     out.push({ tone: 'bad', icon: 'alert', title: cap(text), ackId: id, ackSite: siteId, acked: acks.has(id), ackInfo: acks.get(id), rawText: text, ...extra });
   };
   if (lastRun && !lastRun.ok) {
-    out.push({ tone: 'bad', icon: 'alert', title: 'Le dernier passage a échoué', text: lastRun.error,
-      help: /brevo/i.test(lastRun.error ?? '') ? 'L’envoi par Brevo a échoué : vérifie la connexion depuis les Réglages.' : 'Relance un passage ; si l’erreur persiste, consulte le journal du module dans Home Assistant.',
+    out.push({ tone: 'bad', icon: 'alert', title: 'Le dernier passage a échoué', text: /^Brevo/.test(lastRun.error ?? '') ? brevoErrorText(lastRun.error) : lastRun.error,
+      help: /HTTP (429|5\d\d)|pas de réponse|connexion impossible/.test(lastRun.error ?? '') ? 'Incident passager du service : rien n’a été perdu, le prochain passage (dans l’heure) renverra ce qui n’est pas parti. Tu peux aussi relancer maintenant.'
+        : /brevo/i.test(lastRun.error ?? '') ? 'L’envoi par Brevo a échoué : vérifie la connexion depuis les Réglages.' : 'Relance un passage ; si l’erreur persiste, consulte le journal du module dans Home Assistant.',
       actions: [{ label: 'Relancer un passage', icon: 'play', post: '/actions/run' }, ...(/brevo/i.test(lastRun.error ?? '') ? [{ label: 'Tester Brevo', icon: 'check', post: '/reglages/brevo/verifier' }] : [])] });
   }
   if (state.lodgifyStale) out.push({ tone: 'warn', icon: 'alert', title: 'Lodgify refuse pour l’instant', text: 'Affichage des dernières données connues.' });

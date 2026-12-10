@@ -51,6 +51,7 @@ function fakeFetch(input, init = {}) {
     if (url.pathname === '/core/api/services') return Promise.resolve(new Response(JSON.stringify([{ domain: 'notify', services: { mobile_app_iphone: {}, notify: {}, send_message: {} } }, { domain: 'light', services: {} }])));
     return Promise.resolve(new Response('[]'));
   }
+  if (url.hostname === 'api.brevo.com' && brevoDown > 0) { brevoDown -= 1; return Promise.resolve(new Response('upstream connect error or disconnect/reset before headers. reset reason: overflow', { status: 503 })); }
   if (url.hostname === 'api.brevo.com' && brevoFail) return Promise.resolve(new Response('{"code":"unauthorized","message":"Key not found"}', { status: 401 }));
   if (url.pathname === '/v3/account') return Promise.resolve(new Response(JSON.stringify({ email: 'hote@exemple.fr', companyName: 'Gîte Test', plan: [{ type: 'free', credits: 300, creditsType: 'sendLimit' }] })));
   if (url.pathname === '/v3/senders') return Promise.resolve(new Response(JSON.stringify({ senders: [{ email: 'hote@exemple.fr', active: true }] })));
@@ -59,11 +60,12 @@ function fakeFetch(input, init = {}) {
   return Promise.resolve(new Response('{}', { status: 201 }));
 }
 let brevoFail = false;
+let brevoDown = 0; // nombre de réponses 503 de Brevo avant de répondre normalement
 
 function makeEnv(cfg = config()) {
   const STATE = new MemoryKV();
   STATE.data.set(CONFIG_KEY, JSON.stringify(cfg));
-  return { STATE, LODGIFY_RETRY_MS: '1', LODGIFY_API_KEY: 'k', BREVO_API_KEY: 'b', HC_PING_URL: 'https://hc-ping.com/uuid' };
+  return { STATE, LODGIFY_RETRY_MS: '1', BREVO_RETRY_MS: '1', LODGIFY_API_KEY: 'k', BREVO_API_KEY: 'b', HC_PING_URL: 'https://hc-ping.com/uuid' };
 }
 
 const THURSDAY_9H = new Date('2026-12-03T08:00:00Z');
@@ -88,6 +90,7 @@ beforeEach(() => {
   throttle = 0;
   timeouts = 0;
   brevoFail = false;
+  brevoDown = 0;
   bookings = [
     raw(1, '2026-11-30', '2026-12-04', { adults: 4 }),
     raw(2, '2026-12-04', '2026-12-06', { adults: 2, children: 2 }),
@@ -260,6 +263,34 @@ describe('traitement horaire', () => {
     await expect(runScheduled(e, THURSDAY_9H)).rejects.toThrow('HTTP 401');
     expect(pings()).toEqual(['/uuid/start', '/uuid/fail']);
     expect(JSON.parse(e.STATE.data.get('meta:lastRun'))).toMatchObject({ ok: false });
+  });
+});
+
+describe('Brevo momentanément indisponible', () => {
+  it('réessaie un envoi refusé en 503', async () => {
+    brevoDown = 2;
+    const report = await runScheduled(makeEnv(), THURSDAY_9H);
+    expect(report.sites[0].announced).toEqual(['2026-12-07']);
+    expect(mails()).toHaveLength(3); // 2 refus + 1 envoi
+  });
+
+  it('refait le passage plus tard si Brevo reste indisponible, sans doublon', async () => {
+    const e = { ...makeEnv(), RUN_RETRY_MS: '1' };
+    brevoDown = 3; // le premier passage échoue (3 essais), le second envoie
+    const report = await runScheduled(e, THURSDAY_9H);
+    expect(report.sites[0].announced).toEqual(['2026-12-07']);
+    expect(mails()).toHaveLength(4); // 3 refus + 1 envoi, aucun doublon
+    expect(pings()).toEqual(['/uuid/start', '/uuid']);
+  });
+
+  it('explique l’incident passager sur Aujourd’hui', async () => {
+    const e = { ...makeEnv(), RUN_RETRY_MS: '1' };
+    brevoDown = 100;
+    await expect(runScheduled(e, THURSDAY_9H)).rejects.toThrow('HTTP 503');
+    brevoDown = 0;
+    const html = await (await handleIngress(new Request('http://ingress/'), e, { user: 'Hôte' })).text();
+    expect(html).toContain('Brevo est momentanément indisponible');
+    expect(html).toContain('Incident passager');
   });
 });
 

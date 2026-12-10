@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.10.2
+
+- Fiabilité : un refus passager de Brevo (429, 502, 503, 504, connexion impossible) est réessayé quelques secondes plus tard ; s’il persiste, le passage planifié est refait 5 minutes après, sans doublon d’envoi.
+- « Le dernier passage a échoué » : message lisible et explication quand il s’agit d’un incident passager du service.
+
 ## 2.10.1
 
 - Fiabilité : un appel Lodgify qui ne répond pas à temps (ou une coupure réseau) est maintenant réessayé comme une erreur 5xx, avec un délai porté à 30 s.
