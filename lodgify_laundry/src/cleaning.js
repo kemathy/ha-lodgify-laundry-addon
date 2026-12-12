@@ -82,7 +82,7 @@ export function normalizeCleaning(raw = {}, sites = [], properties = {}) {
   const siteSettings = {};
   for (const s of sites) {
     const x = raw?.sites?.[s.id] ?? {};
-    siteSettings[s.id] = { departTime: normTime(x.departTime) || '10h', arriveTime: normTime(x.arriveTime) || '16h' };
+    siteSettings[s.id] = { departTime: normTime(x.departTime) || '11h', arriveTime: normTime(x.arriveTime) || '16h' };
   }
   const labels = {};
   for (const id of Object.keys(properties)) {
@@ -187,7 +187,7 @@ export function computeRotations(plans, { today, horizonDays = 365, cleaning }) 
   const out = [];
   for (const plan of plans) {
     const siteId = plan.site.id;
-    const times = cleaning?.sites?.[siteId] ?? { departTime: '10h', arriveTime: '16h' };
+    const times = cleaning?.sites?.[siteId] ?? { departTime: '11h', arriveTime: '16h' };
     const byProp = new Map();
     for (const s of plan.stays ?? []) (byProp.get(s.propertyId) ?? byProp.set(s.propertyId, []).get(s.propertyId)).push(s);
     for (const [propertyId, list] of byProp) {

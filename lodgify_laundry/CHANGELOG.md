@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.0.1
+
+- Ménage : remise des SMS de rappel suivie chez Brevo (comme pour la blanchisserie). L’état passe à « délivré » ou « non délivré » dans les Rotations, avec le Suivi détaillé ; un rappel non délivré déclenche une alerte au gérant.
+- Ménage : heure de départ par défaut 11h (arrivée 16h).
+
 ## 3.0.0
 
 Nouveau module **Ménage** (onglet dédié) :

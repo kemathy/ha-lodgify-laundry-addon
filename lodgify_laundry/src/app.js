@@ -337,10 +337,12 @@ export async function deliveryEvents(env, key) {
 }
 
 /** Met à jour l'état des envois récents (3 jours) encore en cours, après chaque passage. */
-export async function refreshDeliveries(env, { max = 10 } = {}) {
+export async function refreshDeliveries(env, { max = 10, filter = () => true, minAgeMs = 0 } = {}) {
   const log = await loadLog(env, 40);
   const since = Date.now() - 3 * 86400e3;
-  const todo = log.filter((e) => e.messageId && !e.statusFinal && new Date(e.at) >= since).slice(0, max);
+  // minAgeMs : ne pas réinterroger Brevo pour une entrée vérifiée il y a peu
+  const todo = log.filter((e) => e.messageId && !e.statusFinal && new Date(e.at) >= since && filter(e)
+    && (!minAgeMs || !e.checkedAt || Date.now() - new Date(e.checkedAt) >= minAgeMs)).slice(0, max);
   for (const e of todo) await deliveryEvents(env, e.key).catch((err) => console.error('Suivi Brevo :', err.message));
 }
 

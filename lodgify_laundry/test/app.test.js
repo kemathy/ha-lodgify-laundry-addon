@@ -811,7 +811,7 @@ describe('ménage : rappels SMS et alertes', () => {
     expect(out.sent).toHaveLength(1);
     expect(sms()).toHaveLength(1);
     expect(sms()[0]).toMatchObject({ recipient: '+33639980011', sender: 'GiteTest', tag: 'menage' });
-    expect(sms()[0].content).toMatch(/^Rappel menage demain 04\/12 : Gite Test - depart 10h\./);
+    expect(sms()[0].content).toMatch(/^Rappel menage demain 04\/12 : Gite Test - depart 11h\./);
     expect(sms()[0].content).toMatch(/Arrivee 16h \(4 pers\./);
     expect(sms()[0].content).toMatch(/Questions : 06 39 98 00 01$/);
     await processCleaning(e, at('2026-12-03T17:25:00Z'));
@@ -878,6 +878,33 @@ describe('ménage : rappels SMS et alertes', () => {
     expect(out.failed).toHaveLength(1);
     expect(mails().some((m) => /SMS de rappel non envoyé à Alice Fictive/.test(m.textContent))).toBe(true);
     expect(pings()).toContain('/menage/fail');
+  });
+
+  it('suit la remise du SMS chez Brevo et alerte s’il n’est pas délivré', async () => {
+    const e = cleanEnv();
+    await processCleaning(e, PARIS_18H05);
+    const recKey = [...e.STATE.data.keys()].find((k) => k.startsWith('cleaning:rem:'));
+    const rec = JSON.parse(e.STATE.data.get(recKey));
+    expect(rec.logKey).toMatch(/^log:/);
+    // Brevo remonte « délivré » (même identifiant de message que l'envoi simulé)
+    const { cleaningView } = await import('../src/cleaningRun.js');
+    const { loadState } = await import('../src/app.js');
+    const { deliveryEvents } = await import('../src/app.js');
+    const ev = await deliveryEvents(e, rec.logKey);
+    expect(ev.status.label).toBe('Délivré');
+    let view = await cleaningView(e, await loadState(e, PARIS_18H05));
+    expect(view.rotations.find((r) => r.date === '2026-12-04').sms).toMatchObject({ short: 'délivré' });
+    // Puis un rejet : alerte au gérant, une seule fois
+    const entry = JSON.parse(e.STATE.data.get(rec.logKey));
+    e.STATE.data.set(rec.logKey, JSON.stringify({ ...entry, status: { tone: 'bad', label: 'Non délivré', event: 'hardBounces' }, statusFinal: true }));
+    view = await cleaningView(e, await loadState(e, PARIS_18H05));
+    expect(view.rotations.find((r) => r.date === '2026-12-04').sms).toMatchObject({ short: 'non délivré' });
+    calls.length = 0;
+    await processCleaning(e, at('2026-12-03T17:40:00Z'));
+    expect(mails().some((m) => /SMS de rappel non délivré à Alice Fictive/.test(m.textContent))).toBe(true);
+    calls.length = 0;
+    await processCleaning(e, at('2026-12-03T17:50:00Z'));
+    expect(mails().some((m) => /non délivré/.test(m.textContent))).toBe(false);
   });
 
   it('mode désactivé : aucun SMS', async () => {

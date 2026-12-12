@@ -393,21 +393,24 @@ pas de raison médicale.
 | **Numéro du gérant** | Cité dans chaque SMS (l'expéditeur alphanumérique ne permet pas de répondre) ; reçoit les SMS en rodage. |
 | **Expéditeur SMS** | Nom d'expéditeur Brevo, 11 caractères. Il faut des crédits SMS chez Brevo. |
 | **Retirer les accents** | Un caractère comme ê, î ou ç fait passer le SMS en Unicode et le coupe à 70 caractères. |
-| **Horaires par lieu** | Heures habituelles de départ et d'arrivée, reprises dans les SMS. |
+| **Horaires par lieu** | Heures habituelles de départ et d'arrivée (11h et 16h par défaut), reprises dans les SMS. |
 | **Libellés courts** | Nom du logement dans les SMS (pas forcément le nom commercial). |
 | **Modèles** | Rotation, rappel, changement, annulation, avec aperçu et nombre de SMS. |
 
 **Rappels SMS**
 
 - Un SMS par intervenant et par jour, regroupant toutes ses rotations du lendemain.
-  Exemple : `Rappel menage demain 12/01 : Pins - depart 10h. Arrivee 16h (4 pers., 2 lits doubles + 1 simple). Questions : 06 …`
+  Exemple : `Rappel menage demain 12/01 : Pins - depart 11h. Arrivee 16h (4 pers., 2 lits doubles + 1 simple). Questions : 06 …`
 - Si une rotation change après l'envoi (dates, voyageurs, intervenant, absence
   saisie après coup), un SMS de **changement** part ; si l'intervenant n'a plus
   rien ce jour-là (réservation annulée, remplacé), un SMS d'**annulation**.
 - Un rappel envoyé n'est jamais renvoyé après un redémarrage.
 - En cas d'échec, 3 essais espacés de 10 minutes, puis alerte.
-- Historique des SMS (numéros masqués) dans le Journal, conservé 12 mois, avec
-  le **Suivi** de remise.
+- Remise suivie chez Brevo comme pour la blanchisserie : l'état du SMS passe à
+  « délivré » ou « non délivré » dans les Rotations (touche-le pour le Suivi
+  détaillé). Un rappel non délivré déclenche une alerte pour prévenir
+  l'intervenant à la main.
+- Historique des SMS (numéros masqués) dans le Journal, conservé 12 mois.
 
 **Alertes au gérant** (notification Home Assistant et mail d'alerte) :
 rotation non couverte à moins de 90 jours (à la détection, puis à J-7 et J-2),

@@ -46,7 +46,7 @@ describe('rotations', () => {
     const r = rots();
     expect(r.map((x) => x.key)).toEqual(['1:2027-01-10', '2:2027-01-12', '4:2027-01-12', '3:2027-01-23']);
     const first = r[0];
-    expect(first).toMatchObject({ label: 'Pins', departTime: '10h', priority: true });
+    expect(first).toMatchObject({ label: 'Pins', departTime: '11h', priority: true });
     expect(first.next).toMatchObject({ arrival: '2027-01-10', sameDay: true, guests: 4, arriveTime: '16h' });
     expect(arrivalPhrase(first)).toBe(' Arrivee 16h (4 pers., 2 lits doubles + 1 simple).');
     expect(arrivalPhrase(r[1])).toBe(' Prochaine arrivee le 20/01 (2 pers., 1 lit double).');
@@ -92,13 +92,13 @@ describe('SMS', () => {
     const g = groupByStaff(assigned, '2027-01-12');
     expect([...g.keys()]).toEqual(['a']);
     const text = smsFor(g.get('a'), { cleaning, today: '2027-01-11', staffName: 'Alice Fictive' });
-    expect(text).toBe('Rappel menage demain 12/01 : Pins - depart 10h. Prochaine arrivee le 20/01 (2 pers., 1 lit double). / Studio Test - depart 10h. Pas d\'arrivee prevue. Questions : 06 39 98 00 01');
+    expect(text).toBe('Rappel menage demain 12/01 : Pins - depart 11h. Prochaine arrivee le 20/01 (2 pers., 1 lit double). / Studio Test - depart 11h. Pas d\'arrivee prevue. Questions : 06 39 98 00 01');
     expect(smsLength(text).unicode).toBe(false);
   });
 
   it('rappel du jour, changement et annulation', () => {
     const g = groupByStaff(assigned, '2027-01-10');
-    expect(smsFor(g.get('a'), { cleaning, today: '2027-01-10' })).toMatch(/^Rappel menage aujourd'hui 10\/01 : Pins - depart 10h\. Arrivee 16h/);
+    expect(smsFor(g.get('a'), { cleaning, today: '2027-01-10' })).toMatch(/^Rappel menage aujourd'hui 10\/01 : Pins - depart 11h\. Arrivee 16h/);
     expect(smsFor(g.get('a'), { cleaning, today: '2027-01-09', kind: 'change' })).toMatch(/^Changement menage demain 10\/01/);
     expect(smsFor([], { cleaning, today: '2027-01-09', kind: 'cancel', labels: { date: '2027-01-10', logements: ['Pins'] } }))
       .toBe('Annulation : menage du 10/01 annule (Pins). Questions : 06 39 98 00 01');
@@ -108,7 +108,7 @@ describe('SMS', () => {
     const g = groupByStaff(assigned, '2027-01-12').get('a');
     const h = reminderHash(g);
     expect(reminderHash([...g])).toBe(h);
-    expect(reminderHash([{ ...g[0], departTime: '11h' }, g[1]])).not.toBe(h);
+    expect(reminderHash([{ ...g[0], departTime: '10h' }, g[1]])).not.toBe(h);
     expect(reminderHash([g[0]])).not.toBe(h);
   });
 });

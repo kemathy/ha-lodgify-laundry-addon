@@ -2,7 +2,7 @@
 // envoi des rappels SMS de la veille (avec changements et annulations), alertes
 // au gérant, capteurs Home Assistant et ping healthchecks.io du soir.
 
-import { brevo, brevoErrorText, loadState, logSent, sendMail } from './app.js';
+import { brevo, brevoErrorText, loadState, logSent, refreshDeliveries, sendMail } from './app.js';
 import {
   assignRotations, computeRotations, groupByStaff, maskPhone, normalizeStaff, normalizeUnavail,
   reminderHash, sendMinutes, smsFor,
@@ -84,9 +84,13 @@ export async function cleaningView(env, state, data = null) {
   const rotations = computeRotations(state.plans, { today: state.today, horizonDays: c.horizonDays, cleaning: c });
   const assigned = assignRotations(rotations, d);
   const reminders = await loadReminders(env, state.today);
+  // État de remise chez Brevo (délivré, non délivré…), tenu à jour dans le Journal
+  for (const rec of reminders.values()) {
+    if (rec.logKey) rec.delivery = (await env.STATE.get(rec.logKey, 'json'))?.status ?? null;
+  }
   const withSms = assigned.map((r) => {
     const rec = r.staffId ? reminders.get(`${r.date}:${r.staffId}`) : null;
-    return { ...r, sms: smsState(rec, r, state, c) };
+    return { ...r, sms: smsState(rec, r, state, c), smsLog: rec?.logKey ?? null };
   });
   return { ...d, rotations: withSms, reminders, cleaning: c };
 }
@@ -102,6 +106,8 @@ function smsState(rec, r, state, c) {
   if (!r.staffId) return { tone: 'bad', label: 'personne', short: '—' };
   if (c.mode === 'off') return { tone: 'neutral', label: 'SMS désactivés', short: 'off' };
   const included = rec?.keys?.includes(r.key);
+  if (rec?.status === 'sent' && included && rec.delivery?.tone === 'bad') return { tone: 'bad', label: `non délivré : ${rec.delivery.label.toLowerCase()}`, short: 'non délivré' };
+  if (rec?.status === 'sent' && included && rec.delivery?.event === 'delivered') return { tone: 'ok', label: `délivré${rec.test ? ' (rodage)' : ''}`, short: 'délivré' };
   if (rec?.status === 'sent' && included) return { tone: 'ok', label: `envoyé ${rec.sentAt ? new Date(rec.sentAt).toLocaleString('fr-FR', { timeZone: state.tz, day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : ''}${rec.test ? ' (rodage)' : ''}`, short: 'envoyé' };
   if (rec?.status === 'failed') return { tone: 'bad', label: `échec : ${rec.error ?? ''}`.slice(0, 120), short: 'échec' };
   if (rec?.status === 'sent' && !included) return { tone: 'warn', label: 'changement à envoyer', short: 'à jour ?' };
@@ -117,12 +123,12 @@ async function sendSms(env, c, { to, text, staff, date, kind }) {
   if (!to) throw new Error(c.mode === 'test' ? 'numéro du gérant non renseigné (Ménage → Réglages)' : `pas de numéro pour ${staff?.name ?? 'l’intervenant'}`);
   const res = await brevo(env, '/transactionalSMS/sms', { sender: c.sender, recipient: to, content: text, type: 'transactional', tag: 'menage' });
   const messageId = res?.messageId != null ? String(res.messageId) : null;
-  await logSent(env, {
+  const logKey = await logSent(env, {
     kind: `menage-${kind}`, channel: 'sms', to: [maskPhone(to)], trackPhone: to, staffId: staff?.id ?? null,
     subject: `${{ reminder: 'Rappel', change: 'Changement', cancel: 'Annulation', test: 'Test' }[kind] ?? 'SMS'} ménage${date ? ` du ${formatDay(date)}` : ''}${c.mode === 'test' && kind !== 'test' ? ' (rodage)' : ''}`,
     text, messageId, smsCount: res?.smsCount ?? null, remainingCredits: res?.remainingCredits ?? null, ttl: SMS_TTL,
-  }).catch(() => {});
-  return messageId;
+  }).catch(() => null);
+  return { messageId, logKey };
 }
 
 /** SMS de test vers un intervenant (vérifie son numéro et l'expéditeur). */
@@ -146,6 +152,8 @@ export async function processCleaning(env, now = new Date(), { state: given = nu
   const { config, today } = state;
   const c = config.cleaning;
   const tz = env.TZ || 'Europe/Paris';
+  // Suivi Brevo des SMS de rappel récents (délivré / non délivré) avant d'évaluer les alertes
+  await refreshDeliveries(env, { max: 5, filter: (e) => String(e.kind).startsWith('menage-'), minAgeMs: 9 * 60 * 1000 }).catch(() => {});
   const view = await cleaningView(env, state);
   const staffById = new Map(view.staff.map((s) => [s.id, s]));
   const tomorrow = addDays(today, 1);
@@ -158,8 +166,8 @@ export async function processCleaning(env, now = new Date(), { state: given = nu
     let text = smsFor(rots, { cleaning: c, today, kind, staffName: staff?.name ?? '', labels: { date: rec.date, logements: rec.labels ?? [] } });
     if (c.mode === 'test') text = `[TEST ${staff?.name ?? 'intervenant supprime'}] ${text}`;
     try {
-      const messageId = await sendSms(env, c, { to, text, staff, date: rec.date, kind });
-      Object.assign(rec, { status: kind === 'cancel' ? 'cancelled' : 'sent', sentAt: new Date(now).toISOString(), messageId, attempts: 0, error: '', everSent: true, test: c.mode === 'test', text });
+      const { messageId, logKey } = await sendSms(env, c, { to, text, staff, date: rec.date, kind });
+      Object.assign(rec, { status: kind === 'cancel' ? 'cancelled' : 'sent', sentAt: new Date(now).toISOString(), messageId, logKey, attempts: 0, error: '', everSent: true, test: c.mode === 'test', text });
       out[kind === 'cancel' ? 'cancelled' : 'sent'].push(rec);
     } catch (err) {
       rec.attempts = (rec.attempts ?? 0) + 1;
@@ -219,6 +227,13 @@ export async function processCleaning(env, now = new Date(), { state: given = nu
     }
     else if (left <= 2 && await once(env, `unc:${r.key}:j2`)) messages.push(`Toujours personne pour le ménage du ${what} (dans ${left} jour${left > 1 ? 's' : ''}).`);
     else if (left <= 7 && await once(env, `unc:${r.key}:j7`)) messages.push(`Toujours personne pour le ménage du ${what} (dans ${left} jours).`);
+  }
+  // Rappel envoyé mais que l'opérateur n'a pas pu remettre (numéro invalide, téléphone éteint…)
+  for (const rec of view.reminders.values()) {
+    if (rec.status !== 'sent' || rec.delivery?.tone !== 'bad' || rec.date < today) continue;
+    if (!await once(env, `undelivered:${rec.date}:${rec.staffId}:${rec.messageId}`)) continue;
+    const s = staffById.get(rec.staffId);
+    messages.push(`SMS de rappel non délivré à ${s?.name ?? 'un intervenant'} pour le ${formatDay(rec.date)} (${rec.delivery.label.toLowerCase()}). Préviens-le à la main.`);
   }
   for (const rec of out.failed) {
     const s = staffById.get(rec.staffId);

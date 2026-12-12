@@ -85,7 +85,7 @@ async function pageRotations(env, ctx) {
         <form method="post" action="/menage/affecter?${qs}" class="row" style="gap:6px"><select name="staff" aria-label="Intervenant" onchange="this.form.submit()" style="width:auto;max-width:240px">${staffOptions(r)}</select><noscript><button class="small">OK</button></noscript></form>
         ${r.covered ? '' : chip('bad', 'alert', 'non couverte', '', 'personne')}
         ${chip(r.origin === 'manual' ? 'info' : 'neutral', r.origin === 'manual' ? 'hand' : 'refresh', r.origin === 'manual' ? 'manuel' : r.backup ? 'auto · remplaçant' : 'auto', '', r.origin === 'manual' ? 'manuel' : 'auto')}
-        ${r.staffId ? smsChip(r.sms) : ''}
+        ${r.staffId ? (r.smsLog ? `<a href="/journal/suivi?k=${encodeURIComponent(r.smsLog)}" data-drawer style="text-decoration:none" title="Suivi de remise (Brevo)">${smsChip(r.sms)}</a>` : smsChip(r.sms)) : ''}
         ${r.staffId && c.mode !== 'off' && r.date >= state.today && (r.sms.short === 'envoyé' || r.sms.short === 'échec' || r.date <= addDays(state.today, 1)) ? `<form method="post" action="/menage/renvoyer?date=${r.date}&staff=${encodeURIComponent(r.staffId)}"><button class="small ghost" title="Envoyer ou renvoyer le rappel maintenant">${icon('send', 14)}${r.sms.short === 'envoyé' ? 'Renvoyer' : 'Envoyer'}</button></form>` : ''}
       </div>
       ${r.warning ? `<div class="small" style="color:var(--t-warn-fg)">${icon('alert', 14)} ${esc(r.warning)}</div>` : ''}
@@ -308,7 +308,7 @@ async function postUnavailDelete(env, ctx) {
 
 function sampleSms(c) {
   const today = '2027-01-11';
-  const r = { key: 'x', date: '2027-01-12', label: 'Logement', departTime: c.sites ? Object.values(c.sites)[0]?.departTime ?? '10h' : '10h',
+  const r = { key: 'x', date: '2027-01-12', label: 'Logement', departTime: c.sites ? Object.values(c.sites)[0]?.departTime ?? '11h' : '11h',
     next: { arrival: '2027-01-12', sameDay: true, arriveTime: '16h', guests: 4, setup: { doubles: 2, singles: 1, sofa: 0 } } };
   const out = [
     ['Rappel', smsFor([r], { cleaning: c, today })],
@@ -332,7 +332,7 @@ async function pageSettings(env, ctx) {
       <div><label>Expéditeur SMS (Brevo)</label><input name="sender" maxlength="11" value="${esc(c.sender)}" placeholder="11 caractères, lettres et chiffres"></div></div>
       <label class="inline"><input type="checkbox" name="ascii" ${c.ascii ? 'checked' : ''}> Retirer les accents (un SMS reste à 160 caractères au lieu de 70)</label></div>
     <div class="card"><h2 style="margin-top:0">Horaires par lieu</h2>
-      ${config.sites.map((s) => `<div class="row" style="gap:8px;align-items:center;margin:6px 0"><b style="min-width:140px">${esc(s.name)}</b><label class="small mut" style="margin:0">départ</label><input name="dep_${esc(s.id)}" value="${esc(c.sites[s.id]?.departTime ?? '10h')}" style="width:80px"><label class="small mut" style="margin:0">arrivée</label><input name="arr_${esc(s.id)}" value="${esc(c.sites[s.id]?.arriveTime ?? '16h')}" style="width:80px"></div>`).join('')}
+      ${config.sites.map((s) => `<div class="row" style="gap:8px;align-items:center;margin:6px 0"><b style="min-width:140px">${esc(s.name)}</b><label class="small mut" style="margin:0">départ</label><input name="dep_${esc(s.id)}" value="${esc(c.sites[s.id]?.departTime ?? '11h')}" style="width:80px"><label class="small mut" style="margin:0">arrivée</label><input name="arr_${esc(s.id)}" value="${esc(c.sites[s.id]?.arriveTime ?? '16h')}" style="width:80px"></div>`).join('')}
       <p class="mut small">Heures habituelles de départ et d’arrivée des voyageurs, reprises dans les SMS.</p></div>
     ${props.length ? `<div class="card"><h2 style="margin-top:0">Libellés courts des logements</h2>
       ${props.map(([id, p]) => `<div class="row" style="gap:8px;align-items:center;margin:6px 0"><span style="min-width:180px">${esc(p.name || `Logement ${id}`)}</span><input name="label_${esc(id)}" maxlength="30" value="${esc(c.labels[id] ?? '')}" placeholder="${esc(p.name || '')}" style="max-width:220px"></div>`).join('')}
@@ -354,7 +354,7 @@ async function postSettings(env, ctx, form) {
   const config = await loadConfig(env);
   const [h, m] = String(form.get('sendAt') ?? '18:00').split(':').map(Number);
   const sites = {};
-  for (const s of config.sites) sites[s.id] = { departTime: normTime(form.get(`dep_${s.id}`)) || '10h', arriveTime: normTime(form.get(`arr_${s.id}`)) || '16h' };
+  for (const s of config.sites) sites[s.id] = { departTime: normTime(form.get(`dep_${s.id}`)) || '11h', arriveTime: normTime(form.get(`arr_${s.id}`)) || '16h' };
   const labels = {};
   for (const id of Object.keys(config.properties)) {
     const l = String(form.get(`label_${id}`) ?? '').trim();
