@@ -907,6 +907,69 @@ describe('ménage : rappels SMS et alertes', () => {
     expect(mails().some((m) => /non délivré/.test(m.textContent))).toBe(false);
   });
 
+  it('jamais de nouvel SMS après un redémarrage, une mise à jour ou un changement de réglage', async () => {
+    const { FileStore } = await import('../src/store.js');
+    const file = `/tmp/ll-restart-${process.pid}-${Date.now()}.json`;
+    const base = cleanEnv();
+    let st = new FileStore(file, { delayMs: 1 });
+    for (const [k, v] of base.STATE.data) await st.put(k, v);
+    await processCleaning({ ...base, STATE: st }, at('2026-12-04T06:00:00Z')); // matin de la rotation
+    st.flush();
+    expect(sms()).toHaveLength(1);
+    for (let i = 0; i < 3; i += 1) { // redémarrages
+      st = new FileStore(file, { delayMs: 1 });
+      await processCleaning({ ...base, STATE: st }, at(`2026-12-04T0${7 + i}:00:00Z`));
+      st.flush();
+    }
+    expect(sms()).toHaveLength(1);
+    // Ancienne version du module : empreinte d'un autre format, pas de numéro mémorisé
+    const recKey = [...st.data.keys()].find((k) => k.startsWith('cleaning:rem:'));
+    const rec = await st.get(recKey, 'json');
+    await st.put(recKey, JSON.stringify({ ...rec, hash: 'ancienne', hashV: undefined, phone: undefined }));
+    await processCleaning({ ...base, STATE: st }, at('2026-12-04T09:30:00Z'));
+    expect(sms()).toHaveLength(1);
+    // Réglages : horaires et libellés modifiés
+    const cfg = JSON.parse(await st.get('config'));
+    cfg.cleaning = { ...cfg.cleaning, sites: { pins: { departTime: '10h', arriveTime: '17h' } }, labels: { 10: 'Autre nom' } };
+    await st.put('config', JSON.stringify(cfg));
+    await processCleaning({ ...base, STATE: st }, at('2026-12-04T10:00:00Z'));
+    expect(sms()).toHaveLength(1);
+  });
+
+  it('intervenant recréé avec le même numéro : pas de nouvel SMS', async () => {
+    const e = cleanEnv();
+    await processCleaning(e, PARIS_18H05);
+    e.STATE.data.set('cleaning:staff', JSON.stringify([{ ...HOLDER, id: 'nouveau' }, BACKUP]));
+    await processCleaning(e, at('2026-12-03T17:30:00Z'));
+    expect(sms()).toHaveLength(1);
+  });
+
+  it('traitements simultanés : un seul SMS', async () => {
+    const e = cleanEnv();
+    await Promise.all([processCleaning(e, PARIS_18H05), processCleaning(e, PARIS_18H05), processCleaning(e, PARIS_18H05)]);
+    expect(sms()).toHaveLength(1);
+  });
+
+  it('changements en rafale : au plus un SMS par heure, 3 par jour, puis alerte', async () => {
+    const e = cleanEnv();
+    await processCleaning(e, PARIS_18H05);
+    const bump = async (adults, iso) => {
+      bookings[1] = raw(2, '2026-12-04', '2026-12-06', { adults });
+      await runPipeline(e, { now: at(iso), dryRun: true }).catch(() => {});
+      return processCleaning(e, at(iso));
+    };
+    await bump(5, '2026-12-03T17:20:00Z'); // moins d'une heure après le rappel : attend
+    expect(sms()).toHaveLength(1);
+    await bump(5, '2026-12-03T19:10:00Z');
+    expect(sms()).toHaveLength(2);
+    await bump(6, '2026-12-03T20:15:00Z');
+    expect(sms()).toHaveLength(3);
+    calls.length = 0;
+    await bump(7, '2026-12-03T21:20:00Z'); // 4e : bloqué, gérant prévenu
+    expect(sms()).toHaveLength(0);
+    expect(mails().some((m) => /3 SMS lui ont déjà été envoyés/.test(m.textContent))).toBe(true);
+  });
+
   it('mode désactivé : aucun SMS', async () => {
     const e = cleanEnv({ mode: 'off' });
     await processCleaning(e, PARIS_18H05);

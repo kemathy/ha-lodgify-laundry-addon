@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.2.1
+
+Correctif important (rappels SMS du ménage envoyés plusieurs fois) :
+
+- L’empreinte d’un rappel ne tient plus compte des réglages (libellés, horaires, modèles) : mettre à jour le module ou changer un réglage ne renvoie plus de SMS. Seul un vrai changement (réservation, arrivée, voyageurs, lits) en déclenche un. Les rappels déjà envoyés par une version précédente sont repris sans SMS.
+- Pas de nouvel SMS si le même numéro a déjà été prévenu pour les mêmes rotations (intervenant supprimé puis recréé).
+- Au plus un SMS de changement par heure et 3 SMS par intervenant et par jour ; au-delà, alerte au gérant.
+- Un seul traitement ménage à la fois (passage horaire, minuterie, actions de l’interface) : plus de doublon possible.
+
 ## 3.2.0
 
 - **SMS exceptionnel** : assistant pas à pas (sujet → destinataire → message → confirmation) pour envoyer un SMS à tout moment, lié à une rotation de ménage, un ramassage, un retour attendu, ou libre. Destinataire proposé selon le sujet, numéro visible et modifiable pour cet envoi seulement, texte prérempli et modifiable avec compteur. Accessible depuis Aujourd’hui, le Journal, la palette, les rotations, la vue Lots et le détail d’un ramassage.

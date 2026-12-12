@@ -4,7 +4,7 @@
 
 import { brevo, brevoErrorText, loadState, logSent, refreshDeliveries, sendMail } from './app.js';
 import {
-  assignRotations, computeRotations, groupByStaff, maskPhone, normalizeStaff, normalizeUnavail,
+  HASH_VERSION, assignRotations, computeRotations, groupByStaff, maskPhone, normalizeStaff, normalizeUnavail,
   reminderHash, sendMinutes, smsFor,
 } from './cleaning.js';
 import { haAvailable, haEvent, haNotify, haState } from './homeassistant.js';
@@ -18,6 +18,11 @@ const ONCE_PREFIX = 'cleaning:once:';
 const SMS_TTL = 365 * 86400; // historique des SMS : 12 mois
 const MAX_ATTEMPTS = 3;
 const RETRY_MS = 10 * 60 * 1000;
+const CHANGE_GAP_MS = 60 * 60 * 1000; // au plus un SMS de changement par heure et par intervenant
+const MAX_PER_DAY = 3; // au-delà : plus d'envoi automatique, alerte au gérant
+
+// Un seul traitement à la fois (passage horaire, minuterie et actions de l'interface)
+let chain = Promise.resolve();
 
 // --- Stockage -----------------------------------------------------------------------
 
@@ -146,7 +151,13 @@ const daysBetween = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.pa
  * annulations après envoi, nouveaux essais, alertes, capteurs et ping du soir.
  * @param opts.force { date, staffId } renvoie ce rappel tout de suite
  */
-export async function processCleaning(env, now = new Date(), { state: given = null, force = null } = {}) {
+export function processCleaning(env, now = new Date(), opts = {}) {
+  const run = chain.then(() => processCleaningNow(env, now, opts));
+  chain = run.catch(() => {});
+  return run;
+}
+
+async function processCleaningNow(env, now = new Date(), { state: given = null, force = null } = {}) {
   // Réservations du dernier passage horaire (pas d'appel Lodgify en plus toutes les 10 minutes)
   const state = given ?? await loadState(env, now, { maxAgeMs: 70 * 60 * 1000 });
   const { config, today } = state;
@@ -158,7 +169,7 @@ export async function processCleaning(env, now = new Date(), { state: given = nu
   const staffById = new Map(view.staff.map((s) => [s.id, s]));
   const tomorrow = addDays(today, 1);
   const nowMin = minutesIn(tz, now);
-  const out = { sent: [], failed: [], cancelled: [], uncovered: [] };
+  const out = { sent: [], failed: [], cancelled: [], uncovered: [], capped: [] };
 
   const attempt = async (rec, kind, rots) => {
     const staff = staffById.get(rec.staffId);
@@ -167,7 +178,7 @@ export async function processCleaning(env, now = new Date(), { state: given = nu
     if (c.mode === 'test') text = `[TEST ${staff?.name ?? 'intervenant supprime'}] ${text}`;
     try {
       const { messageId, logKey } = await sendSms(env, c, { to, text, staff, date: rec.date, kind });
-      Object.assign(rec, { status: kind === 'cancel' ? 'cancelled' : 'sent', sentAt: new Date(now).toISOString(), messageId, logKey, attempts: 0, error: '', everSent: true, test: c.mode === 'test', text });
+      Object.assign(rec, { status: kind === 'cancel' ? 'cancelled' : 'sent', sentAt: new Date(now).toISOString(), messageId, logKey, attempts: 0, error: '', everSent: true, test: c.mode === 'test', text, phone: to, count: (rec.count ?? 0) + 1 });
       out[kind === 'cancel' ? 'cancelled' : 'sent'].push(rec);
     } catch (err) {
       rec.attempts = (rec.attempts ?? 0) + 1;
@@ -192,13 +203,36 @@ export async function processCleaning(env, now = new Date(), { state: given = nu
         const forced = force && force.date === date && force.staffId === staffId;
         if (!due && !forced) continue;
         const hash = reminderHash(rots);
-        let rec = view.reminders.get(`${date}:${staffId}`);
+        const key = `${date}:${staffId}`;
+        let rec = view.reminders.get(key);
+        const phone = c.mode === 'test' ? c.managerPhone : staffById.get(staffId)?.phone;
+        // Empreinte d'une ancienne version du module : mise à jour sans SMS
+        if (rec?.status === 'sent' && rec.hashV !== HASH_VERSION && !forced) {
+          await saveRem(env, { ...rec, hash, hashV: HASH_VERSION, keys: rots.map((r) => r.key), labels: rots.map((r) => r.label) });
+          continue;
+        }
+        // Même numéro déjà prévenu pour ces rotations (intervenant recréé, doublon) : pas de nouvel SMS
+        if (!rec && !forced) {
+          const twin = [...view.reminders.values()].find((x) => x.date === date && x.status === 'sent' && x.phone && x.phone === phone && x.hash === hash);
+          if (twin) {
+            await saveRem(env, { ...twin, staffId, adoptedFrom: twin.staffId });
+            continue;
+          }
+        }
         if (forced && rec) rec = { ...rec, status: 'pending', attempts: 0, lastAttempt: null };
         if (rec?.status === 'sent' && rec.hash === hash) continue;
         if (rec?.status === 'failed' && rec.hash === hash && !forced) continue;
-        if (rec && rec.hash !== hash) rec = { ...rec, status: 'pending', attempts: 0, lastAttempt: null };
+        if (rec && rec.hash !== hash) {
+          // Changement après un envoi : pas plus d'un SMS par heure, et 3 par jour au maximum
+          if (!forced && rec.sentAt && now - new Date(rec.sentAt) < CHANGE_GAP_MS) continue;
+          if (!forced && (rec.count ?? 1) >= MAX_PER_DAY) {
+            if (await once(env, `cap:${key}`, 3 * 86400)) out.capped.push({ ...rec, staffId });
+            continue;
+          }
+          rec = { ...rec, status: 'pending', attempts: 0, lastAttempt: null };
+        }
         if (!forced && waiting(rec)) continue;
-        const next = { date, staffId, ...(rec ?? {}), keys: rots.map((r) => r.key), labels: rots.map((r) => r.label), hash, status: 'pending' };
+        const next = { date, staffId, ...(rec ?? {}), keys: rots.map((r) => r.key), labels: rots.map((r) => r.label), hash, hashV: HASH_VERSION, phone, status: 'pending' };
         await attempt(next, rec?.everSent ? 'change' : 'reminder', rots);
       }
       // Rappel déjà envoyé, mais l'intervenant n'a plus rien ce jour-là : annulation
@@ -234,6 +268,10 @@ export async function processCleaning(env, now = new Date(), { state: given = nu
     if (!await once(env, `undelivered:${rec.date}:${rec.staffId}:${rec.messageId}`)) continue;
     const s = staffById.get(rec.staffId);
     messages.push(`SMS de rappel non délivré à ${s?.name ?? 'un intervenant'} pour le ${formatDay(rec.date)} (${rec.delivery.label.toLowerCase()}). Préviens-le à la main.`);
+  }
+  for (const rec of out.capped) {
+    const s = staffById.get(rec.staffId);
+    messages.push(`Le ménage du ${formatDay(rec.date)} a encore changé pour ${s?.name ?? 'un intervenant'}, mais ${MAX_PER_DAY} SMS lui ont déjà été envoyés pour ce jour : préviens-le à la main (ou « Renvoyer » dans l’onglet Ménage).`);
   }
   for (const rec of out.failed) {
     const s = staffById.get(rec.staffId);

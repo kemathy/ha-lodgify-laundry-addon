@@ -293,9 +293,17 @@ export function smsFor(rotations, { cleaning, today, kind = 'reminder', staffNam
   return cleaning.ascii ? toSmsAscii(text) : text;
 }
 
-/** Empreinte du contenu d'un rappel : change si une rotation du jour change. */
+/** Version de l'empreinte : une empreinte d'une autre version est mise à jour sans SMS. */
+export const HASH_VERSION = 2;
+
+/**
+ * Empreinte de ce qui compte pour l'intervenant : les réservations concernées, l'arrivée
+ * suivante (date, même jour ou non), le nombre de voyageurs et les lits. Les libellés,
+ * horaires et modèles de SMS (réglages) n'en font pas partie : les modifier, ou mettre à
+ * jour le module, ne renvoie jamais de SMS.
+ */
 export function reminderHash(rotations) {
-  const s = rotations.map((r) => [r.key, r.label, r.departTime, r.next?.arrival ?? '', r.next?.sameDay ? r.next.arriveTime : '', r.next?.guests ?? '', bedsShort(r.next?.setup)].join('|')).sort().join('#');
+  const s = rotations.map((r) => [r.key, r.next?.arrival ?? '', r.next?.sameDay ? 1 : 0, r.next?.guests ?? '', bedsShort(r.next?.setup)].join('|')).sort().join('#');
   let h = 2166136261;
   for (let i = 0; i < s.length; i += 1) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
   return (h >>> 0).toString(16).padStart(8, '0');

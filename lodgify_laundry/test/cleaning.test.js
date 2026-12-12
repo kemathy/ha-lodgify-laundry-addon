@@ -113,7 +113,8 @@ describe('SMS', () => {
     const g = groupByStaff(assigned, '2027-01-12').get('a');
     const h = reminderHash(g);
     expect(reminderHash([...g])).toBe(h);
-    expect(reminderHash([{ ...g[0], departTime: '10h' }, g[1]])).not.toBe(h);
+    expect(reminderHash([{ ...g[0], departTime: '10h', label: 'Autre' }, g[1]])).toBe(h); // réglages : pas de nouvel SMS
+    expect(reminderHash([{ ...g[0], next: { ...g[0].next, guests: 9 } }, g[1]])).not.toBe(h);
     expect(reminderHash([g[0]])).not.toBe(h);
   });
 });

@@ -410,7 +410,10 @@ pas de raison médicale.
 - Si une rotation change après l'envoi (dates, voyageurs, intervenant, absence
   saisie après coup), un SMS de **changement** part ; si l'intervenant n'a plus
   rien ce jour-là (réservation annulée, remplacé), un SMS d'**annulation**.
-- Un rappel envoyé n'est jamais renvoyé après un redémarrage.
+- Un rappel envoyé n'est jamais renvoyé après un redémarrage, une mise à jour du
+  module ou un changement de réglage (libellés, horaires, modèles) : seul un vrai
+  changement de la rotation déclenche un SMS de changement, au plus un par heure
+  et 3 par intervenant et par jour (au-delà, tu es alerté pour prévenir à la main).
 - En cas d'échec, 3 essais espacés de 10 minutes, puis alerte.
 - Remise suivie chez Brevo comme pour la blanchisserie : l'état du SMS passe à
   « délivré » ou « non délivré » dans les Rotations (touche-le pour le Suivi
