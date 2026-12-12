@@ -953,6 +953,19 @@ describe('ménage : interface', () => {
     expect(html).toContain('Auto (Alice Fictive)');
     expect(html).toContain('arrivée 16h'); // départ et arrivée le même jour
 
+    // Visibles aussi sur Aujourd'hui et dans le Planning (liste, semaine, frise)
+    html = await (await get(e, '/')).text();
+    expect(html).toContain('Ménages · 7 jours');
+    expect(html).toContain('Alice Fictive');
+    html = await (await get(e, '/planning?vue=liste')).text();
+    expect(html).toMatch(/Ménage · G[iî]te Test · Alice Fictive · arrivée 16h le même jour/);
+    html = await (await get(e, '/planning?vue=semaine&jour=2026-12-04')).text();
+    expect(html).toMatch(/Ménage · G[iî]te Test · Alice Fictive/);
+    html = await (await get(e, '/planning?vue=frise')).text();
+    expect(html).toContain('font-weight="600">Ménage</text>');
+    html = await (await get(e, '/planning?vue=liste&voir=ramassages')).text();
+    expect(html).not.toMatch(/Ménage · G[iî]te Test/);
+
     // Affectation manuelle puis retour en automatique
     await post(e, `/menage/affecter?key=${encodeURIComponent('1:2026-12-04')}`, { staff: bruno.id });
     expect(JSON.parse(e.STATE.data.get('cleaning:manual'))['1:2026-12-04'].staffId).toBe(bruno.id);

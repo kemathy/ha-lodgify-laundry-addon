@@ -283,6 +283,20 @@ function awaitingHtml(state) {
     <span class="go mut">${icon('arrow', 18)}</span></a>`).join('')}</div>`;
 }
 
+/** Aujourd'hui : ménages des 7 prochains jours (intervenant, arrivée le même jour, état du SMS). */
+function cleaningHtml(state, staffCount) {
+  const end = addDays(state.today, 7);
+  const list = (state.cleaningRots ?? []).filter((r) => r.date <= end);
+  if (!list.length && !staffCount) return '';
+  const multi = state.plans.length > 1;
+  const rows = list.map((r) => `<a class="pk" href="/menage">
+    ${dateBox(r.date, state.today)}<div class="grow"><div class="row"><b>${esc(r.label)}${multi && r.siteName !== r.label ? ` · ${esc(r.siteName)}` : ''}</b>${r.covered ? chip(rotTone(r), 'broom', r.staffName, r.warning || '') : chip('bad', 'alert', 'personne')}${r.priority ? chip('warn', 'clock', `arrivée ${r.next.arriveTime}`, 'Arrivée le jour du départ', 'même jour') : ''}${r.staffId && r.sms && r.sms.short !== 'off' ? chip(r.sms.tone, r.sms.tone === 'ok' ? 'check' : r.sms.tone === 'bad' ? 'alert' : 'send', `SMS ${r.sms.label}`, '', r.sms.short) : ''}</div>
+    <div class="meta">Départ ${esc(r.departTime)}${r.next ? (r.next.sameDay ? ` · arrivée ${esc(r.next.arriveTime)} · ${r.next.guests} pers.` : ` · arrivée suivante le ${esc(formatDay(r.next.arrival))} · ${r.next.guests} pers.`) : ' · pas d’arrivée prévue'}</div></div>
+    <span class="go mut">${icon('arrow', 18)}</span></a>`).join('');
+  return `<div class="row between" style="margin-top:22px"><h2 style="margin:0">Ménages · 7 jours</h2><a class="btn small ghost" href="/menage">${icon('broom', 16)}Ménage</a></div>
+    <div class="card flat plist" style="margin-top:10px">${rows || '<div class="pk"><span></span><span class="mut">Aucun départ dans les 7 jours.</span></div>'}</div>`;
+}
+
 function minProjection(state, horizon = 14) {
   // Article le plus tendu sur la période : plus faible marge au-dessus de la réserve
   const labels = Object.fromEntries(state.config.items.map((i) => [i.key, i.label]));
@@ -323,8 +337,11 @@ async function pageState(env, ctx) {
   }
   const items = actionItems(state, lastRun, acks);
   // Ménage : rotations sans intervenant dans l'horizon d'alerte
+  let cleaningStaff = 0;
   try {
     const cv = await cleaningView(env, state);
+    state.cleaningRots = cv.rotations;
+    cleaningStaff = cv.staff.length;
     const lim = addDays(today, config.cleaning.alertDays);
     const unc = cv.rotations.filter((r) => !r.covered && r.date <= lim);
     if (unc.length && (cv.staff.length || config.cleaning.mode !== 'off')) {
@@ -365,6 +382,7 @@ async function pageState(env, ctx) {
     <div class="kpi"><span>Dernier envoi</span><b style="font-size:16px">${lastMail ? esc(dt(lastMail.at, tz)) : '—'}</b><small>${lastMail ? `${esc(lastMail.kind)} · ${esc(lastMail.subject)}` : 'aucun mail envoyé'}</small></div>
   </div>
   ${awaitingHtml(state)}
+  ${cleaningHtml(state, cleaningStaff)}
   <div class="row between" style="margin-top:22px"><h2 style="margin:0">Prochains ramassages · 14 jours</h2><a class="btn small ghost" href="/planning">${icon('planning', 16)}Planning</a></div>
   <div class="card flat plist" style="margin-top:10px">${soon.length ? soon.map(row).join('') : '<div class="pk"><span></span><span class="mut">Aucun ramassage dans les 14 jours.</span></div>'}</div>
   ${later.length ? `<details><summary>Plus tard (${later.length})</summary><div class="card flat plist" style="margin-top:10px">${later.map(row).join('')}</div></details>` : ''}`;
@@ -1026,7 +1044,9 @@ function planningSvg(state, windows, start, span, pendingSet, show = new Set(DEF
     const propRows = props.length;
     const bandH = 30;
     const items = show.has('stock') ? config.items : [];
-    const blockH = 26 + propRows * 34 + 44 + 10 + items.length * bandH;
+    const rots = show.has('menage') ? (state.cleaningRots ?? []).filter((r) => r.siteId === site.id && r.date >= start && r.date < end) : [];
+    const menageH = show.has('menage') && (state.cleaningRots ?? []).some((r) => r.siteId === site.id) ? 34 : 0;
+    const blockH = 26 + propRows * 34 + menageH + 44 + 10 + items.length * bandH;
     // Fond : jours non ouvrés, indisponibilités
     dates.forEach((d, i) => {
       const closed = closureOn(d, plan.rules);
@@ -1047,6 +1067,20 @@ function planningSvg(state, windows, start, span, pendingSet, show = new Set(DEF
       }
       for (const st of show.has('lits') ? plan.stays.filter((v) => v.propertyId === String(prop.id) && v.prepDate >= start && v.prepDate < end && v.prepDate !== v.arrival) : []) {
         parts.push(`<g><title>${esc(`Lits préparés le ${formatDay(st.prepDate)} pour la réservation ${st.id}`)}</title><circle cx="${x(st.prepDate) + W / 2}" cy="${y + 17}" r="4" fill="var(--ll-card)" stroke="var(--ll-muted)" stroke-width="2"/></g>`);
+      }
+      y += 34;
+    }
+    // Ligne ménage : une pastille par rotation (initiale de l'intervenant, « ! » si personne)
+    if (menageH) {
+      parts.push(`<line x1="0" x2="${width}" y1="${y}" y2="${y}" stroke="var(--ll-line)"/><text x="12" y="${y + 21}" font-weight="600">Ménage</text>`);
+      for (const r of rots) {
+        const cx = x(r.date) + W / 2;
+        const tone = rotTone(r);
+        const label = r.covered ? (W >= 56 ? firstName(r.staffName).slice(0, 7) : firstName(r.staffName).charAt(0)) : '!';
+        const pw = Math.max(22, Math.min(W - 6, 70));
+        parts.push(`<a href="/menage" aria-label="${esc(rotText(r))}"><title>${esc(`${formatDay(r.date)} · ${rotText(r)}`)}</title>
+          <rect x="${cx - pw / 2}" y="${y + 6}" width="${pw}" height="22" rx="11" fill="${toneFill[tone]}" stroke="${toneColor[tone]}" stroke-width="${r.priority ? 2.5 : 1.5}"/>
+          <text x="${cx}" y="${y + 21}" text-anchor="middle" fill="${toneColor[tone]}" font-weight="700">${esc(label)}</text></a>`);
       }
       y += 34;
     }
@@ -1113,6 +1147,7 @@ function planningSvg(state, windows, start, span, pendingSet, show = new Set(DEF
 }
 
 const LEGEND = `<div class="legend"><span><i style="background:var(--t-info-bg);border:1px solid var(--t-info-fg);border-radius:6px"></i>séjour</span>
+  <span><i style="background:var(--t-ok-bg);border:1px solid var(--t-ok-fg);border-radius:6px"></i>ménage (initiale de l’intervenant, « ! » : personne)</span>
   <span><i style="border:2px solid var(--ll-muted);border-radius:50%;width:10px"></i>lits préparés</span>
   <span><i style="background:var(--t-warn-bg);border:1px solid var(--t-warn-fg);border-radius:6px"></i>ramassage à annoncer</span>
   <span><i style="background:var(--t-info-bg);border:1px solid var(--t-info-fg);border-radius:6px"></i>annoncé</span>
@@ -1127,6 +1162,7 @@ const FILTERS = [
   ['alertes', 'Alertes', 'alert', true],
   ['sejours', 'Séjours', 'home', false],
   ['lits', 'Lits préparés', 'shirt', false],
+  ['menage', 'Ménage', 'broom', true],
 ];
 const DEFAULT_SHOW = FILTERS.filter((f) => f[3]).map((f) => f[0]);
 
@@ -1136,7 +1172,23 @@ const pickupHref = (siteId, anchor) => `/ramassage?site=${encodeURIComponent(sit
 const SHORT_STATE = { 'À annoncer': 'à annoncer', Annoncé: 'annoncé', 'Correctif en attente': 'correctif', 'Géré à la main': 'à la main', 'Annulation à envoyer': 'annulation' };
 const dm = (d) => `${Number(d.slice(8))}/${Number(d.slice(5, 7))}`;
 
-function dayEvents(plan, d, items, today, show = new Set(DEFAULT_SHOW)) {
+/** Rotations de ménage d'un lieu pour un jour (calculées une fois par page). */
+const rotationsOf = (state, siteId, date) => (state.cleaningRots ?? []).filter((r) => r.siteId === siteId && r.date === date);
+const firstName = (n) => String(n ?? '').split(/\s+/)[0];
+const rotTone = (r) => (!r.covered || r.sms?.tone === 'bad' ? 'bad' : r.warning ? 'warn' : 'ok');
+const rotText = (r) => `Ménage · ${r.label} · ${r.staffName || 'personne'}${r.priority ? ` · arrivée ${r.next.arriveTime} le même jour` : ''}${r.staffId && r.sms && r.sms.short !== 'off' ? ` · SMS ${r.sms.label}` : ''}`;
+
+/** Charge les rotations de ménage dans l'état (sans bloquer la page si le module n'est pas configuré). */
+async function withCleaning(env, state) {
+  try {
+    state.cleaningRots = (await cleaningView(env, state)).rotations;
+  } catch {
+    state.cleaningRots = [];
+  }
+  return state;
+}
+
+function dayEvents(plan, d, items, today, show = new Set(DEFAULT_SHOW), state = null) {
   // Libellé complet (ordinateur) et libellé compact avec pictogramme (téléphone)
   const tag = (tone, ic, text, title = '', href = '', short = '') => {
     const c = chip(tone, ic, text, title, short);
@@ -1168,6 +1220,11 @@ function dayEvents(plan, d, items, today, show = new Set(DEFAULT_SHOW)) {
     for (const st of d.arrivals) ev.push(tag('info', 'home', `Arrivée${plan.multi ? ` ${st.propertyName}` : ''} · ${st.setup.guests} pers.${st.setup.assumed ? ' ?' : ''}`, '', '', `${st.setup.guests}${st.setup.assumed ? ' ?' : ''} pers.`));
   }
   if (show.has('lits') && d.preps.length) ev.push(tag('neutral', 'shirt', 'Lits préparés', itemLines(d.prepItems, items).join(', '), '', 'lits'));
+  if (show.has('menage') && state) {
+    for (const r of rotationsOf(state, sid, d.date)) {
+      ev.push(`<a href="/menage" class="chiplink">${chip(rotTone(r), 'broom', rotText(r), '', `${firstName(r.staffName) || 'personne'}${r.priority ? ' · prio' : ''}`)}</a>`);
+    }
+  }
   const closedDay = closureOn(d.date, plan.rules);
   if (closedDay && (d.date === today || closedDay.from === d.date)) ev.push(tag('warn', 'pause', `Blanchisserie indisponible jusqu’au ${formatDay(closedDay.to)}${closedDay.label ? ` (${closedDay.label})` : ''}`, '', '', `fermée → ${dm(closedDay.to)}`));
   if (show.has('alertes')) {
@@ -1185,6 +1242,7 @@ async function pageTimeline(env, ctx) {
   const state = await loadState(env).catch((err) => ({ error: err }));
   if (state.error) return page(ctx, 'Planning', `<div class="head"><h1>Planning</h1>${refreshButton('/planning')}</div><div class="card t-bad">${esc(lodgifyErrorText(state.error.message))}</div>`);
   const { plans, today, config, registry } = state;
+  await withCleaning(env, state);
   if (!plans.length) return page(ctx, 'Planning', '<div class="head"><h1>Planning</h1></div><div class="card mut">Aucun lieu configuré.</div>');
   const q = ctx.url.searchParams;
   const span0 = SPANS.includes(Number(q.get('jours'))) ? Number(q.get('jours')) : 14;
@@ -1242,7 +1300,7 @@ async function pageTimeline(env, ctx) {
     content = weekHtml(state, windows, start, q.get('jour'), show, items, link);
   } else if (view === 'liste') {
     content = windows.map(({ plan, days }) => `${plans.length > 1 ? `<h2>${esc(plan.site.name)}</h2>` : ''}<div class="card flat daylist">${days.map((d) => {
-      const ev = dayEvents(plan, d, items, today, show);
+      const ev = dayEvents(plan, d, items, today, show, state);
       if (!ev.length && d.date !== today) return '';
       return `<div class="day">${dateBox(d.date, today)}<div class="grow ev">${ev.join('') || '<span class="mut">Rien de prévu</span>'}</div></div>`;
     }).join('')}</div>`).join('');
@@ -1251,7 +1309,7 @@ async function pageTimeline(env, ctx) {
       const reserve = plan.stockNow.reserve;
       const rows = days.map((d) => {
         const cells = items.map((i) => { const v = d.clean[i.key] ?? 0; return `<td class="n ${v < 0 ? 'negc' : v < (reserve[i.key] ?? 0) ? 'lowc' : ''}">${v}</td>`; }).join('');
-        return `<tr><td style="white-space:nowrap"><b>${dow(d.date)} ${Number(d.date.slice(8))}/${Number(d.date.slice(5, 7))}</b></td><td><div class="ev row" style="gap:4px">${dayEvents(plan, d, items, today, show).join('')}</div></td>${show.has('stock') ? cells : ''}</tr>`;
+        return `<tr><td style="white-space:nowrap"><b>${dow(d.date)} ${Number(d.date.slice(8))}/${Number(d.date.slice(5, 7))}</b></td><td><div class="ev row" style="gap:4px">${dayEvents(plan, d, items, today, show, state).join('')}</div></td>${show.has('stock') ? cells : ''}</tr>`;
       }).join('');
       return `${plans.length > 1 ? `<h2>${esc(plan.site.name)}</h2>` : ''}<div class="card flat scroll"><table><tr><th>Jour</th><th>Événements</th>${show.has('stock') ? items.map((i) => `<th class="n" title="${esc(i.label)}">${esc(i.label.length > 10 ? `${i.label.slice(0, 9)}…` : i.label)}</th>`).join('') : ''}</tr>${rows}</table></div>`;
     }).join('') + '<p class="mut small">Chiffres : stock propre en fin de journée. Orange : sous la réserve. Rouge : manque.</p>';
@@ -1410,6 +1468,7 @@ function weekHtml(state, windows, start, selected, show, items, link) {
       if (show.has('annonces') && d.announces.length) dots.add('a');
       if (show.has('alertes') && d.alerts.length) dots.add('r');
       if (show.has('sejours') && (d.arrivals.length || d.departures.length)) dots.add('n');
+      if (show.has('menage') && rotationsOf(state, plan.site.id, date).length) dots.add(rotationsOf(state, plan.site.id, date).some((r) => !r.covered) ? 'r' : 'm');
       if (closureOn(date, plan.rules)) dots.add('c');
     }
     return [...dots];
@@ -1439,13 +1498,19 @@ function weekHtml(state, windows, start, selected, show, items, link) {
       for (const st of d.arrivals) row('info', 'home', `Arrivée · ${st.setup.guests} pers.${st.setup.assumed ? ' (inconnu)' : ''}`, `${tag}${st.propertyName}`, '');
     }
     if (show.has('lits') && d.preps.length) row('neutral', 'shirt', 'Lits préparés', `${tag}${d.preps.map((x) => x.propertyName).join(', ')}`, '');
+    if (show.has('menage')) {
+      for (const r of rotationsOf(state, sid, sel)) {
+        const inner = `<span class="tile t-${rotTone(r)}">${icon('broom', 18)}</span><div class="grow"><b>${esc(`Ménage · ${r.label} · ${r.staffName || 'personne'}`)}</b><small>${esc(`${tag}départ ${r.departTime}${r.next ? (r.next.sameDay ? ` · arrivée ${r.next.arriveTime} (${r.next.guests} pers.)` : ` · arrivée suivante ${formatDay(r.next.arrival)}`) : ''}${r.staffId && r.sms && r.sms.short !== 'off' ? ` · SMS ${r.sms.label}` : ''}`)}</small></div><span class="mut">${icon('arrow', 16)}</span>`;
+        rows.push(`<a class="wrow" href="/menage">${inner}</a>`);
+      }
+    }
     const c = closureOn(sel, plan.rules);
     if (c) row('warn', 'pause', 'Blanchisserie indisponible', `${tag}jusqu’au ${formatDay(c.to)}${c.label ? ` · ${c.label}` : ''}`, '');
     if (show.has('alertes')) for (const a of d.alerts) row(a.level, 'alert', a.text.charAt(0).toUpperCase() + a.text.slice(1), tag.replace(/ · $/, ''), '');
   }
   return `<div class="card flat week"><div class="wk">${strip}</div>
     <div class="wdet"><h3>${esc(formatDay(sel))}</h3>${rows.join('') || '<p class="mut">Rien de prévu ce jour-là.</p>'}</div></div>
-    <div class="legend"><span><i class="k-w"></i>ramassage</span><span><i class="k-o"></i>retour</span><span><i class="k-i"></i>retour limite</span><span><i class="k-a"></i>annonce</span><span><i class="k-c"></i>indisponible</span><span><i class="k-r"></i>alerte</span></div>
+    <div class="legend"><span><i class="k-w"></i>ramassage</span><span><i class="k-o"></i>retour</span><span><i class="k-i"></i>retour limite</span><span><i class="k-a"></i>annonce</span><span><i class="k-m"></i>ménage</span><span><i class="k-c"></i>indisponible</span><span><i class="k-r"></i>alerte</span></div>
     <script>(function(){var w=document.querySelector('.wk'),x=null;if(!w)return;w.addEventListener('touchstart',function(e){x=e.touches[0].clientX;},{passive:true});
       w.addEventListener('touchend',function(e){if(x===null)return;var dx=e.changedTouches[0].clientX-x;x=null;if(Math.abs(dx)>50){var k=document.querySelector('[data-key="'+(dx<0?'ArrowRight':'ArrowLeft')+'"]');if(k)k.click();}});})();</script>`;
 }

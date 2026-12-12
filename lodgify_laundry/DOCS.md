@@ -359,6 +359,12 @@ tâches Lodgify restent la référence pour le reste (photos de fin de ménage).
 
 ![Ménage](https://raw.githubusercontent.com/kemathy/ha-lodgify-laundry-addon/main/docs/captures/menage.png)
 
+Les ménages apparaissent aussi sur **Aujourd'hui** (bloc « Ménages · 7 jours » :
+intervenant, arrivée le même jour, état du SMS) et dans le **Planning** (filtre
+« Ménage » : ligne Ménage dans la frise avec l'initiale de l'intervenant ou
+« ! » si personne, pastilles et détail dans la vue Semaine, étiquettes dans
+Liste et Tableau).
+
 **Rotations** (60 prochains jours). Une rotation = un départ, calculé à partir des
 réservations Lodgify : date, logement, heure de départ, arrivée suivante
 (heure si le même jour, voyageurs, lits à préparer issus du calcul du linge),

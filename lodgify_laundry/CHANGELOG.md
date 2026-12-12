@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.1.0
+
+- Ménages visibles sur **Aujourd’hui** (bloc « Ménages · 7 jours » : intervenant, arrivée le même jour, état du SMS) et dans le **Planning** : nouveau filtre « Ménage », ligne Ménage dans la frise, pastilles et détail dans la vue Semaine, étiquettes dans Liste et Tableau.
+
 ## 3.0.2
 
 - Ménage : un numéro collé depuis les Contacts de l’iPhone était refusé (caractères invisibles, espaces ou tirets insécables, « (0) »). Seuls les chiffres et le « + » initial sont désormais retenus.
