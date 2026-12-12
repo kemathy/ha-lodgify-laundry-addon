@@ -134,11 +134,12 @@ async function postResend(env, ctx) {
 
 // --- Intervenants ---------------------------------------------------------------------
 
-async function pageStaff(env, ctx) {
+async function pageStaff(env, ctx, { draft = null, error = '' } = {}) {
   const config = await loadConfig(env);
   const data = await loadCleaningData(env, config);
   const id = ctx.url.searchParams.get('id');
-  const editing = id === 'nouveau' ? { id: '', name: '', phone: '', active: true, sites: {} } : data.staff.find((s) => s.id === id);
+  // draft : saisie renvoyée telle quelle après une erreur (rien n'est perdu)
+  const editing = draft ?? (id === 'nouveau' ? { id: '', name: '', phone: '', active: true, sites: {} } : data.staff.find((s) => s.id === id));
   const siteName = (sid) => config.sites.find((s) => s.id === sid)?.name ?? sid;
   const list = data.staff.length ? `<div class="card flat inbox">${data.staff.map((s) => {
     const roles = Object.entries(s.sites).map(([sid, r]) => `${ROLES[r.role]}${r.role === 'backup' ? ` n° ${r.order}` : ''} · ${siteName(sid)}`).join(' ; ') || 'aucun lieu';
@@ -147,10 +148,12 @@ async function pageStaff(env, ctx) {
       <div class="txt"><b>${esc(s.name)}${s.active ? '' : ' (inactif)'}</b><span>${esc(maskPhone(s.phone) || 'pas de numéro')} · ${esc(roles)}${absent ? ` · ${absent} absence(s) à venir` : ''}</span></div>
       <a class="btn small" href="/menage/intervenants?id=${esc(s.id)}">Modifier</a></div>`;
   }).join('')}</div>` : '<div class="card mut">Aucun intervenant pour l’instant.</div>';
-  const form = editing ? `<form method="post" action="/menage/intervenants?id=${esc(editing.id)}" class="card">
-      <h2 style="margin-top:0">${editing.id ? `Modifier ${esc(editing.name)}` : 'Nouvel intervenant'}</h2>
+  const isNew = !editing?.id || !data.staff.some((s) => s.id === editing.id);
+  const form = editing ? `<form method="post" action="/menage/intervenants?id=${esc(isNew ? '' : editing.id)}" class="card">
+      <h2 style="margin-top:0">${isNew ? 'Nouvel intervenant' : `Modifier ${esc(editing.name)}`}</h2>
+      ${error ? `<div class="card t-bad" style="margin:0 0 8px">${icon('alert', 16)} ${esc(error)}</div>` : ''}
       <div class="grid2"><div><label>Nom</label><input name="name" required maxlength="60" value="${esc(editing.name)}"></div>
-      <div><label>Téléphone</label><input name="phone" inputmode="tel" placeholder="06 … ou +33 …" value="${esc(displayPhone(editing.phone))}"></div></div>
+      <div><label>Téléphone</label><input name="phone" inputmode="tel" placeholder="06 … ou +33 …" value="${esc(editing.rawPhone ?? displayPhone(editing.phone))}"></div></div>
       <label class="inline"><input type="checkbox" name="active" ${editing.active ? 'checked' : ''}> Actif (peut être affecté)</label>
       <h3>Lieux couverts</h3>
       ${config.sites.map((s) => {
@@ -161,7 +164,7 @@ async function pageStaff(env, ctx) {
   }).join('')}
       <p class="mut small">Le titulaire est appelé en premier ; s’il est absent, les remplaçants dans l’ordre (1, puis 2…).</p>
       <div class="actions"><button class="primary">${icon('check', 16)}Enregistrer</button>
-      ${editing.id ? `<button formaction="/menage/intervenants/test?id=${esc(editing.id)}" title="Envoie un SMS de test à ce numéro">${icon('send', 16)}SMS de test</button>
+      ${!isNew ? `<button formaction="/menage/intervenants/test?id=${esc(editing.id)}" title="Envoie un SMS de test à ce numéro">${icon('send', 16)}SMS de test</button>
       <button class="ghost" formaction="/menage/intervenants/supprimer?id=${esc(editing.id)}" onclick="return confirm('Supprimer cet intervenant, ses absences et son numéro ?')">${icon('x', 16)}Supprimer</button>` : ''}
       <a class="btn ghost" href="/menage/intervenants">Annuler</a></div></form>` : '';
   return page(ctx, 'Intervenants', `<div class="head"><div><h1>Intervenants</h1><p class="sub">Personnes qui font le ménage, par lieu. Leurs données restent dans Home Assistant.</p></div>
@@ -179,9 +182,10 @@ async function postStaff(env, ctx, form) {
   }
   const rawPhone = String(form.get('phone') ?? '').trim();
   const phone = normPhone(rawPhone);
-  if (rawPhone && !phone) return redirect(`/menage/intervenants?id=${id}`, 'Numéro invalide : 06 12 34 56 78 ou +33 6 12 34 56 78', 'err');
-  const entry = { id, name: String(form.get('name') ?? ''), phone, active: form.get('active') === 'on', sites };
-  if (!normalizeStaff([entry]).length) return redirect('/menage/intervenants?id=nouveau', 'Nom obligatoire', 'err');
+  const entry = { id, name: String(form.get('name') ?? '').trim(), phone, active: form.get('active') === 'on', sites };
+  const again = (error) => pageStaff(env, ctx, { draft: { ...entry, rawPhone }, error });
+  if (rawPhone && !phone) return again(`Numéro non reconnu (« ${rawPhone} ») : saisis-le comme 06 12 34 56 78 ou +33 6 12 34 56 78.`);
+  if (!normalizeStaff([entry]).length) return again('Le nom est obligatoire.');
   const exists = data.staff.some((s) => s.id === id);
   await saveStaff(env, exists ? data.staff.map((s) => (s.id === id ? entry : s)) : [...data.staff, entry]);
   await saveConfig(env, config, { by: ctx.user, what: `Ménage : intervenant ${exists ? 'modifié' : 'ajouté'}` });

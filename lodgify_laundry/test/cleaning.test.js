@@ -33,6 +33,11 @@ describe('formats', () => {
     expect(normPhone('06 39 98 00 01')).toBe('+33639980001');
     expect(normPhone('0033639980001')).toBe('+33639980001');
     expect(normPhone('123')).toBe('');
+    // Copier-coller iOS : marques invisibles, espaces insécables, tirets insécables, (0)
+    expect(normPhone('\u202a+33 6 39 98 00 01\u202c')).toBe('+33639980001');
+    expect(normPhone('06\u00a039\u00a098\u00a000\u00a001')).toBe('+33639980001');
+    expect(normPhone('06\u201139\u201198\u201100\u201101')).toBe('+33639980001');
+    expect(normPhone('+33 (0)6 39 98 00 01')).toBe('+33639980001');
     expect(maskPhone('+33639980012')).toBe('+33 6 •• •• •• 12');
   });
 

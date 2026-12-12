@@ -55,7 +55,11 @@ export function normTime(v) {
 
 /** Numéro au format international (+33…), ou vide. Accepte 06 12 34 56 78. */
 export function normPhone(v) {
-  let p = String(v ?? '').replace(/[\s.\-()]/g, '');
+  // Ne garder que les chiffres et le « + » initial : espaces insécables, tirets,
+  // parenthèses et marques invisibles ajoutées par le copier-coller d'iOS disparaissent.
+  const raw = String(v ?? '').normalize('NFKC').trim();
+  let p = (/^[^\d]*\+/.test(raw) ? '+' : '') + raw.replace(/\D/g, '');
+  if (/^\+\d{2}0\d{9}$/.test(p) && p.startsWith('+33')) p = `+33${p.slice(4)}`; // +33 (0)6…
   if (/^0[1-9]\d{8}$/.test(p)) p = `+33${p.slice(1)}`;
   if (/^00\d+$/.test(p)) p = `+${p.slice(2)}`;
   return /^\+\d{8,15}$/.test(p) ? p : '';

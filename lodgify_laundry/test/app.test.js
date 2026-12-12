@@ -937,7 +937,11 @@ describe('ménage : interface', () => {
     // Ajout de deux intervenants (téléphone saisi à la française)
     expect(loc(await post(e, '/menage/intervenants', { name: 'Alice Fictive', phone: '06 39 98 00 11', active: 'on', role_pins: 'holder', order_pins: '1' }))).toMatch(/Intervenant ajouté/);
     await post(e, '/menage/intervenants', { name: 'Bruno Fictif', phone: '+33639980012', active: 'on', role_pins: 'backup', order_pins: '1' });
-    expect(loc(await post(e, '/menage/intervenants', { name: 'X', phone: '12' }))).toMatch(/Numéro invalide/);
+    const bad = await (await post(e, '/menage/intervenants', { name: 'Xavier Fictif', phone: '12', role_pins: 'backup' })).text();
+    expect(bad).toContain('Numéro non reconnu');
+    expect(bad).toContain('value="Xavier Fictif"'); // la saisie est conservée
+    expect(bad).toContain('value="12"');
+    expect(staffOf(e)).toHaveLength(2);
     const [alice, bruno] = staffOf(e);
     expect(alice).toMatchObject({ phone: '+33639980011', sites: { pins: { role: 'holder' } } });
     html = await (await get(e, '/menage/intervenants')).text();

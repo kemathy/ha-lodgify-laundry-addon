@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.0.2
+
+- Ménage : un numéro collé depuis les Contacts de l’iPhone était refusé (caractères invisibles, espaces ou tirets insécables, « (0) »). Seuls les chiffres et le « + » initial sont désormais retenus.
+- En cas d’erreur sur la fiche d’un intervenant, le formulaire reste affiché avec la saisie, au lieu de tout effacer.
+
 ## 3.0.1
 
 - Ménage : remise des SMS de rappel suivie chez Brevo (comme pour la blanchisserie). L’état passe à « délivré » ou « non délivré » dans les Rotations, avec le Suivi détaillé ; un rappel non délivré déclenche une alerte au gérant.
