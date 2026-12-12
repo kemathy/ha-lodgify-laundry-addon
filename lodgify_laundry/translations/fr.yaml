@@ -11,5 +11,8 @@ configuration:
   calendar_url:
     name: Adresse du calendrier
     description: Facultatif. Si le port du calendrier est activé (onglet Réseau), adresse locale du module, par exemple http://192.168.1.10:8100, pour s'abonner depuis un téléphone sur le réseau local.
+  healthchecks_menage_url:
+    name: Healthchecks ménage
+    description: "Facultatif. Adresse de ping healthchecks.io du rappel ménage du soir : pingée chaque soir une fois les SMS du lendemain partis (même s'il n'y en a pas). Règle le check sur une période d'un jour et une marge de 30 minutes."
 network:
   8100/tcp: Calendrier par abonnement (réseau local uniquement)

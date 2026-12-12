@@ -137,10 +137,10 @@ export function lodgifyErrorText(message) {
  * - sinon (interface, calendrier) : cache de moins de 5 min, et en cas de refus
  *   de Lodgify, dernières données connues (moins de 24 h), signalées comme anciennes.
  */
-export async function fetchLodgify(env, today, daysBack, { fresh = false, now = new Date() } = {}) {
+export async function fetchLodgify(env, today, daysBack, { fresh = false, now = new Date(), maxAgeMs = LODGIFY_CACHE_FRESH_MS } = {}) {
   const cached = await env.STATE.get(LODGIFY_CACHE_KEY, 'json').catch(() => null);
   const usable = cached && cached.today === today && cached.daysBack >= daysBack;
-  if (!fresh && usable && now - new Date(cached.fetchedAt) < LODGIFY_CACHE_FRESH_MS) return { ...cached, stale: false };
+  if (!fresh && usable && now - new Date(cached.fetchedAt) < maxAgeMs) return { ...cached, stale: false };
   try {
     const properties = await fetchProperties(env);
     const bookings = await fetchBookings(env, today, daysBack);
@@ -164,7 +164,7 @@ const BREVO_RETRY_STATUS = new Set([429, 502, 503, 504]);
  * impossible) est réessayé quelques secondes plus tard ; s'il persiste, l'erreur est
  * marquée passagère pour que le passage planifié soit refait plus tard.
  */
-async function brevo(env, path, body, method = 'POST') {
+export async function brevo(env, path, body, method = 'POST') {
   if (!env.BREVO_API_KEY) throw new Error('Brevo : clé API absente (onglet Configuration du module dans Home Assistant)');
   const base = Number(env.BREVO_RETRY_MS ?? 2000);
   for (let attempt = 1; ; attempt += 1) {
@@ -255,11 +255,11 @@ export async function sendTestMail(env, general, to, by = '') {
   return { messageId: res.messageId ?? null };
 }
 
-async function logSent(env, entry) {
+export async function logSent(env, { ttl = LOG_TTL, ...entry }) {
   const at = new Date().toISOString();
-  await env.STATE.put(`${LOG_PREFIX}${at}:${Math.random().toString(36).slice(2, 8)}`, JSON.stringify({ at, ...entry }), {
-    expirationTtl: LOG_TTL,
-  });
+  const key = `${LOG_PREFIX}${at}:${Math.random().toString(36).slice(2, 8)}`;
+  await env.STATE.put(key, JSON.stringify({ at, ...entry, ttl }), { expirationTtl: ttl });
+  return key;
 }
 
 export async function loadLog(env, limit = 30) {
@@ -310,7 +310,7 @@ export async function deliveryEvents(env, key) {
   const sms = entry.channel === 'sms';
   let events;
   if (sms) {
-    const phone = String(entry.to?.[0] ?? '').replace(/^\+/, '');
+    const phone = String(entry.trackPhone ?? entry.to?.[0] ?? '').replace(/^\+/, '');
     const data = await brevo(env, `/transactionalSMS/statistics/events?phoneNumber=${encodeURIComponent(phone)}&days=90&limit=100&sort=asc`, null, 'GET');
     events = (data.events ?? []).filter((e) => String(e.messageId) === String(entry.messageId));
   } else {
@@ -330,7 +330,7 @@ export async function deliveryEvents(env, key) {
     const final = (sms ? FINAL_SMS : FINAL_EMAIL).has(status.event);
     const age = (Date.now() - new Date(entry.at)) / 1000;
     await env.STATE.put(key, JSON.stringify({ ...entry, status, statusFinal: final, checkedAt: new Date().toISOString() }), {
-      expirationTtl: Math.max(60, Math.round(LOG_TTL - age)),
+      expirationTtl: Math.max(60, Math.round((entry.ttl ?? LOG_TTL) - age)),
     }).catch(() => {});
   }
   return { entry, events: list, status };
@@ -344,7 +344,7 @@ export async function refreshDeliveries(env, { max = 10 } = {}) {
   for (const e of todo) await deliveryEvents(env, e.key).catch((err) => console.error('Suivi Brevo :', err.message));
 }
 
-async function sendMail(env, general, { to, cc = [] }, msg, meta) {
+export async function sendMail(env, general, { to, cc = [] }, msg, meta) {
   if (!to.length) return;
   if (!general.mailFrom) throw new Error('Adresse d\'expédition non configurée (Réglages généraux)');
   const res = await brevo(env, '/smtp/email', {
@@ -442,14 +442,14 @@ export async function forgetPickups(env, keys) {
 // --- Calcul de l'état ------------------------------------------------------------------
 
 /** Tout ce qu'il faut pour planifier (et pour la page d'état). */
-export async function loadState(env, now = new Date(), { fresh = false } = {}) {
+export async function loadState(env, now = new Date(), { fresh = false, maxAgeMs } = {}) {
   const config = await loadConfig(env);
   const tz = env.TZ || 'Europe/Paris';
   const today = todayIn(tz, now);
   const hour = hourIn(tz, now);
   const daysBack = Math.max(3, ...config.sites.map((s) => s.dirtyMaxDays));
   const [lodgify, registry, adjusts] = await Promise.all([
-    fetchLodgify(env, today, daysBack, { fresh, now }),
+    fetchLodgify(env, today, daysBack, { fresh, now, ...(maxAgeMs ? { maxAgeMs } : {}) }),
     loadRegistry(env),
     Promise.all(config.sites.map((site) => loadAdjust(env, site.id))),
   ]);

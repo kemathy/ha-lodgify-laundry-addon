@@ -26,6 +26,7 @@ const env = {
   LODGIFY_API_KEY: options.lodgify_api_key || '',
   BREVO_API_KEY: options.brevo_api_key || '',
   HC_PING_URL: (options.healthchecks_url || '').replace(/\/$/, ''),
+  HC_CLEANING_URL: (options.healthchecks_menage_url || '').replace(/\/$/, ''),
   SUPERVISOR_TOKEN: process.env.SUPERVISOR_TOKEN || '',
 };
 

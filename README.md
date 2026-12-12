@@ -18,6 +18,9 @@ enregistré dans [Lodgify](https://www.lodgify.com) :
 - publie un **calendrier** pour l'intégration « Calendrier distant » ;
 - s'intègre à **Home Assistant** : notifications avec boutons d'action
   (envoyer le correctif, acquitter, linge revenu), événements et capteurs ;
+- gère le **ménage** : rotations calculées à chaque départ, intervenants
+  (titulaire, remplaçants), absences, **SMS de rappel la veille** et alertes
+  quand personne n'est disponible ;
 - envoie un signal à **healthchecks.io** à chaque passage horaire.
 
 ![Aujourd'hui](docs/captures/etat.png)

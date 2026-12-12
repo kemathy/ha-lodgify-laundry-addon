@@ -46,6 +46,8 @@ import {
   tracked,
 } from './app.js';
 import { clearCalendarCache, createToken, listTokens, revokeToken } from './calendar.js';
+import { cleaningRoute } from './uiCleaning.js';
+import { cleaningView } from './cleaningRun.js';
 import { CONFIG_NAV, chip, icon, layout, pickupChip, pickupState, sparkSvg } from './uikit.js';
 import { haAvailable, haNotify, notifyServices, resolvePanelUrl, publishSensors } from './homeassistant.js';
 import { addDays, closureOn, esc, formatDay, isLaundryDay, laundryDaysAfter, todayIn } from './linen.js';
@@ -320,6 +322,17 @@ async function pageState(env, ctx) {
   ].map(([ic, t, d, h], i) => `<div class="item"><span class="ico t-info">${icon(ic)}</span><div class="txt"><b>${i + 1}. ${t}</b><span>${d}</span></div><a class="btn small" href="${h}">Ouvrir</a></div>`).join('')}</div>`);
   }
   const items = actionItems(state, lastRun, acks);
+  // Ménage : rotations sans intervenant dans l'horizon d'alerte
+  try {
+    const cv = await cleaningView(env, state);
+    const lim = addDays(today, config.cleaning.alertDays);
+    const unc = cv.rotations.filter((r) => !r.covered && r.date <= lim);
+    if (unc.length && (cv.staff.length || config.cleaning.mode !== 'off')) {
+      items.unshift({ tone: 'bad', icon: 'broom', title: `Ménage : ${unc.length} rotation${unc.length > 1 ? 's' : ''} sans intervenant`,
+        text: unc.slice(0, 3).map((r) => `${formatDay(r.date)} · ${r.label}`).join(' ; ') + (unc.length > 3 ? '…' : ''),
+        actions: [{ label: 'Ménage', icon: 'broom', href: '/menage' }] });
+    }
+  } catch { /* module ménage indisponible : rien à afficher */ }
   // Envois récents (7 jours) que Brevo n'a pas pu remettre
   const since = Date.now() - 7 * 86400e3;
   for (const e of (await loadLog(env, 30)).filter((x) => new Date(x.at) >= since && (x.failed || x.status?.tone === 'bad'))) {
@@ -1629,7 +1642,8 @@ async function pageJournal(env, ctx) {
   const tz = env.TZ || 'Europe/Paris';
   const [log, configLog] = await Promise.all([loadLog(env), loadConfigLog(env)]);
   const kinds = { annonce: 'ok', correctif: 'info', annulation: 'warn', alerte: 'bad', test: 'neutral' };
-  const kindOf = (k) => String(k ?? '').replace(/-sms$/, '');
+  const MENAGE_KINDS = { 'menage-reminder': 'rappel ménage', 'menage-change': 'changement ménage', 'menage-cancel': 'annulation ménage', 'menage-test': 'test ménage' };
+  const kindOf = (k) => MENAGE_KINDS[k] ?? String(k ?? '').replace(/-sms$/, '');
   const sent = log.length ? log.map((e) => {
     const track = e.messageId
       ? `<a class="btn small ghost" href="/journal/suivi?k=${encodeURIComponent(e.key)}" data-drawer>${icon('clock', 14)}Suivi</a>`
@@ -1749,6 +1763,10 @@ export async function handleUi(request, env, _workerCtx, baseCtx) {
   const route = `${request.method} ${ctx.url.pathname}`;
   const form = request.method === 'POST' ? await request.formData().catch(() => new FormData()) : null;
   if (form) await clearCalendarCache(env).catch(() => {});
+  if (ctx.url.pathname.startsWith('/menage')) {
+    const res = await cleaningRoute(env, ctx, route, form);
+    if (res) return res;
+  }
   switch (route) {
     case 'GET /': return pageState(env, ctx);
     case 'GET /planning': return pageTimeline(env, ctx);

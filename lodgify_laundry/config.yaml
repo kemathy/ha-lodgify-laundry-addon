@@ -1,5 +1,5 @@
 name: Lodgify Laundry
-version: "2.12.0"
+version: "3.0.0"
 slug: lodgify_laundry
 description: Avis automatique à la blanchisserie à chaque départ Lodgify — ramassages groupés, stock de linge, interface web
 url: https://github.com/kemathy/ha-lodgify-laundry-addon
@@ -26,3 +26,4 @@ schema:
   brevo_api_key: password
   healthchecks_url: url?
   calendar_url: url?
+  healthchecks_menage_url: url?

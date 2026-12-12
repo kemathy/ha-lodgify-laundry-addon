@@ -230,9 +230,9 @@ describe('modèles de SMS', () => {
   });
 
   it('SMS personnalisé, correctif et annulation', () => {
-    const s = site('pins', { mail: { sms: 'Bonjour, {ramassages} Kevin', smsBlock: 'Passage {date_courte}, {pieces} p., retour {retour_date_courte}.', smsCancel: 'Annulé : {date_courte}' } });
+    const s = site('pins', { mail: { sms: 'Bonjour, {ramassages} L’hôte', smsBlock: 'Passage {date_courte}, {pieces} p., retour {retour_date_courte}.', smsCancel: 'Annulé : {date_courte}' } });
     const { pickups } = plan([A, B, C, D]);
-    expect(renderPickups(pickups.slice(0, 1), { site: s, items: ITEMS }).sms).toBe('Bonjour, Passage lun. 07/12, 41 p., retour ven. 11/12. Kevin');
+    expect(renderPickups(pickups.slice(0, 1), { site: s, items: ITEMS }).sms).toBe('Bonjour, Passage lun. 07/12, 41 p., retour ven. 11/12. L’hôte');
     expect(renderPickups(pickups.slice(0, 1), { site: s, items: ITEMS, correction: true }).sms).toMatch(/^CORRECTIF Bonjour/);
     expect(renderPickupCancellation(['2026-12-07'], { site: s }).sms).toBe('Annulé : lun. 07/12');
   });

@@ -22,6 +22,7 @@ calendrier.
 5. [Le panneau d'un ramassage](#5-le-panneau-dun-ramassage)
 6. [Planning](#6-planning)
 7. [Stock](#7-stock)
+7 bis. [Ménage](#7-bis-ménage)
 8. [Configuration](#8-configuration)
 9. [Les mails envoyés à la blanchisserie](#9-les-mails-envoyés-à-la-blanchisserie)
 10. [Que faire si…](#10-que-faire-si)
@@ -348,6 +349,83 @@ Un tableau par lieu (la colonne Article reste visible quand on fait défiler sur
 
 Mets le total à jour **après chaque achat, perte, linge abîmé ou inventaire**,
 avec un **motif** (visible dans le Journal).
+
+## 7 bis. Ménage
+
+L'onglet **Ménage** gère qui fait le ménage à chaque départ de voyageurs, les
+absences, et envoie à l'intervenant un **SMS de rappel la veille** (Lodgify
+prévient quand une tâche est assignée, mais ne rappelle pas la veille). Les
+tâches Lodgify restent la référence pour le reste (photos de fin de ménage).
+
+![Ménage](https://raw.githubusercontent.com/kemathy/ha-lodgify-laundry-addon/main/docs/captures/menage.png)
+
+**Rotations** (60 prochains jours). Une rotation = un départ, calculé à partir des
+réservations Lodgify : date, logement, heure de départ, arrivée suivante
+(heure si le même jour, voyageurs, lits à préparer issus du calcul du linge),
+intervenant, origine (auto / manuel) et état du SMS. Les rotations sans
+personne remontent en tête.
+
+- Le menu de l'intervenant permet de choisir quelqu'un (la rotation passe en
+  **manuel** : le calcul ne la change plus), « Personne », ou « Auto » pour la
+  rendre au calcul.
+- **Envoyer / Renvoyer** envoie le rappel tout de suite.
+
+**Affectation automatique**, recalculée à chaque passage : le **titulaire** du
+lieu s'il est actif et disponible, sinon le premier **remplaçant** disponible
+(ordre 1, 2…), sinon la rotation est **non couverte**.
+
+**Intervenants** : nom, téléphone, actif, et pour chaque lieu un rôle
+(titulaire ou remplaçant, avec son ordre). **SMS de test** vérifie le numéro.
+**Supprimer** efface aussi ses absences et son numéro dans l'historique.
+
+**Indisponibilités** : calendrier mensuel par intervenant. Ajouter une période
+affiche d'abord **l'impact** (rotations qui changent d'intervenant ou
+deviennent non couvertes) avant de valider. Le motif est facultatif : n'y mets
+pas de raison médicale.
+
+**Réglages**
+
+| Réglage | Rôle |
+|---|---|
+| **SMS de rappel** | *Désactivé* (rotations et alertes seulement), *Rodage* (tous les SMS partent vers le numéro du gérant, préfixés « [TEST Nom] »), *En service* (vers les intervenants). |
+| **Heure d'envoi la veille** | 18h00 par défaut. Une rotation qui apparaît après cette heure (réservation de dernière minute) part tout de suite. |
+| **Alerter à moins de (jours)** | 90 par défaut : au-delà, une rotation non couverte n'est pas signalée. |
+| **Numéro du gérant** | Cité dans chaque SMS (l'expéditeur alphanumérique ne permet pas de répondre) ; reçoit les SMS en rodage. |
+| **Expéditeur SMS** | Nom d'expéditeur Brevo, 11 caractères. Il faut des crédits SMS chez Brevo. |
+| **Retirer les accents** | Un caractère comme ê, î ou ç fait passer le SMS en Unicode et le coupe à 70 caractères. |
+| **Horaires par lieu** | Heures habituelles de départ et d'arrivée, reprises dans les SMS. |
+| **Libellés courts** | Nom du logement dans les SMS (pas forcément le nom commercial). |
+| **Modèles** | Rotation, rappel, changement, annulation, avec aperçu et nombre de SMS. |
+
+**Rappels SMS**
+
+- Un SMS par intervenant et par jour, regroupant toutes ses rotations du lendemain.
+  Exemple : `Rappel menage demain 12/01 : Pins - depart 10h. Arrivee 16h (4 pers., 2 lits doubles + 1 simple). Questions : 06 …`
+- Si une rotation change après l'envoi (dates, voyageurs, intervenant, absence
+  saisie après coup), un SMS de **changement** part ; si l'intervenant n'a plus
+  rien ce jour-là (réservation annulée, remplacé), un SMS d'**annulation**.
+- Un rappel envoyé n'est jamais renvoyé après un redémarrage.
+- En cas d'échec, 3 essais espacés de 10 minutes, puis alerte.
+- Historique des SMS (numéros masqués) dans le Journal, conservé 12 mois, avec
+  le **Suivi** de remise.
+
+**Alertes au gérant** (notification Home Assistant et mail d'alerte) :
+rotation non couverte à moins de 90 jours (à la détection, puis à J-7 et J-2),
+SMS non envoyé après 3 essais, réservations Lodgify non mises à jour depuis
+plus de 6 heures. Les rotations non couvertes apparaissent aussi sur Aujourd'hui.
+
+**Fiabilité** : l'option `healthchecks_menage_url` est pingée chaque soir une
+fois les rappels du lendemain partis (même s'il n'y en a pas). Règle le check
+sur une période d'un jour et une marge de 30 minutes : sans ping à 18h30, tu
+es prévenu et peux appeler l'intervenant.
+
+**Capteurs Home Assistant** : `sensor.blanchisserie_prochaine_rotation`
+(date, logement, intervenant, état du SMS) et
+`sensor.blanchisserie_rotations_non_couvertes` (nombre).
+
+**Données personnelles** : noms, numéros et absences des intervenants restent
+dans le stockage du module sur Home Assistant. Les numéros sont masqués dans
+le Journal et le journal des modifications ne contient pas de noms.
 
 ## 8. Configuration
 
@@ -853,6 +931,7 @@ justement quand Home Assistant ne répond plus. Note l'URL de ping
 | `brevo_api_key` | oui | Clé API Brevo. |
 | `healthchecks_url` | non, recommandé | URL de ping `https://hc-ping.com/<uuid>`. |
 | `calendar_url` | non | Adresse locale du calendrier, par exemple `http://192.168.1.10:8100`, si le port 8100 est activé (voir § 17). |
+| `healthchecks_menage_url` | non, recommandé si SMS ménage | Ping du soir des rappels ménage (voir § 7 bis). |
 
 Le fuseau horaire est celui de Home Assistant. Tout le reste (lieux,
 logements, stock, articles, calculs, adresses, messages) se règle dans

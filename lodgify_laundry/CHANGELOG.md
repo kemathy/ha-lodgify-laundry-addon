@@ -1,5 +1,16 @@
 # Changelog
 
+## 3.0.0
+
+Nouveau module **Ménage** (onglet dédié) :
+
+- **Rotations** : un départ de voyageurs = une rotation, calculée à partir des réservations, avec l’arrivée suivante (heure si le même jour, voyageurs, lits à préparer). Affectation automatique (titulaire, puis remplaçants par priorité), affectation manuelle jamais écrasée, rotations non couvertes en tête.
+- **Intervenants** (rôle par lieu, ordre des remplaçants, actif, SMS de test) et **indisponibilités** (calendrier mensuel, aperçu de l’impact avant validation).
+- **Rappels SMS la veille** (18 h par défaut), un SMS par intervenant et par jour ; envoi immédiat si la rotation apparaît après l’heure ; SMS de changement ou d’annulation après envoi ; 3 essais espacés de 10 minutes ; jamais renvoyé après un redémarrage. Modes Désactivé, Rodage (vers le gérant) et En service.
+- **Alertes** : rotation non couverte (à la détection, J-7, J-2), SMS en échec, réservations Lodgify non mises à jour depuis plus de 6 h. Notification Home Assistant, mail et Aujourd’hui.
+- **Fiabilité** : ping healthchecks.io du soir (option `healthchecks_menage_url`), capteurs `sensor.blanchisserie_prochaine_rotation` et `sensor.blanchisserie_rotations_non_couvertes`.
+- **Données personnelles** : stockées sur Home Assistant uniquement, numéros masqués dans le Journal, historique des SMS 12 mois, suppression d’un intervenant = absences et numéro effacés.
+
 ## 2.12.0
 
 - Suivi des envois (Journal) : état de chaque mail et SMS d’après Brevo (accepté, délivré, ouvert, différé, rejeté…), et bouton **Suivi** avec le parcours horodaté par destinataire, la raison d’un rejet, la réponse à un SMS et les crédits SMS restants.

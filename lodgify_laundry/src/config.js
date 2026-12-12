@@ -8,6 +8,7 @@
 //   sites      lieux : une adresse = un stock, une blanchisserie, des ramassages communs
 //   properties logements Lodgify : rattachement à un lieu, lits, quantités par séjour
 
+import { normalizeCleaning } from './cleaning.js';
 import { DEFAULT_CALC } from './linen.js';
 
 export const CONFIG_KEY = 'config';
@@ -230,7 +231,7 @@ export function normalizeConfig(raw) {
       qty,
     };
   }
-  return { version: 1, general, calc, items, sites, properties };
+  return { version: 1, general, calc, items, sites, properties, cleaning: normalizeCleaning(c.cleaning, sites, properties) };
 }
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/;

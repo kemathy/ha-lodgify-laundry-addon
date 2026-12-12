@@ -45,6 +45,7 @@ const PATHS = {
   x: '<path d="M18 6L6 18M6 6l12 12"/>',
   arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  broom: '<path d="M14 3l7 7"/><path d="M18 7l-7.5 7.5"/><path d="M10.5 14.5c-2 0-4.5 1-6.5 6.5 5.5-2 6.5-4.5 6.5-6.5z"/><path d="M7 17.5l-1.5-1.5"/>',
   pause: '<path d="M8 5v14M16 5v14"/>',
 };
 
@@ -174,6 +175,13 @@ code{font:12px ui-monospace,Menlo,monospace;background:var(--t-neutral-bg);paddi
 .daylist .ev{display:flex;flex-wrap:wrap;gap:4px;min-width:0}.chip .sh{display:none}
 .daylist .chip,.ev .chip{max-width:100%;overflow:hidden}.daylist .chip>span,.ev .chip>span{overflow:hidden;text-overflow:ellipsis}
 /* Vue Lots */
+.rots .rot{padding:12px 16px;border-top:1px solid var(--ll-line);display:grid;gap:6px}.rots .rot:first-child{border-top:0}.rots .rot.unc{background:var(--t-bad-bg)}
+.rot-h{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}.rot-s{gap:6px;align-items:center;flex-wrap:wrap}.rot-s form{margin:0}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:0 16px}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin:10px 0}.cal b{font-size:11px;color:var(--ll-muted);text-align:center;font-weight:500}
+.cal-d{position:relative;text-align:center;padding:8px 0 12px;border-radius:8px;background:var(--t-neutral-bg);font-variant-numeric:tabular-nums;font-size:14px}.cal-d.off{background:var(--t-warn-bg);color:var(--t-warn-fg);font-weight:600}.cal-d.today{outline:2px solid var(--ll-accent)}
+.cal-d i{position:absolute;left:50%;bottom:4px;width:6px;height:6px;margin-left:-3px;border-radius:50%;background:var(--ll-muted)}.cal-d i.me{background:var(--ll-accent)}
+.cal-key{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:middle;background:var(--t-warn-bg)}.cal-key.dot{border-radius:50%;width:8px;height:8px;background:var(--ll-muted)}.cal-key.dot.me{background:var(--ll-accent)}
 .dl-tl{list-style:none;margin:6px 0;padding:0 0 0 18px;border-left:2px solid var(--ll-line)}.dl-tl li{position:relative;padding:6px 0 6px 8px;display:flex;flex-direction:column;gap:1px}.dl-tl li:before{content:'';position:absolute;left:-25px;top:10px;width:12px;height:12px;border-radius:50%;background:var(--t-neutral-fg);border:2px solid var(--ll-card)}.dl-tl li.t-ok:before{background:var(--t-ok-fg)}.dl-tl li.t-warn:before{background:var(--t-warn-fg)}.dl-tl li.t-bad:before{background:var(--t-bad-fg)}.dl-tl li.t-info:before{background:var(--t-info-fg)}
 .sms-prev{margin:10px 0 6px;display:grid;gap:4px}.sms-bubble{background:var(--t-ok-bg);color:var(--ll-text);border-radius:14px 14px 14px 4px;padding:8px 12px;max-width:360px;white-space:pre-wrap;font-size:14px;margin-top:6px}.sms-count.over{color:var(--t-warn-fg)}
 .why{margin-top:6px;font-size:13px}.why summary{cursor:pointer;color:var(--ll-accent-text,var(--ll-accent));display:inline-flex;gap:4px;align-items:center;list-style:none}.why summary::-webkit-details-marker{display:none}.why ul,.why-card ul{margin:6px 0 0;padding-left:18px;color:var(--ll-text)}.why li,.why-card li{margin:2px 0}.why-card{font-size:14px}
@@ -334,7 +342,8 @@ export const NAV = [
   { href: '/', label: 'Aujourd’hui', icon: 'today', key: '1' },
   { href: '/planning', label: 'Planning', icon: 'planning', key: '2' },
   { href: '/stock', label: 'Stock', icon: 'stock', key: '3' },
-  { href: '/configuration', label: 'Configuration', icon: 'settings', key: '4' },
+  { href: '/menage', label: 'Ménage', icon: 'broom', key: '4' },
+  { href: '/configuration', label: 'Configuration', icon: 'settings', key: '5' },
 ];
 
 export const CONFIG_NAV = [
@@ -383,8 +392,10 @@ export function layout(ctx, title, body, { counts = {} } = {}) {
   const inConfig = CONFIG_NAV.some((c) => path.startsWith(c.href)) || path === '/configuration';
   const active = (n) => (n.href === '/' ? path === '/' : n.href === '/configuration' ? inConfig : path.startsWith(n.href));
   const tabs = NAV.map((n) => `<a href="${n.href}" class="${active(n) ? 'on' : ''}" data-key="${n.key}"${active(n) ? ' aria-current="page"' : ''}>${icon(n.icon, 20)}<span>${esc(n.label)}</span>${counts[n.href] ? `<b class="count">${counts[n.href]}</b>` : ''}</a>`).join('');
+  const MENAGE = [['/menage', 'Rotations'], ['/menage/intervenants', 'Intervenants'], ['/menage/absences', 'Indisponibilités'], ['/menage/reglages', 'Réglages']];
   const sub = inConfig && path !== '/configuration'
-    ? `<nav class="subnav" aria-label="Configuration">${CONFIG_NAV.map((c) => `<a href="${c.href}" class="${path.startsWith(c.href) ? 'on' : ''}">${esc(c.label)}</a>`).join('')}</nav>` : '';
+    ? `<nav class="subnav" aria-label="Configuration">${CONFIG_NAV.map((c) => `<a href="${c.href}" class="${path.startsWith(c.href) ? 'on' : ''}">${esc(c.label)}</a>`).join('')}</nav>`
+    : path.startsWith('/menage') ? `<nav class="subnav" aria-label="Ménage">${MENAGE.map(([h, l]) => `<a href="${h}" class="${(h === '/menage' ? path === h : path.startsWith(h)) ? 'on' : ''}">${l}</a>`).join('')}</nav>` : '';
   const flash = ctx.url.searchParams.get('ok');
   const err = ctx.url.searchParams.get('err');
   const toast = flash ? `<div class="toast" role="status">${icon('check')}${esc(flash)}</div>` : err ? `<div class="toast t-bad" role="alert">${icon('alert')}${esc(err)}</div>` : '';

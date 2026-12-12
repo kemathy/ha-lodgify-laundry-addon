@@ -8,6 +8,8 @@
 
 import { createServer } from 'node:http';
 import { handleCalendar, handleIngress, runScheduled } from './app.js';
+import { processCleaning } from './cleaningRun.js';
+import { loadConfig } from './config.js';
 
 const INGRESS_PEERS = new Set(['172.30.32.2', '::ffff:172.30.32.2']);
 const MAX_BODY = 1024 * 1024;
@@ -86,7 +88,7 @@ export function calendarServer(env) {
 }
 
 /** Un passage au début de chaque heure (et un peu après le démarrage). */
-export function startScheduler(env, { firstDelayMs = 30_000 } = {}) {
+export function startScheduler(env, { firstDelayMs = 30_000, cleaningEveryMs = 10 * 60_000 } = {}) {
   let running = false;
   const run = async () => {
     if (running) return;
@@ -95,6 +97,11 @@ export function startScheduler(env, { firstDelayMs = 30_000 } = {}) {
       await runScheduled(env, new Date());
     } catch (err) {
       console.error('Passage en échec :', err.message);
+    }
+    try {
+      if ((await loadConfig(env)).sites.length) await processCleaning(env, new Date());
+    } catch (err) {
+      console.error('Ménage en échec :', err.message);
     } finally {
       running = false;
     }
@@ -103,5 +110,19 @@ export function startScheduler(env, { firstDelayMs = 30_000 } = {}) {
   let hourly;
   const toNextHour = () => 3_600_000 - (Date.now() % 3_600_000) + 5_000;
   const align = setTimeout(() => { run(); hourly = setInterval(run, 3_600_000); }, toNextHour());
-  return () => { clearTimeout(first); clearTimeout(align); clearInterval(hourly); };
+  // Ménage : rappels SMS, nouveaux essais et alertes, toutes les 10 minutes
+  let cleaningBusy = false;
+  const cleaning = setInterval(async () => {
+    if (cleaningBusy || running) return;
+    cleaningBusy = true;
+    try {
+      const config = await loadConfig(env);
+      if (config.sites.length) await processCleaning(env, new Date());
+    } catch (err) {
+      console.error('Ménage en échec :', err.message);
+    } finally {
+      cleaningBusy = false;
+    }
+  }, cleaningEveryMs);
+  return () => { clearTimeout(first); clearTimeout(align); clearInterval(hourly); clearInterval(cleaning); };
 }

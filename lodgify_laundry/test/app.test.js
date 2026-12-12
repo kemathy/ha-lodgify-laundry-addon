@@ -785,3 +785,179 @@ describe('interface', () => {
     expect(body.sites[0].site).toBe('pins');
   });
 });
+
+// --- Ménage ---------------------------------------------------------------------------
+
+describe('ménage : rappels SMS et alertes', () => {
+  // Numéros fictifs (plage réservée à la fiction)
+  const HOLDER = { id: 'a', name: 'Alice Fictive', phone: '+33639980011', sites: { pins: { role: 'holder' } } };
+  const BACKUP = { id: 'b', name: 'Bruno Fictif', phone: '+33639980012', sites: { pins: { role: 'backup', order: 1 } } };
+  const cleanEnv = (cleaning = {}, staff = [HOLDER, BACKUP]) => {
+    const e = makeEnv(config({ cleaning: { mode: 'live', managerPhone: '+33639980001', sender: 'GiteTest', ...cleaning } }));
+    e.STATE.data.set('cleaning:staff', JSON.stringify(staff));
+    e.HC_CLEANING_URL = 'https://hc-ping.com/menage';
+    return e;
+  };
+  const sms = () => calls.filter((c) => c.url.pathname === '/v3/transactionalSMS/sms').map((c) => JSON.parse(c.init.body));
+  const PARIS_18H05 = at('2026-12-03T17:05:00Z');
+  let processCleaning;
+  beforeEach(async () => { ({ processCleaning } = await import('../src/cleaningRun.js')); });
+
+  it('n’envoie rien avant l’heure réglée, puis le rappel du lendemain à 18 h, une seule fois', async () => {
+    const e = cleanEnv();
+    await processCleaning(e, THURSDAY_9H);
+    expect(sms()).toEqual([]);
+    const out = await processCleaning(e, PARIS_18H05);
+    expect(out.sent).toHaveLength(1);
+    expect(sms()).toHaveLength(1);
+    expect(sms()[0]).toMatchObject({ recipient: '+33639980011', sender: 'GiteTest', tag: 'menage' });
+    expect(sms()[0].content).toMatch(/^Rappel menage demain 04\/12 : Gite Test - depart 10h\./);
+    expect(sms()[0].content).toMatch(/Arrivee 16h \(4 pers\./);
+    expect(sms()[0].content).toMatch(/Questions : 06 39 98 00 01$/);
+    await processCleaning(e, at('2026-12-03T17:25:00Z'));
+    expect(sms()).toHaveLength(1); // idempotent
+    expect(pings()).toContain('/menage');
+    // Journal : numéro masqué
+    const log = [...e.STATE.data.entries()].filter(([k]) => k.startsWith('log:')).map(([, v]) => JSON.parse(v));
+    expect(log.find((l) => l.kind === 'menage-reminder').to).toEqual(['+33 6 •• •• •• 11']);
+  });
+
+  it('envoie tout de suite une rotation qui apparaît après l’heure, et un changement après envoi', async () => {
+    const e = cleanEnv();
+    await processCleaning(e, PARIS_18H05);
+    bookings[1] = raw(2, '2026-12-04', '2026-12-06', { adults: 6 }); // l'arrivée du jour change
+    await runPipeline(e, { now: at('2026-12-03T17:40:00Z'), dryRun: true }).catch(() => {});
+    await processCleaning(e, at('2026-12-03T19:10:00Z'));
+    expect(sms()).toHaveLength(2);
+    expect(sms()[1].content).toMatch(/^Changement menage demain 04\/12/);
+    expect(sms()[1].content).toMatch(/6 pers\./);
+  });
+
+  it('annule le rappel si la réservation est annulée après l’envoi', async () => {
+    const e = cleanEnv();
+    await processCleaning(e, PARIS_18H05);
+    bookings.splice(0, 1);
+    await processCleaning(e, at('2026-12-03T19:30:00Z'));
+    expect(sms()).toHaveLength(2);
+    expect(sms()[1].content).toMatch(/^Annulation : menage du 04\/12 annule/);
+  });
+
+  it('rodage : tout part vers le gérant, préfixé', async () => {
+    const e = cleanEnv({ mode: 'test' });
+    await processCleaning(e, PARIS_18H05);
+    expect(sms()[0].recipient).toBe('+33639980001');
+    expect(sms()[0].content).toMatch(/^\[TEST Alice Fictive\] Rappel menage/);
+  });
+
+  it('remplaçant si le titulaire est absent ; non couverte sinon, alerte une seule fois', async () => {
+    const e = cleanEnv();
+    e.STATE.data.set('cleaning:unavail', JSON.stringify([{ staffId: 'a', from: '2026-12-01', to: '2026-12-31' }]));
+    await processCleaning(e, PARIS_18H05);
+    expect(sms()[0].recipient).toBe('+33639980012');
+    const e2 = cleanEnv({}, [HOLDER]);
+    e2.STATE.data.set('cleaning:unavail', JSON.stringify([{ staffId: 'a', from: '2026-12-01', to: '2026-12-31' }]));
+    calls.length = 0;
+    const out = await processCleaning(e2, THURSDAY_9H);
+    expect(out.uncovered.length).toBe(3);
+    const alert = mails().find((m) => /Ménage/.test(m.subject));
+    expect(alert.textContent).toMatch(/Personne pour le ménage du vendredi 4 décembre/);
+    calls.length = 0;
+    await processCleaning(e2, at('2026-12-03T09:00:00Z'));
+    expect(mails()).toEqual([]); // déjà signalé
+  });
+
+  it('3 essais espacés de 10 minutes, puis alerte et ping d’échec', async () => {
+    const e = cleanEnv();
+    smsFail = true;
+    await processCleaning(e, PARIS_18H05);
+    await processCleaning(e, at('2026-12-03T17:08:00Z')); // trop tôt pour réessayer
+    expect(sms()).toHaveLength(1);
+    await processCleaning(e, at('2026-12-03T17:16:00Z'));
+    const out = await processCleaning(e, at('2026-12-03T17:27:00Z'));
+    expect(sms()).toHaveLength(3);
+    expect(out.failed).toHaveLength(1);
+    expect(mails().some((m) => /SMS de rappel non envoyé à Alice Fictive/.test(m.textContent))).toBe(true);
+    expect(pings()).toContain('/menage/fail');
+  });
+
+  it('mode désactivé : aucun SMS', async () => {
+    const e = cleanEnv({ mode: 'off' });
+    await processCleaning(e, PARIS_18H05);
+    expect(sms()).toEqual([]);
+  });
+});
+
+describe('ménage : interface', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(THURSDAY_9H);
+  });
+  afterEach(() => vi.useRealTimers());
+  const USER = { user: 'Hôte' };
+  const get = async (e, path) => handleIngress(new Request(`http://ingress${path}`), e, USER);
+  const post = async (e, path, fields) => handleIngress(new Request(`http://ingress${path}`, {
+    method: 'POST', headers: { 'sec-fetch-site': 'same-origin' }, body: new URLSearchParams(fields),
+  }), e, USER);
+  const loc = (res) => decodeURIComponent(res.headers.get('location') ?? '');
+  const staffOf = (e) => JSON.parse(e.STATE.data.get('cleaning:staff') ?? '[]');
+
+  it('parcours complet : intervenants, rotations, affectation manuelle, absence avec aperçu, réglages', async () => {
+    const e = makeEnv(config({ cleaning: { mode: 'off', managerPhone: '+33639980001' } }));
+    let html = await (await get(e, '/menage')).text();
+    expect(html).toContain('Aucun intervenant');
+    expect(html).toContain('Non couvertes');
+
+    // Ajout de deux intervenants (téléphone saisi à la française)
+    expect(loc(await post(e, '/menage/intervenants', { name: 'Alice Fictive', phone: '06 39 98 00 11', active: 'on', role_pins: 'holder', order_pins: '1' }))).toMatch(/Intervenant ajouté/);
+    await post(e, '/menage/intervenants', { name: 'Bruno Fictif', phone: '+33639980012', active: 'on', role_pins: 'backup', order_pins: '1' });
+    expect(loc(await post(e, '/menage/intervenants', { name: 'X', phone: '12' }))).toMatch(/Numéro invalide/);
+    const [alice, bruno] = staffOf(e);
+    expect(alice).toMatchObject({ phone: '+33639980011', sites: { pins: { role: 'holder' } } });
+    html = await (await get(e, '/menage/intervenants')).text();
+    expect(html).toContain('+33 6 •• •• •• 11');
+    expect(html).not.toContain('+33639980011');
+
+    html = await (await get(e, '/menage')).text();
+    expect(html).not.toContain('Non couvertes');
+    expect(html).toContain('Auto (Alice Fictive)');
+    expect(html).toContain('arrivée 16h'); // départ et arrivée le même jour
+
+    // Affectation manuelle puis retour en automatique
+    await post(e, `/menage/affecter?key=${encodeURIComponent('1:2026-12-04')}`, { staff: bruno.id });
+    expect(JSON.parse(e.STATE.data.get('cleaning:manual'))['1:2026-12-04'].staffId).toBe(bruno.id);
+    html = await (await get(e, '/menage')).text();
+    expect(html).toContain('manuel');
+    await post(e, `/menage/affecter?key=${encodeURIComponent('1:2026-12-04')}`, { staff: 'auto' });
+    expect(JSON.parse(e.STATE.data.get('cleaning:manual'))).toEqual({});
+
+    // Absence d'Alice : aperçu avant validation
+    html = await (await post(e, `/menage/absences/apercu?staff=${alice.id}`, { from: '2026-12-04', to: '2026-12-06', reason: 'Congés' })).text();
+    expect(html).toContain('Alice Fictive → <b>Bruno Fictif</b>');
+    expect(e.STATE.data.get('cleaning:unavail')).toBeUndefined(); // rien d'enregistré avant validation
+    const hidden = Object.fromEntries([...html.matchAll(/<input type="hidden" name="(\w+)" value="([^"]*)">/g)].map((m) => [m[1], m[2]]));
+    await post(e, '/menage/absences/ajouter', hidden);
+    expect(JSON.parse(e.STATE.data.get('cleaning:unavail'))).toHaveLength(1);
+    html = await (await get(e, '/menage')).text();
+    expect(html).toContain('Auto (Bruno Fictif)');
+    html = await (await get(e, `/menage/absences?staff=${alice.id}&mois=2026-12`)).text();
+    expect(html).toContain('cal-d off');
+
+    // Réglages
+    await post(e, '/menage/reglages', { mode: 'test', sendAt: '19:30', alertDays: '60', managerPhone: '06 39 98 00 01', sender: 'Gite Test!', ascii: 'on', dep_pins: '11:00', arr_pins: '17h', label_10: 'Pins' });
+    const cfg = JSON.parse(e.STATE.data.get('config')).cleaning;
+    expect(cfg).toMatchObject({ mode: 'test', sendHour: 19, sendMinute: 30, alertDays: 60, managerPhone: '+33639980001', sender: 'GiteTest' });
+    expect(cfg.sites.pins).toEqual({ departTime: '11h', arriveTime: '17h' });
+    html = await (await get(e, '/menage/reglages')).text();
+    expect(html).toContain('Rappel menage demain 12/01 : Logement - depart 11h. Arrivee 16h');
+
+    // SMS de test, puis suppression : absences, numéro et historique effacés
+    expect(loc(await post(e, `/menage/intervenants/test?id=${alice.id}`, {}))).toMatch(/SMS de test envoyé/);
+    await post(e, `/menage/intervenants/supprimer?id=${alice.id}`, {});
+    expect(staffOf(e).map((s) => s.name)).toEqual(['Bruno Fictif']);
+    expect(JSON.parse(e.STATE.data.get('cleaning:unavail'))).toEqual([]);
+    const logs = [...e.STATE.data.entries()].filter(([k]) => k.startsWith('log:')).map(([, v]) => v).join(' ');
+    expect(logs).not.toContain('+33639980011');
+    const configLog = [...e.STATE.data.entries()].filter(([k]) => k.startsWith('configlog:')).map(([, v]) => v).join(' ');
+    expect(configLog).not.toContain('Alice');
+  });
+});
