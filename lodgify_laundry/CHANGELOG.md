@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.3.1
+
+- Le menu ⋯ d’une ligne déjà passée s’affichait transparent (le texte en dessous se voyait au travers) : seule la ligne est grisée désormais, plus son menu.
+
 ## 3.3.0
 
 Refonte d’Aujourd’hui et du Planning pour une lecture plus rapide :
