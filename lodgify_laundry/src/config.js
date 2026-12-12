@@ -8,7 +8,7 @@
 //   sites      lieux : une adresse = un stock, une blanchisserie, des ramassages communs
 //   properties logements Lodgify : rattachement à un lieu, lits, quantités par séjour
 
-import { normalizeCleaning } from './cleaning.js';
+import { normalizeCleaning, normPhone } from './cleaning.js';
 import { DEFAULT_CALC } from './linen.js';
 
 export const CONFIG_KEY = 'config';
@@ -197,7 +197,7 @@ export function normalizeConfig(raw) {
         cc: emails(l.cc),
         greeting: str(l.greeting, 120) || 'Bonjour,',
         signature: str(l.signature, 200),
-        smsTo: /^\+\d{8,15}$/.test(str(l.smsTo)) ? str(l.smsTo) : '',
+        smsTo: normPhone(l.smsTo),
         smsSender: str(l.smsSender, 11).replace(/[^A-Za-z0-9]/g, ''),
       },
       workdays: [...new Set(workdays)].sort(),

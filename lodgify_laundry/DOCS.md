@@ -389,7 +389,7 @@ affiche d'abord **l'impact** (rotations qui changent d'intervenant ou
 deviennent non couvertes) avant de valider. Le motif est facultatif : n'y mets
 pas de raison médicale.
 
-**Réglages**
+**Réglages** (Configuration → Ménage)
 
 | Réglage | Rôle |
 |---|---|
@@ -435,6 +435,27 @@ es prévenu et peux appeler l'intervenant.
 **Données personnelles** : noms, numéros et absences des intervenants restent
 dans le stockage du module sur Home Assistant. Les numéros sont masqués dans
 le Journal et le journal des modifications ne contient pas de noms.
+
+### SMS exceptionnel
+
+Le bouton **SMS** (Aujourd'hui, Journal, palette `/`) et les liens **SMS…**
+(rotations de ménage, cartes de la vue Lots, détail d'un ramassage) ouvrent un
+assistant en quatre étapes :
+
+1. **Sujet** : une rotation de ménage, un ramassage, un retour attendu, ou un message libre.
+2. **Destinataire** : l'intervenant affecté ou le numéro SMS de la blanchisserie
+   est proposé en premier, puis les autres intervenants, toi, ou un autre numéro.
+   Le numéro s'affiche et peut être **modifié pour cet envoi seulement** (la fiche
+   n'est pas changée).
+3. **Message** : texte proposé selon le sujet (rappel de ménage, annonce du
+   ramassage…), modifiable, avec le nombre de caractères et de SMS, et un bouton
+   pour retirer les accents.
+4. **Confirmation** : récapitulatif (destinataire, numéro, expéditeur, texte) puis envoi.
+
+L'envoi est noté au **Journal** (« SMS manuel », avec le suivi de remise et la
+mention « numéro modifié pour cet envoi » le cas échéant, conservé 12 mois),
+dans le **Planning** (filtre « SMS manuels », vues Liste, Tableau et Semaine),
+sur la rotation dans l'onglet **Ménage** et sur **Aujourd'hui**.
 
 ## 8. Configuration
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.2.0
+
+- **SMS exceptionnel** : assistant pas à pas (sujet → destinataire → message → confirmation) pour envoyer un SMS à tout moment, lié à une rotation de ménage, un ramassage, un retour attendu, ou libre. Destinataire proposé selon le sujet, numéro visible et modifiable pour cet envoi seulement, texte prérempli et modifiable avec compteur. Accessible depuis Aujourd’hui, le Journal, la palette, les rotations, la vue Lots et le détail d’un ramassage.
+- Trace de chaque SMS manuel dans le Journal (suivi de remise, 12 mois), le Planning (nouveau filtre « SMS manuels »), l’onglet Ménage et Aujourd’hui.
+- Les réglages du ménage passent dans **Configuration → Ménage** (l’onglet Ménage garde rotations, intervenants et indisponibilités).
+- Le numéro SMS de la blanchisserie accepte aussi les formats 06…, collés depuis l’iPhone, etc.
+
 ## 3.1.0
 
 - Ménages visibles sur **Aujourd’hui** (bloc « Ménages · 7 jours » : intervenant, arrivée le même jour, état du SMS) et dans le **Planning** : nouveau filtre « Ménage », ligne Ménage dans la frise, pastilles et détail dans la vue Semaine, étiquettes dans Liste et Tableau.

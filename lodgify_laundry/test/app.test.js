@@ -987,11 +987,13 @@ describe('ménage : interface', () => {
     expect(html).toContain('cal-d off');
 
     // Réglages
-    await post(e, '/menage/reglages', { mode: 'test', sendAt: '19:30', alertDays: '60', managerPhone: '06 39 98 00 01', sender: 'Gite Test!', ascii: 'on', dep_pins: '11:00', arr_pins: '17h', label_10: 'Pins' });
+    await post(e, '/configuration/menage', { mode: 'test', sendAt: '19:30', alertDays: '60', managerPhone: '06 39 98 00 01', sender: 'Gite Test!', ascii: 'on', dep_pins: '11:00', arr_pins: '17h', label_10: 'Pins' });
     const cfg = JSON.parse(e.STATE.data.get('config')).cleaning;
     expect(cfg).toMatchObject({ mode: 'test', sendHour: 19, sendMinute: 30, alertDays: 60, managerPhone: '+33639980001', sender: 'GiteTest' });
     expect(cfg.sites.pins).toEqual({ departTime: '11h', arriveTime: '17h' });
-    html = await (await get(e, '/menage/reglages')).text();
+    html = await (await get(e, '/configuration/menage')).text();
+    expect(html).toContain('aria-label="Configuration"'); // dans la configuration, pas dans l'onglet Ménage
+    expect(loc(await get(e, '/menage/reglages'))).toBe('/configuration/menage');
     expect(html).toContain('Rappel menage demain 12/01 : Logement - depart 11h. Arrivee 16h');
 
     // SMS de test, puis suppression : absences, numéro et historique effacés
@@ -1003,5 +1005,91 @@ describe('ménage : interface', () => {
     expect(logs).not.toContain('+33639980011');
     const configLog = [...e.STATE.data.entries()].filter(([k]) => k.startsWith('configlog:')).map(([, v]) => v).join(' ');
     expect(configLog).not.toContain('Alice');
+  });
+});
+
+describe('SMS exceptionnel (assistant)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(THURSDAY_9H);
+  });
+  afterEach(() => vi.useRealTimers());
+  const USER = { user: 'Hôte' };
+  const get = async (e, path) => handleIngress(new Request(`http://ingress${path}`), e, USER);
+  const post = async (e, path, fields) => handleIngress(new Request(`http://ingress${path}`, {
+    method: 'POST', headers: { 'sec-fetch-site': 'same-origin' }, body: new URLSearchParams(fields),
+  }), e, USER);
+  const sms = () => calls.filter((c) => c.url.pathname === '/v3/transactionalSMS/sms').map((c) => JSON.parse(c.init.body));
+  const env = () => {
+    const e = makeEnv(config({
+      cleaning: { mode: 'off', managerPhone: '+33639980001', sender: 'GiteTest' },
+      sites: [site('pins', { laundry: { smsTo: '+33639980099', smsSender: 'Blanchi' } })],
+    }));
+    e.STATE.data.set('cleaning:staff', JSON.stringify([{ id: 'a', name: 'Alice Fictive', phone: '+33639980011', sites: { pins: { role: 'holder' } } }]));
+    return e;
+  };
+
+  it('pas à pas : sujet, destinataire (numéro modifiable), message, confirmation, puis traces', async () => {
+    const e = env();
+    let html = await (await get(e, '/sms')).text();
+    expect(html).toContain('À quel sujet ?');
+    expect(html).toContain('value="m:1:2026-12-04"'); // rotation de ménage
+    expect(html).toMatch(/value="p:pins:[^"]+"/); // ramassage
+    expect(html).toContain('value="libre"');
+
+    // Ménage : l'intervenant affecté est proposé en premier, avec son numéro
+    html = await (await get(e, '/sms?etape=2&sujet=m%3A1%3A2026-12-04')).text();
+    expect(html).toContain('À qui ?');
+    expect(html).toMatch(/value="s:a" checked/);
+    expect(html).toContain('value="06 39 98 00 11"');
+
+    // Numéro modifié pour cet envoi seulement
+    html = await (await get(e, '/sms?etape=3&sujet=m%3A1%3A2026-12-04&dest=s%3Aa&tel=06%2039%2098%2000%2022')).text();
+    expect(html).toContain('Quel message ?');
+    expect(html).toMatch(/Rappel menage demain 04\/12 : G[iî]te Test - depart 11h/);
+    html = await (await get(e, '/sms?etape=4&sujet=m%3A1%3A2026-12-04&dest=s%3Aa&tel=%2B33639980022&texte=Coucou%20Alice')).text();
+    expect(html).toContain('Tout est bon ?');
+    expect(html).toContain('06 39 98 00 22');
+    expect(html).toContain('numéro modifié pour cet envoi');
+
+    const res = await post(e, '/sms', { sujet: 'm:1:2026-12-04', dest: 's:a', tel: '+33639980022', texte: 'Coucou Alice', retour: '/menage' });
+    expect(decodeURIComponent(res.headers.get('location'))).toMatch(/^\/menage\?ok=SMS envoyé à Alice Fictive/);
+    expect(sms()).toEqual([expect.objectContaining({ recipient: '+33639980022', content: 'Coucou Alice', sender: 'GiteTest', tag: 'manuel' })]);
+    // La fiche n'est pas modifiée
+    expect(JSON.parse(e.STATE.data.get('cleaning:staff'))[0].phone).toBe('+33639980011');
+
+    // Traces : Journal, Planning, onglet Ménage, Aujourd'hui
+    html = await (await get(e, '/journal')).text();
+    expect(html).toContain('SMS manuel');
+    expect(html).toContain('Alice Fictive · +33 6 •• •• •• 22 (numéro modifié pour cet envoi)');
+    html = await (await get(e, '/planning?vue=liste')).text();
+    expect(html).toContain('SMS manuel → Alice Fictive');
+    html = await (await get(e, '/planning?vue=semaine&jour=2026-12-04')).text();
+    expect(html).toContain('SMS manuel → Alice Fictive');
+    html = await (await get(e, '/menage')).text();
+    expect(html).toContain('SMS manuel envoyé à Alice Fictive');
+    html = await (await get(e, '/')).text();
+    expect(html).toContain('SMS manuel envoyé');
+  });
+
+  it('blanchisserie : propose le numéro SMS du lieu et son expéditeur ; message libre', async () => {
+    const e = env();
+    const sujets = (await (await get(e, '/sms')).text()).match(/value="(p:pins:[^"]+)"/);
+    let html = await (await get(e, `/sms?etape=2&sujet=${encodeURIComponent(sujets[1])}`)).text();
+    expect(html).toMatch(/value="l:pins" checked/);
+    await post(e, '/sms', { sujet: sujets[1], dest: 'l:pins', tel: '+33639980099', texte: 'Ramassage confirmé ?' });
+    expect(sms()[0]).toMatchObject({ recipient: '+33639980099', sender: 'Blanchi' });
+    html = await (await get(e, '/sms?etape=4&sujet=libre&dest=autre&tel=12')).text();
+    expect(html).toContain('Numéro non reconnu');
+  });
+
+  it('échec d’envoi : retour à la confirmation avec le message conservé', async () => {
+    const e = env();
+    smsFail = true;
+    const res = await post(e, '/sms', { sujet: 'libre', dest: 'g', tel: '+33639980001', texte: 'Test' });
+    const loc = decodeURIComponent(res.headers.get('location'));
+    expect(loc).toMatch(/etape=4/);
+    expect(loc).toMatch(/texte=Test/);
+    expect(loc).toMatch(/err=SMS non envoyé/);
   });
 });

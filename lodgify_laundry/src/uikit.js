@@ -182,6 +182,10 @@ code{font:12px ui-monospace,Menlo,monospace;background:var(--t-neutral-bg);paddi
 .cal-d{position:relative;text-align:center;padding:8px 0 12px;border-radius:8px;background:var(--t-neutral-bg);font-variant-numeric:tabular-nums;font-size:14px}.cal-d.off{background:var(--t-warn-bg);color:var(--t-warn-fg);font-weight:600}.cal-d.today{outline:2px solid var(--ll-accent)}
 .cal-d i{position:absolute;left:50%;bottom:4px;width:6px;height:6px;margin-left:-3px;border-radius:50%;background:var(--ll-muted)}.cal-d i.me{background:var(--ll-accent)}
 .cal-key{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:middle;background:var(--t-warn-bg)}.cal-key.dot{border-radius:50%;width:8px;height:8px;background:var(--ll-muted)}.cal-key.dot.me{background:var(--ll-accent)}
+.wz-steps{list-style:none;display:flex;gap:6px;padding:0;margin:4px 0 14px;flex-wrap:wrap}.wz-steps li{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--ll-muted)}.wz-steps li span{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;border:1.5px solid var(--ll-line);font-weight:700;font-size:12px}
+.wz-steps li.on{color:var(--ll-text);font-weight:600}.wz-steps li.on span{border-color:var(--ll-accent);background:var(--ll-accent);color:#fff}.wz-steps li.done span{border-color:var(--t-ok-fg);color:var(--t-ok-fg)}.wz-steps li+li:before{content:'';width:14px;height:1.5px;background:var(--ll-line)}
+.wz-list{display:flex;flex-direction:column}.wz-opt{display:flex;gap:12px;align-items:flex-start;padding:12px 16px;border-top:1px solid var(--ll-line);cursor:pointer;margin:0}.wz-opt:first-child{border-top:0}.wz-opt:has(input:checked){background:var(--t-info-bg)}.wz-opt input{width:auto;margin-top:3px}.wz-opt span{display:flex;flex-direction:column;gap:2px}.wz-opt small{color:var(--ll-muted)}
+.wz-foot{justify-content:space-between;margin-top:14px}.wz-recap{display:grid;gap:12px}.wz-recap>div{display:flex;flex-direction:column;gap:2px}.wz-num{font-variant-numeric:tabular-nums;font-size:17px;font-weight:700}
 .dl-tl{list-style:none;margin:6px 0;padding:0 0 0 18px;border-left:2px solid var(--ll-line)}.dl-tl li{position:relative;padding:6px 0 6px 8px;display:flex;flex-direction:column;gap:1px}.dl-tl li:before{content:'';position:absolute;left:-25px;top:10px;width:12px;height:12px;border-radius:50%;background:var(--t-neutral-fg);border:2px solid var(--ll-card)}.dl-tl li.t-ok:before{background:var(--t-ok-fg)}.dl-tl li.t-warn:before{background:var(--t-warn-fg)}.dl-tl li.t-bad:before{background:var(--t-bad-fg)}.dl-tl li.t-info:before{background:var(--t-info-fg)}
 .sms-prev{margin:10px 0 6px;display:grid;gap:4px}.sms-bubble{background:var(--t-ok-bg);color:var(--ll-text);border-radius:14px 14px 14px 4px;padding:8px 12px;max-width:360px;white-space:pre-wrap;font-size:14px;margin-top:6px}.sms-count.over{color:var(--t-warn-fg)}
 .why{margin-top:6px;font-size:13px}.why summary{cursor:pointer;color:var(--ll-accent-text,var(--ll-accent));display:inline-flex;gap:4px;align-items:center;list-style:none}.why summary::-webkit-details-marker{display:none}.why ul,.why-card ul{margin:6px 0 0;padding-left:18px;color:var(--ll-text)}.why li,.why-card li{margin:2px 0}.why-card{font-size:14px}
@@ -351,6 +355,7 @@ export const CONFIG_NAV = [
   { href: '/logements', label: 'Logements', icon: 'home', desc: 'Logements Lodgify, rattachement à un lieu, lits, linge par séjour.' },
   { href: '/articles', label: 'Articles', icon: 'shirt', desc: 'Catalogue du linge suivi et règles de calcul.' },
   { href: '/calculs', label: 'Règles de calcul', icon: 'calc', desc: 'Répartition des voyageurs dans les lits, avec simulation.' },
+  { href: '/configuration/menage', label: 'Ménage', icon: 'broom', desc: 'SMS de rappel (rodage, en service), heure d’envoi, horaires, libellés et modèles des SMS.' },
   { href: '/calendrier', label: 'Calendriers', icon: 'rss', desc: 'Abonnements iCal pour Home Assistant ou un agenda.' },
   { href: '/reglages', label: 'Réglages', icon: 'sliders', desc: 'Expéditeur, alertes, plage d’envoi, validation des correctifs.' },
   { href: '/journal', label: 'Journal', icon: 'list', desc: 'Mails envoyés et modifications de configuration.' },
@@ -359,6 +364,7 @@ export const CONFIG_NAV = [
 const PALETTE_ACTIONS = [
   { href: '/actions/actualiser', label: 'Actualiser les données Lodgify', icon: 'refresh', post: true, kbd: 'r' },
   { href: '/actions/run', label: 'Lancer un passage maintenant', icon: 'play', post: true },
+  { href: '/sms', label: 'Envoyer un SMS (ménage, blanchisserie, libre)', icon: 'send' },
   { href: '/reglages/brevo/verifier', label: 'Vérifier la connexion à Brevo', icon: 'check', post: true },
   { href: '/reglages#brevo', label: 'Envoyer un mail de test', icon: 'send' },
 ];
@@ -392,7 +398,7 @@ export function layout(ctx, title, body, { counts = {} } = {}) {
   const inConfig = CONFIG_NAV.some((c) => path.startsWith(c.href)) || path === '/configuration';
   const active = (n) => (n.href === '/' ? path === '/' : n.href === '/configuration' ? inConfig : path.startsWith(n.href));
   const tabs = NAV.map((n) => `<a href="${n.href}" class="${active(n) ? 'on' : ''}" data-key="${n.key}"${active(n) ? ' aria-current="page"' : ''}>${icon(n.icon, 20)}<span>${esc(n.label)}</span>${counts[n.href] ? `<b class="count">${counts[n.href]}</b>` : ''}</a>`).join('');
-  const MENAGE = [['/menage', 'Rotations'], ['/menage/intervenants', 'Intervenants'], ['/menage/absences', 'Indisponibilités'], ['/menage/reglages', 'Réglages']];
+  const MENAGE = [['/menage', 'Rotations'], ['/menage/intervenants', 'Intervenants'], ['/menage/absences', 'Indisponibilités']];
   const sub = inConfig && path !== '/configuration'
     ? `<nav class="subnav" aria-label="Configuration">${CONFIG_NAV.map((c) => `<a href="${c.href}" class="${path.startsWith(c.href) ? 'on' : ''}">${esc(c.label)}</a>`).join('')}</nav>`
     : path.startsWith('/menage') ? `<nav class="subnav" aria-label="Ménage">${MENAGE.map(([h, l]) => `<a href="${h}" class="${(h === '/menage' ? path === h : path.startsWith(h)) ? 'on' : ''}">${l}</a>`).join('')}</nav>` : '';

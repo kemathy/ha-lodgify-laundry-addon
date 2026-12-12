@@ -47,6 +47,7 @@ import {
 } from './app.js';
 import { clearCalendarCache, createToken, listTokens, revokeToken } from './calendar.js';
 import { cleaningRoute } from './uiCleaning.js';
+import { loadManualSms, smsLink, smsRoute } from './uiSms.js';
 import { cleaningView } from './cleaningRun.js';
 import { CONFIG_NAV, chip, icon, layout, pickupChip, pickupState, sparkSvg } from './uikit.js';
 import { haAvailable, haNotify, notifyServices, resolvePanelUrl, publishSensors } from './homeassistant.js';
@@ -290,7 +291,7 @@ function cleaningHtml(state, staffCount) {
   if (!list.length && !staffCount) return '';
   const multi = state.plans.length > 1;
   const rows = list.map((r) => `<a class="pk" href="/menage">
-    ${dateBox(r.date, state.today)}<div class="grow"><div class="row"><b>${esc(r.label)}${multi && r.siteName !== r.label ? ` · ${esc(r.siteName)}` : ''}</b>${r.covered ? chip(rotTone(r), 'broom', r.staffName, r.warning || '') : chip('bad', 'alert', 'personne')}${r.priority ? chip('warn', 'clock', `arrivée ${r.next.arriveTime}`, 'Arrivée le jour du départ', 'même jour') : ''}${r.staffId && r.sms && r.sms.short !== 'off' ? chip(r.sms.tone, r.sms.tone === 'ok' ? 'check' : r.sms.tone === 'bad' ? 'alert' : 'send', `SMS ${r.sms.label}`, '', r.sms.short) : ''}</div>
+    ${dateBox(r.date, state.today)}<div class="grow"><div class="row"><b>${esc(r.label)}${multi && r.siteName !== r.label ? ` · ${esc(r.siteName)}` : ''}</b>${r.covered ? chip(rotTone(r), 'broom', r.staffName, r.warning || '') : chip('bad', 'alert', 'personne')}${r.priority ? chip('warn', 'clock', `arrivée ${r.next.arriveTime}`, 'Arrivée le jour du départ', 'même jour') : ''}${(state.manualSms ?? []).some((m) => m.rotationKey === r.key) ? chip('info', 'send', 'SMS manuel envoyé', '', 'SMS manuel') : ''}${r.staffId && r.sms && r.sms.short !== 'off' ? chip(r.sms.tone, r.sms.tone === 'ok' ? 'check' : r.sms.tone === 'bad' ? 'alert' : 'send', `SMS ${r.sms.label}`, '', r.sms.short) : ''}</div>
     <div class="meta">Départ ${esc(r.departTime)}${r.next ? (r.next.sameDay ? ` · arrivée ${esc(r.next.arriveTime)} · ${r.next.guests} pers.` : ` · arrivée suivante le ${esc(formatDay(r.next.arrival))} · ${r.next.guests} pers.`) : ' · pas d’arrivée prévue'}</div></div>
     <span class="go mut">${icon('arrow', 18)}</span></a>`).join('');
   return `<div class="row between" style="margin-top:22px"><h2 style="margin:0">Ménages · 7 jours</h2><a class="btn small ghost" href="/menage">${icon('broom', 16)}Ménage</a></div>
@@ -342,6 +343,7 @@ async function pageState(env, ctx) {
     const cv = await cleaningView(env, state);
     state.cleaningRots = cv.rotations;
     cleaningStaff = cv.staff.length;
+    state.manualSms = await loadManualSms(env, addDays(today, -60)).catch(() => []);
     const lim = addDays(today, config.cleaning.alertDays);
     const unc = cv.rotations.filter((r) => !r.covered && r.date <= lim);
     if (unc.length && (cv.staff.length || config.cleaning.mode !== 'off')) {
@@ -371,7 +373,7 @@ async function pageState(env, ctx) {
   const daysTo = next ? Math.round((Date.parse(next.p.date) - Date.parse(today)) / 86400000) : null;
   const body = `
   <div class="head"><div><h1>Aujourd’hui</h1><p class="sub">${esc(formatDay(today))} · données Lodgify de ${esc(dt(state.lodgifyAt, tz))} · ${lastRun ? `dernier passage ${esc(dt(lastRun.at, tz))}${lastRun.ok ? '' : ' (échec)'}` : 'aucun passage'}</p></div>
-    <div class="row">${refreshButton('/', state.lodgifyAt, tz)}<form method="post" action="/actions/run"><button>${icon('play', 16)}Lancer un passage</button></form></div></div>
+    <div class="row">${refreshButton('/', state.lodgifyAt, tz)}<a class="btn ghost" href="/sms?retour=%2F" title="SMS exceptionnel : ménage, blanchisserie ou message libre">${icon('send', 16)}<span class="lbl">SMS</span></a><form method="post" action="/actions/run"><button>${icon('play', 16)}Lancer un passage</button></form></div></div>
   <h2 style="margin-top:0">À faire ${openItems.filter((a) => a.tone !== 'neutral').length ? `<span class="chip t-warn">${openItems.filter((a) => a.tone !== 'neutral').length}</span>` : ''}</h2>
   ${inboxHtml(items, tz)}
   <div class="grid" style="margin-top:16px">
@@ -904,6 +906,7 @@ async function pageAdjust(env, ctx) {
     <form method="post" action="/ramassage/manuel?${qs}"><button>${icon(p.skipped ? 'undo' : 'hand', 16)}${p.skipped ? 'Reprendre l’envoi auto' : 'Gérer à la main'}</button></form>
     ${next ? `<form method="post" action="/ramassage/fusionner?${qs}&with=${encodeURIComponent(next.anchor)}" data-confirm="Fusionner avec le ramassage du ${esc(formatDay(next.date))} ?"><button>${icon('merge', 16)}Fusionner avec le ${esc(formatDay(next.date))}</button></form>` : ''}
     ${p.mergeId ? `<form method="post" action="/ramassage/separer?${qs}&merge=${encodeURIComponent(p.mergeId)}"><button>${icon('split', 16)}Séparer</button></form>` : ''}
+    <a class="btn" href="${smsLink(`p:${site.id}:${p.anchor}`, '/planning')}">${icon('send', 16)}SMS…</a>
     ${reg ? `<form method="post" action="/actions/forget" data-confirm="L’annonce sera renvoyée au prochain passage. Continuer ?"><input type="hidden" name="key" value="${esc(regKey(site.id, p.date))}"><button class="ghost">${icon('undo', 16)}Oublier l’annonce</button></form>` : ''}
   </div>
   <div class="section"><h3>Départs</h3><ul>${deps}</ul></div>
@@ -1163,6 +1166,7 @@ const FILTERS = [
   ['sejours', 'Séjours', 'home', false],
   ['lits', 'Lits préparés', 'shirt', false],
   ['menage', 'Ménage', 'broom', true],
+  ['sms', 'SMS manuels', 'send', true],
 ];
 const DEFAULT_SHOW = FILTERS.filter((f) => f[3]).map((f) => f[0]);
 
@@ -1178,15 +1182,19 @@ const firstName = (n) => String(n ?? '').split(/\s+/)[0];
 const rotTone = (r) => (!r.covered || r.sms?.tone === 'bad' ? 'bad' : r.warning ? 'warn' : 'ok');
 const rotText = (r) => `Ménage · ${r.label} · ${r.staffName || 'personne'}${r.priority ? ` · arrivée ${r.next.arriveTime} le même jour` : ''}${r.staffId && r.sms && r.sms.short !== 'off' ? ` · SMS ${r.sms.label}` : ''}`;
 
-/** Charge les rotations de ménage dans l'état (sans bloquer la page si le module n'est pas configuré). */
+/** Charge les rotations de ménage et les SMS manuels dans l'état (sans bloquer la page). */
 async function withCleaning(env, state) {
   try {
     state.cleaningRots = (await cleaningView(env, state)).rotations;
   } catch {
     state.cleaningRots = [];
   }
+  state.manualSms = await loadManualSms(env, addDays(state.today, -60)).catch(() => []);
   return state;
 }
+const manualOf = (state, siteId, date) => (state.manualSms ?? []).filter((m) => m.siteId === siteId && m.date === date);
+const manualText = (m) => `SMS manuel → ${m.toName} · ${m.subject}`;
+const manualHref = (m) => `/journal/suivi?k=${encodeURIComponent(m.logKey)}`;
 
 function dayEvents(plan, d, items, today, show = new Set(DEFAULT_SHOW), state = null) {
   // Libellé complet (ordinateur) et libellé compact avec pictogramme (téléphone)
@@ -1220,6 +1228,9 @@ function dayEvents(plan, d, items, today, show = new Set(DEFAULT_SHOW), state = 
     for (const st of d.arrivals) ev.push(tag('info', 'home', `Arrivée${plan.multi ? ` ${st.propertyName}` : ''} · ${st.setup.guests} pers.${st.setup.assumed ? ' ?' : ''}`, '', '', `${st.setup.guests}${st.setup.assumed ? ' ?' : ''} pers.`));
   }
   if (show.has('lits') && d.preps.length) ev.push(tag('neutral', 'shirt', 'Lits préparés', itemLines(d.prepItems, items).join(', '), '', 'lits'));
+  if (show.has('sms') && state) {
+    for (const m of manualOf(state, sid, d.date)) ev.push(`<a href="${manualHref(m)}" data-drawer class="chiplink">${chip('info', 'send', manualText(m), `envoyé le ${new Date(m.at).toLocaleString('fr-FR')}`, `SMS → ${firstName(m.toName)}`)}</a>`);
+  }
   if (show.has('menage') && state) {
     for (const r of rotationsOf(state, sid, d.date)) {
       ev.push(`<a href="/menage" class="chiplink">${chip(rotTone(r), 'broom', rotText(r), '', `${firstName(r.staffName) || 'personne'}${r.priority ? ' · prio' : ''}`)}</a>`);
@@ -1425,7 +1436,7 @@ function lotsHtml(state, plans, start, end, pendingSet, items) {
         const delayed = r.status === 'delayed';
         const info = `<div class="lot-ret">${icon('undo', 14)}Retour ${delayed ? 'reporté au' : 'prévu le'} <b>${esc(formatDay(r.expectedReturn))}</b></div><div class="mut small" style="margin:2px 0 0 20px">Compté comme reçu ce jour-là, sauf si tu indiques le contraire.</div>`;
         atLaundry.push({ sort: r.expectedReturn, html: card(title, delayed ? chip('warn', 'clock', 'reporté', '', 'reporté') : chip('info', 'truck', 'à la blanchisserie', '', 'en cours'), returnHref(sid, r.date), body + info,
-          received(sid, r.date) + notReceived(sid, r.date, today) + (delayed ? reset(sid, r.date) : '')) });
+          received(sid, r.date) + notReceived(sid, r.date, today) + (delayed ? reset(sid, r.date) : '') + `<a class="btn small ghost" href="${smsLink(`r:${sid}:${r.date}`, back)}">${icon('send', 16)}SMS…</a>`) });
       } else if (r.date >= addDays(today, -30)) {
         const auto = r.status === 'auto';
         const info = `<div class="lot-ret">${icon('check', 14)}${auto ? `Reçu le <b>${esc(formatDay(r.receivedOn))}</b> (date prévue, acceptée d’office)` : `Reçu le <b>${esc(formatDay(r.receivedOn))}</b> (indiqué à la main)`}</div>`;
@@ -1440,7 +1451,8 @@ function lotsHtml(state, plans, start, end, pendingSet, items) {
       const why = p.need ? `<details class="why"><summary>${icon('help', 14)}Pourquoi cette date ?</summary><ul>${needLines(p, { multi: plan.multi }).map((l) => `<li>${esc(l)}</li>`).join('')}</ul></details>` : '';
       const body = stays(p.departures, plan.multi) + `<div class="lot-ret">${icon('undo', 14)}${ret}</div>${why}`
         + (p.warnings.length ? `<div class="lm bad-t">${icon('alert', 14)}<span>${p.warnings.length > 1 ? `${p.warnings.length} alertes : ` : ''}${esc(p.warnings[0])}</span></div>` : '');
-      upcoming.push({ sort: p.date, html: card(`${prefix}Enlèvement le ${esc(dmy(p.date))} · ${pieces(p.items)} pièces`, chip(st.tone, st.icon, st.label, '', SHORT_STATE[st.label] ?? `annonce le ${dm(p.notifyBy)}`), pickupHref(sid, p.anchor), body) });
+      upcoming.push({ sort: p.date, html: card(`${prefix}Enlèvement le ${esc(dmy(p.date))} · ${pieces(p.items)} pièces`, chip(st.tone, st.icon, st.label, '', SHORT_STATE[st.label] ?? `annonce le ${dm(p.notifyBy)}`), pickupHref(sid, p.anchor), body,
+        `<a class="btn small ghost" href="${smsLink(`p:${sid}:${p.anchor}`, back)}">${icon('send', 16)}SMS…</a>`) });
     }
   }
   const section = (title, sub, list, desc = false) => (list.length
@@ -1468,6 +1480,7 @@ function weekHtml(state, windows, start, selected, show, items, link) {
       if (show.has('annonces') && d.announces.length) dots.add('a');
       if (show.has('alertes') && d.alerts.length) dots.add('r');
       if (show.has('sejours') && (d.arrivals.length || d.departures.length)) dots.add('n');
+      if (show.has('sms') && manualOf(state, plan.site.id, date).length) dots.add('i');
       if (show.has('menage') && rotationsOf(state, plan.site.id, date).length) dots.add(rotationsOf(state, plan.site.id, date).some((r) => !r.covered) ? 'r' : 'm');
       if (closureOn(date, plan.rules)) dots.add('c');
     }
@@ -1498,6 +1511,9 @@ function weekHtml(state, windows, start, selected, show, items, link) {
       for (const st of d.arrivals) row('info', 'home', `Arrivée · ${st.setup.guests} pers.${st.setup.assumed ? ' (inconnu)' : ''}`, `${tag}${st.propertyName}`, '');
     }
     if (show.has('lits') && d.preps.length) row('neutral', 'shirt', 'Lits préparés', `${tag}${d.preps.map((x) => x.propertyName).join(', ')}`, '');
+    if (show.has('sms')) {
+      for (const m of manualOf(state, sid, sel)) rows.push(`<a class="wrow" href="${manualHref(m)}" data-drawer><span class="tile t-info">${icon('send', 18)}</span><div class="grow"><b>${esc(`SMS manuel → ${m.toName}`)}</b><small>${esc(`${m.subject} · envoyé le ${new Date(m.at).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}`)}</small></div><span class="mut">${icon('arrow', 16)}</span></a>`);
+    }
     if (show.has('menage')) {
       for (const r of rotationsOf(state, sid, sel)) {
         const inner = `<span class="tile t-${rotTone(r)}">${icon('broom', 18)}</span><div class="grow"><b>${esc(`Ménage · ${r.label} · ${r.staffName || 'personne'}`)}</b><small>${esc(`${tag}départ ${r.departTime}${r.next ? (r.next.sameDay ? ` · arrivée ${r.next.arriveTime} (${r.next.guests} pers.)` : ` · arrivée suivante ${formatDay(r.next.arrival)}`) : ''}${r.staffId && r.sms && r.sms.short !== 'off' ? ` · SMS ${r.sms.label}` : ''}`)}</small></div><span class="mut">${icon('arrow', 16)}</span>`;
@@ -1705,9 +1721,10 @@ async function postSettings(env, ctx, form) {
 
 async function pageJournal(env, ctx) {
   const tz = env.TZ || 'Europe/Paris';
+  const smsButton = `<a class="btn" href="/sms?retour=%2Fjournal">${icon('send', 16)}Envoyer un SMS</a>`;
   const [log, configLog] = await Promise.all([loadLog(env), loadConfigLog(env)]);
   const kinds = { annonce: 'ok', correctif: 'info', annulation: 'warn', alerte: 'bad', test: 'neutral' };
-  const MENAGE_KINDS = { 'menage-reminder': 'rappel ménage', 'menage-change': 'changement ménage', 'menage-cancel': 'annulation ménage', 'menage-test': 'test ménage' };
+  const MENAGE_KINDS = { 'menage-reminder': 'rappel ménage', 'menage-change': 'changement ménage', 'menage-cancel': 'annulation ménage', 'menage-test': 'test ménage', 'sms-manuel': 'SMS manuel' };
   const kindOf = (k) => MENAGE_KINDS[k] ?? String(k ?? '').replace(/-sms$/, '');
   const sent = log.length ? log.map((e) => {
     const track = e.messageId
@@ -1724,7 +1741,7 @@ async function pageJournal(env, ctx) {
     ${configLog.map((c) => `<tr><td>${esc(dt(c.at, tz))}</td><td>${esc(c.by)}</td><td>${esc(c.what)}${c.details?.changes
       ? `<br><span class="mut">${Object.entries(c.details.changes).map(([k, [a, b]]) => `${esc(k)} : ${a} → ${b}`).join(' · ')}${c.details.reason ? ` — ${esc(c.details.reason)}` : ''}</span>` : ''}</td></tr>`).join('')}
     </table></div>` : '<div class="card mut">Aucune modification.</div>';
-  return page(ctx, 'Journal', `<h1>Journal</h1><h2>Envois (90 jours)</h2>${sent}<h2>Modifications de configuration</h2>${changes}`);
+  return page(ctx, 'Journal', `<div class="head"><h1>Journal</h1>${smsButton}</div><h2>Envois (90 jours ; SMS : 12 mois)</h2>${sent}<h2>Modifications de configuration</h2>${changes}`);
 }
 
 /** Suivi d'un envoi : parcours chez Brevo (accepté, délivré, ouvert, rejeté…). */
@@ -1828,7 +1845,11 @@ export async function handleUi(request, env, _workerCtx, baseCtx) {
   const route = `${request.method} ${ctx.url.pathname}`;
   const form = request.method === 'POST' ? await request.formData().catch(() => new FormData()) : null;
   if (form) await clearCalendarCache(env).catch(() => {});
-  if (ctx.url.pathname.startsWith('/menage')) {
+  if (ctx.url.pathname === '/sms') {
+    const res = await smsRoute(env, ctx, route, form);
+    if (res) return res;
+  }
+  if (ctx.url.pathname.startsWith('/menage') || ctx.url.pathname === '/configuration/menage') {
     const res = await cleaningRoute(env, ctx, route, form);
     if (res) return res;
   }

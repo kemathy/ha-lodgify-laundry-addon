@@ -119,8 +119,8 @@ function smsState(rec, r, state, c) {
 // --- Envoi ---------------------------------------------------------------------------
 
 async function sendSms(env, c, { to, text, staff, date, kind }) {
-  if (!c.sender) throw new Error('expéditeur SMS non renseigné (Ménage → Réglages)');
-  if (!to) throw new Error(c.mode === 'test' ? 'numéro du gérant non renseigné (Ménage → Réglages)' : `pas de numéro pour ${staff?.name ?? 'l’intervenant'}`);
+  if (!c.sender) throw new Error('expéditeur SMS non renseigné (Configuration → Ménage)');
+  if (!to) throw new Error(c.mode === 'test' ? 'numéro du gérant non renseigné (Configuration → Ménage)' : `pas de numéro pour ${staff?.name ?? 'l’intervenant'}`);
   const res = await brevo(env, '/transactionalSMS/sms', { sender: c.sender, recipient: to, content: text, type: 'transactional', tag: 'menage' });
   const messageId = res?.messageId != null ? String(res.messageId) : null;
   const logKey = await logSent(env, {

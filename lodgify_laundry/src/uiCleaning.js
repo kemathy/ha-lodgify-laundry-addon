@@ -11,13 +11,13 @@ import {
 import { loadConfig, saveConfig } from './config.js';
 import { addDays, esc, formatDay } from './linen.js';
 import { smsLength } from './planning.js';
+import { loadManualSms } from './uiSms.js';
 import { chip, icon, layout } from './uikit.js';
 
 export const CLEANING_NAV = [
   { href: '/menage', label: 'Rotations' },
   { href: '/menage/intervenants', label: 'Intervenants' },
   { href: '/menage/absences', label: 'Indisponibilités' },
-  { href: '/menage/reglages', label: 'Réglages' },
 ];
 
 const page = (ctx, title, body) => layout(ctx, title, body);
@@ -41,8 +41,8 @@ function setupWarnings(c, staff, config) {
   const w = [];
   if (!staff.length) w.push(['Aucun intervenant', 'Ajoute au moins un titulaire par lieu.', '/menage/intervenants']);
   for (const s of config.sites) if (!siteCrew(staff, s.id).length && staff.length) w.push([`Personne pour ${s.name}`, 'Aucun titulaire ni remplaçant sur ce lieu.', '/menage/intervenants']);
-  if (c.mode !== 'off' && !c.sender) w.push(['Expéditeur SMS manquant', 'Renseigne le nom d’expéditeur Brevo.', '/menage/reglages']);
-  if (!c.managerPhone) w.push(['Numéro du gérant manquant', 'Il figure dans les SMS (l’intervenant ne peut pas répondre à l’expéditeur) et reçoit les SMS en rodage.', '/menage/reglages']);
+  if (c.mode !== 'off' && !c.sender) w.push(['Expéditeur SMS manquant', 'Renseigne le nom d’expéditeur Brevo.', '/configuration/menage']);
+  if (!c.managerPhone) w.push(['Numéro du gérant manquant', 'Il figure dans les SMS (l’intervenant ne peut pas répondre à l’expéditeur) et reçoit les SMS en rodage.', '/configuration/menage']);
   if (c.mode === 'live') for (const s of staff.filter((x) => x.active && !x.phone)) w.push([`Pas de numéro pour ${s.name}`, 'Ses rappels ne pourront pas partir.', `/menage/intervenants?id=${s.id}`]);
   return w.length ? `<div class="card flat inbox">${w.map(([t, d, h]) => `<div class="item"><span class="ico t-warn">${icon('alert')}</span><div class="txt"><b>${esc(t)}</b><span>${esc(d)}</span></div><a class="btn small" href="${h}">Régler</a></div>`).join('')}</div>` : '';
 }
@@ -58,6 +58,7 @@ async function pageRotations(env, ctx) {
   }
   const { state, view } = data;
   const c = view.cleaning;
+  const manual = await loadManualSms(env, addDays(state.today, -7)).catch(() => []);
   const end = addDays(state.today, 60);
   const list = view.rotations.filter((r) => r.date <= end);
   const multi = state.config.sites.length > 1;
@@ -86,8 +87,10 @@ async function pageRotations(env, ctx) {
         ${r.covered ? '' : chip('bad', 'alert', 'non couverte', '', 'personne')}
         ${chip(r.origin === 'manual' ? 'info' : 'neutral', r.origin === 'manual' ? 'hand' : 'refresh', r.origin === 'manual' ? 'manuel' : r.backup ? 'auto · remplaçant' : 'auto', '', r.origin === 'manual' ? 'manuel' : 'auto')}
         ${r.staffId ? (r.smsLog ? `<a href="/journal/suivi?k=${encodeURIComponent(r.smsLog)}" data-drawer style="text-decoration:none" title="Suivi de remise (Brevo)">${smsChip(r.sms)}</a>` : smsChip(r.sms)) : ''}
+        <a class="btn small ghost" href="/sms?${new URLSearchParams({ etape: '2', sujet: `m:${r.key}`, retour: '/menage' })}" title="SMS exceptionnel pour cette rotation">${icon('send', 14)}SMS…</a>
         ${r.staffId && c.mode !== 'off' && r.date >= state.today && (r.sms.short === 'envoyé' || r.sms.short === 'échec' || r.date <= addDays(state.today, 1)) ? `<form method="post" action="/menage/renvoyer?date=${r.date}&staff=${encodeURIComponent(r.staffId)}"><button class="small ghost" title="Envoyer ou renvoyer le rappel maintenant">${icon('send', 14)}${r.sms.short === 'envoyé' ? 'Renvoyer' : 'Envoyer'}</button></form>` : ''}
       </div>
+      ${manual.filter((m) => m.rotationKey === r.key).map((m) => `<a class="small" href="/journal/suivi?k=${encodeURIComponent(m.logKey)}" data-drawer>${icon('send', 14)} SMS manuel envoyé à ${esc(m.toName)} le ${esc(new Date(m.at).toLocaleString('fr-FR', { timeZone: state.tz, day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }))}</a>`).join('')}
       ${r.warning ? `<div class="small" style="color:var(--t-warn-fg)">${icon('alert', 14)} ${esc(r.warning)}</div>` : ''}
     </div>`;
   };
@@ -326,8 +329,8 @@ async function pageSettings(env, ctx) {
   const config = await loadConfig(env);
   const c = config.cleaning;
   const props = Object.entries(config.properties).filter(([, p]) => p.enabled);
-  const body = `<h1>Réglages du ménage</h1>
-  <form method="post" action="/menage/reglages">
+  const body = `<h1>Ménage</h1><p class="sub">SMS de rappel, horaires, libellés et modèles. Les intervenants et leurs absences se gèrent dans l’onglet <a href="/menage/intervenants">Ménage</a>.</p>
+  <form method="post" action="/configuration/menage">
     <div class="card"><h2 style="margin-top:0">SMS de rappel</h2>
       ${Object.entries(CLEANING_MODES).map(([k, l]) => `<label class="inline"><input type="radio" name="mode" value="${k}" ${c.mode === k ? 'checked' : ''}> ${esc(l)}</label>`).join('')}
       <div class="grid2"><div><label>Heure d’envoi la veille</label><input type="time" name="sendAt" value="${String(c.sendHour).padStart(2, '0')}:${String(c.sendMinute).padStart(2, '0')}"></div>
@@ -365,7 +368,7 @@ async function postSettings(env, ctx, form) {
     if (l) labels[id] = l;
   }
   const rawPhone = String(form.get('managerPhone') ?? '').trim();
-  if (rawPhone && !normPhone(rawPhone)) return redirect('/menage/reglages', 'Numéro du gérant invalide', 'err');
+  if (rawPhone && !normPhone(rawPhone)) return redirect('/configuration/menage', 'Numéro du gérant invalide', 'err');
   const cleaning = {
     ...config.cleaning,
     mode: String(form.get('mode') ?? 'off'),
@@ -384,7 +387,7 @@ async function postSettings(env, ctx, form) {
   };
   const before = config.cleaning.mode;
   await saveConfig(env, { ...config, cleaning }, { by: ctx.user, what: `Réglages du ménage${before !== cleaning.mode ? ` (SMS : ${before} → ${cleaning.mode})` : ''}` });
-  return redirect('/menage/reglages', 'Réglages enregistrés');
+  return redirect('/configuration/menage', 'Réglages enregistrés');
 }
 
 // --- Routage -----------------------------------------------------------------------------
@@ -402,8 +405,10 @@ export function cleaningRoute(env, ctx, route, form) {
     case 'POST /menage/absences/apercu': return postUnavailPreview(env, ctx, form);
     case 'POST /menage/absences/ajouter': return postUnavailAdd(env, ctx, form);
     case 'POST /menage/absences/supprimer': return postUnavailDelete(env, ctx);
-    case 'GET /menage/reglages': return pageSettings(env, ctx);
-    case 'POST /menage/reglages': return postSettings(env, ctx, form);
+    case 'GET /configuration/menage': return pageSettings(env, ctx);
+    case 'POST /configuration/menage': return postSettings(env, ctx, form);
+    // Ancienne adresse (avant 3.2.0)
+    case 'GET /menage/reglages': return redirect('/configuration/menage');
     default: return null;
   }
 }
