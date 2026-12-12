@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.4.1
+
+- Planning : la bande-semaine va du **lundi au dimanche** (jours passés grisés) ; les flèches passent d’une semaine à l’autre en commençant le lundi. Vue Semaine alignée de même.
+- Toucher un jour sans rien de prévu dans la bande-semaine fait bien défiler jusqu’à lui.
+
 ## 3.4.0
 
 - **Planning · Détails du stock** sous chaque jour : lits doubles et simples qu’on peut encore préparer avec le linge propre (réserve comprise), serviettes pour combien de personnes, linge de séjour pour combien d’arrivées, article limitant, et la même chose en **hypothèse pessimiste** (tous les lits doubles faits à chaque séjour).

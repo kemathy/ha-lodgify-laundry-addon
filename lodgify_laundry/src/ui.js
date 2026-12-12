@@ -1303,7 +1303,12 @@ async function pagePlanning2(env, ctx, state, view) {
   state.pendingSet = new Set(plans.flatMap((pl) => classifyChanges(pl, registry).corrections.map((p) => `${pl.site.id}:${p.date}`)));
   const offset = Math.max(0, Math.min(365, Number.parseInt(q.get('debut'), 10) || 0));
   const span = Math.max(7, Math.min(120, Number.parseInt(q.get('jours'), 10) || 14));
-  const start = addDays(today, offset);
+  const mondayOf = (d) => addDays(d, -((new Date(`${d}T12:00:00Z`).getUTCDay() + 6) % 7));
+  // Semaines du lundi au dimanche : aujourd'hui en premier, les semaines suivantes depuis leur lundi
+  const start = offset ? (mondayOf(addDays(today, offset)) <= today ? today : mondayOf(addDays(today, offset))) : today;
+  const weekStart = mondayOf(start);
+  const nextOffset = Math.round((Date.parse(addDays(weekStart, 7)) - Date.parse(today)) / 86400000);
+  const prevOffset = Math.max(0, Math.round((Date.parse(addDays(weekStart, -7)) - Date.parse(today)) / 86400000));
   const siteFilter = plans.some((pl) => pl.site.id === q.get('site')) ? q.get('site') : '';
   const shown = { ...state, plans: siteFilter ? plans.filter((pl) => pl.site.id === siteFilter) : plans };
   shown.stockAlerts = stockAlertsOf(shown, offset + span);
@@ -1324,11 +1329,12 @@ async function pagePlanning2(env, ctx, state, view) {
     <a href="${link({ sejours: stays ? '0' : '' })}">${icon(stays ? 'check' : 'home', 18)}Départs et arrivées</a>
     <a href="${link({ sms: sms ? '0' : '' })}">${icon(sms ? 'check' : 'send', 18)}SMS manuels</a>
     ${plans.length > 1 ? [['', 'Tous les lieux'], ...plans.map((pl) => [pl.site.id, pl.site.name])].map(([id, n]) => `<a href="${link({ site: id })}">${icon(siteFilter === id ? 'check' : 'map', 18)}${esc(n)}</a>`).join('') : ''}</div></details>`;
-  const strip = Array.from({ length: 7 }, (_, i) => addDays(start, i)).map((d) => {
+  const strip = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i)).map((d) => {
+    if (d < start) return `<span class="past">${esc(DOW[new Date(`${d}T12:00:00Z`).getUTCDay()])}<b>${Number(d.slice(8))}</b><i></i></span>`;
     const k = dayKinds(shown, d, { flux, stays, sms });
     return `<a href="#d-${d}" class="${d === today ? 'today' : ''}">${esc(DOW[new Date(`${d}T12:00:00Z`).getUTCDay()])}<b>${Number(d.slice(8))}</b><i class="${k.bad ? 'bad' : k.warn ? 'warn' : k.count ? 'on' : ''}"></i></a>`;
   }).join('');
-  const nav = `<div class="seg">${[[link({ debut: String(Math.max(0, offset - 7)) }), icon('arrow', 16).replace('<svg', '<svg style="transform:rotate(180deg)"'), 'ArrowLeft'], [link({ debut: '0' }), 'Aujourd’hui', 't'], [link({ debut: String(offset + 7) }), icon('arrow', 16), 'ArrowRight']].map(([h, l, k]) => `<a href="${h}" data-key="${k}">${l}</a>`).join('')}</div>`;
+  const nav = `<div class="seg">${[[link({ debut: String(prevOffset) }), icon('arrow', 16).replace('<svg', '<svg style="transform:rotate(180deg)"'), 'ArrowLeft'], [link({ debut: '0' }), 'Aujourd’hui', 't'], [link({ debut: String(nextOffset) }), icon('arrow', 16), 'ArrowRight']].map(([h, l, k]) => `<a href="${h}" data-key="${k}">${l}</a>`).join('')}</div>`;
   const days = [];
   const stockCache = new Map();
   const stockOf = (d) => (flux === 'menage' ? '' : dayStockHtml(shown, d, stockCache));
@@ -1337,7 +1343,7 @@ async function pagePlanning2(env, ctx, state, view) {
     if (!quiet.length) return;
     const label = quiet.length === 1 ? formatDay(quiet[0]) : `${formatDay(quiet[0])} → ${formatDay(quiet.at(-1))}`;
     const st = stockOf(quiet.at(-1)).replace('Détails du stock', quiet.length > 1 ? 'Détails du stock sur cette période' : 'Détails du stock');
-    days.push(`<details class="ag-quiet"><summary>${icon('arrow', 14)} ${esc(label)} · rien de prévu</summary>${st}</details>`);
+    days.push(`<details class="ag-quiet">${quiet.map((d) => `<span id="d-${d}" class="anchor"></span>`).join('')}<summary>${icon('arrow', 14)} ${esc(label)} · rien de prévu</summary>${st}</details>`);
     quiet = [];
   };
   for (let i = 0; i < span; i += 1) {
@@ -1431,14 +1437,21 @@ async function pageTimeline(env, ctx) {
   const q = ctx.url.searchParams;
   const span0 = SPANS.includes(Number(q.get('jours'))) ? Number(q.get('jours')) : 14;
   const span = q.get('vue') === 'semaine' ? 7 : span0;
-  const offset = Math.max(0, Math.min(365, Number.parseInt(q.get('debut'), 10) || 0));
+  let offset = Math.max(0, Math.min(365, Number.parseInt(q.get('debut'), 10) || 0));
   const view = ['agenda', 'stock', 'lots', 'semaine', 'frise', 'tableau', 'liste'].includes(q.get('vue')) ? q.get('vue') : 'agenda';
   if (view === 'agenda' || view === 'stock') return pagePlanning2(env, ctx, state, view);
   const siteFilter = q.get('site');
   const shown = siteFilter ? plans.filter((pl) => pl.site.id === siteFilter) : plans;
   const voir = q.has('voir') ? q.get('voir').split(',').filter((k) => FILTERS.some((f) => f[0] === k)) : DEFAULT_SHOW;
   const show = new Set(voir);
+  const mondayOf = (d) => addDays(d, -((new Date(`${d}T12:00:00Z`).getUTCDay() + 6) % 7));
+  // Vue Semaine : du lundi au dimanche
+  if (view === 'semaine') {
+    const m = mondayOf(addDays(today, offset));
+    offset = m > today ? Math.round((Date.parse(m) - Date.parse(today)) / 86400000) : 0;
+  }
   const start = addDays(today, offset);
+  const weekStart = mondayOf(start);
   const items = config.items;
   const labels = Object.fromEntries(items.map((i) => [i.key, i.label]));
   const windows = shown.map((plan) => ({ plan, days: dailyProjection(plan, today, offset + span, labels).slice(offset) }));
@@ -1480,7 +1493,7 @@ async function pageTimeline(env, ctx) {
   } else if (view === 'lots') {
     content = lotsHtml(state, shown, start, addDays(start, span), pendingSet, items);
   } else if (view === 'semaine') {
-    content = weekHtml(state, windows, start, q.get('jour'), show, items, link);
+    content = weekHtml(state, windows, weekStart, q.get('jour'), show, items, link);
   } else if (view === 'liste') {
     content = windows.map(({ plan, days }) => `${plans.length > 1 ? `<h2>${esc(plan.site.name)}</h2>` : ''}<div class="card flat daylist">${days.map((d) => {
       const ev = dayEvents(plan, d, items, today, show, state);
