@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.3.0
+
+Refonte d’Aujourd’hui et du Planning pour une lecture plus rapide :
+
+- **Aujourd’hui** se lit de haut en bas : bandeau d’état (« N choses à traiter » ou « Tout est en ordre » avec le prochain événement), **À traiter** (3 visibles, le reste replié), puis un **agenda Aujourd’hui / Demain** qui mêle départs et arrivées, ménages, ramassages, retours, fermetures et SMS manuels, trié par heure avec une ligne « maintenant ». Résumé de la semaine, puis **Indicateurs** en bas (stock le plus bas, linge chez la blanchisserie) et pied de page technique. « Lancer un passage » et « Envoyer un SMS » passent dans le menu ⋯.
+- **Une action principale par ligne** (Annoncer, Reçu, Assigner, Envoyer / Renvoyer le SMS), le reste dans ⋯ ; après une action, retour sur la même page. Statut affiché seulement quand il sort de l’ordinaire.
+- **Planning** : nouvelle vue **Agenda** par défaut (jours groupés avec en-têtes collants, bande-semaine, jours calmes repliés, filtres Tout / Linge / Ménage, chargement de 14 jours de plus), vue **Stock** en barres par article, **Frise** conservée ; Lots, Semaine, Liste et Tableau dans « Autres vues ».
+- Alertes : **Ignorer** (tant qu’elle ne change pas) ou **Plus tard** (jusqu’à demain matin).
+
 ## 3.2.1
 
 Correctif important (rappels SMS du ménage envoyés plusieurs fois) :

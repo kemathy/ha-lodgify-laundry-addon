@@ -517,8 +517,8 @@ export async function loadAcks(env) {
   return new Map(entries.filter(([, v]) => v));
 }
 
-export async function ackAlert(env, id, { by = '', text = '', site = '' } = {}) {
-  await env.STATE.put(ACK_PREFIX + id, JSON.stringify({ at: new Date().toISOString(), by, text, site }), { expirationTtl: ACK_TTL });
+export async function ackAlert(env, id, { by = '', text = '', site = '', ttl = ACK_TTL, until = null } = {}) {
+  await env.STATE.put(ACK_PREFIX + id, JSON.stringify({ at: new Date().toISOString(), by, text, site, ...(until ? { until } : {}) }), { expirationTtl: ttl });
 }
 
 export async function unackAlert(env, id) {

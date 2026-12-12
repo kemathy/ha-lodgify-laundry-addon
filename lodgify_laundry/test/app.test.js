@@ -418,9 +418,19 @@ describe('interface', () => {
     expect(html).toContain('<h1>Aujourd’hui</h1>');
     expect(html).toContain('Annonce à envoyer : ramassage du lundi 7 décembre');
     expect(html).toContain('Envoyer maintenant');
-    expect(html).toContain('À annoncer');
-    expect(html).toContain('href="/ramassage?site=pins&anchor=1" data-drawer');
-    expect(html).toContain('Stock au plus bas');
+    expect(html).toContain('à traiter'); // bandeau d'état
+    expect(html).toContain('Indicateurs');
+    expect(html).toContain('Stock le plus bas sur 14 jours');
+    const ag = await (await get(makeEnv(), '/planning')).text(); // agenda par défaut
+    expect(ag).toContain('À annoncer');
+    expect(ag).toContain('Ramassage · 41 pièces');
+    expect(ag).toContain('href="/ramassage?site=pins&anchor=1&back=%2Fplanning%3Fvue%3Dagenda" data-drawer');
+    expect(ag).toContain('>Annoncer</button>');
+    // Une action depuis l'agenda revient sur l'agenda
+    const back = await post(makeEnv(), '/actions/envoyer?site=pins&anchor=1&back=%2Fplanning', {});
+    expect(decodeURIComponent(back.headers.get('location'))).toMatch(/^\/planning\?ok=Annonce envoyée/);
+    expect((await get(makeEnv(), '/planning?vue=stock')).status).toBe(200);
+    expect(await (await get(makeEnv(), '/planning?vue=stock')).text()).toContain('Détail jour par jour');
     expect(html).toContain('href="https://github.com/kemathy/ha-lodgify-laundry-addon/blob/main/lodgify_laundry/DOCS.md"');
     const detail = await (await get(makeEnv(), '/ramassage?site=pins&anchor=1&partial=1')).text();
     expect(detail.startsWith('<!DOCTYPE')).toBe(false); // fragment pour le panneau latéral
@@ -560,15 +570,15 @@ describe('interface', () => {
   it('marque un retour comme revenu ou le reporte', async () => {
     const e = makeEnv();
     e.STATE.data.set('pickup:pins:2026-12-01', JSON.stringify({ siteId: 'pins', date: '2026-12-01', departures: ['9'], items: { torchon: 3 }, returnBy: '2026-12-08', notifiedAt: '2026-11-27T09:00:00Z' }));
-    let html = await (await get(e, '/')).text();
-    expect(html).toContain('Retours attendus');
-    expect(html).toContain('Linge du ramassage du mardi 1 décembre');
+    let html = await (await get(e, '/planning')).text();
+    expect(html).toContain('Retour du linge · 3 pièces');
+    expect(html).toContain('lot du mardi 1 décembre');
     html = await (await get(e, '/retour?site=pins&date=2026-12-01')).text();
     expect(html).toContain('Attendu le mardi 8 décembre');
     expect(html).toContain('Marquer comme revenu');
     await post(e, '/retour?site=pins&date=2026-12-01', { mode: 'reporter', to: '2026-12-10' });
     expect(JSON.parse(e.STATE.data.get('pickup:pins:2026-12-01')).returnDelayTo).toBe('2026-12-10');
-    expect(await (await get(e, '/')).text()).toContain('Reporté');
+    expect(await (await get(e, '/planning')).text()).toContain('Reporté');
     await post(e, '/retour?site=pins&date=2026-12-01', { mode: 'revenu', date: '2026-12-03' });
     const entry = JSON.parse(e.STATE.data.get('pickup:pins:2026-12-01'));
     expect(entry.returnedAt).toBe('2026-12-03');
@@ -624,9 +634,14 @@ describe('interface', () => {
     const id = html.match(/name="id" value="([0-9a-f]{8})"/)[1];
     await post(e, '/alertes/acquitter', { id, site: 'pins', text });
     html = await (await get(e, '/')).text();
-    expect(html).toContain('Alertes acquittées (1)');
-    expect(html).toContain('Acquittée le');
+    expect(html).toContain('Alertes ignorées ou reportées (1)');
+    expect(html).toContain('Ignorée le');
     expect(html).toContain('Réactiver');
+    // « Plus tard » : masquée jusqu'à demain matin
+    await post(e, '/alertes/reactiver', { id });
+    await post(e, '/alertes/plus-tard', { id, site: 'pins', text });
+    expect(JSON.parse(e.STATE.data.get(`ack:${id}`)).until).toBeTruthy();
+    expect(await (await get(e, '/')).text()).toContain('Reportée à demain');
     await runPipeline(e, { now: THURSDAY_9H });
     expect(mails().some((m) => m.textContent?.includes(text))).toBe(false);
     await post(e, '/alertes/reactiver', { id });
@@ -642,13 +657,14 @@ describe('interface', () => {
     expect(html).toContain('Annonce à envoyer : ramassage du vendredi 4 décembre');
     expect(await (await get(e, '/lieux')).text()).toContain('indisponibilités de la blanchisserie');
     expect(await (await get(e, '/planning?vue=liste')).text()).toContain('Blanchisserie indisponible jusqu’au vendredi 11 décembre (Congés)');
-    expect(await (await get(e, '/planning')).text()).toContain('url(#hatch)');
+    expect(await (await get(e, '/planning?vue=frise')).text()).toContain('url(#hatch)');
+    expect(await (await get(e, '/planning')).text()).toContain('Blanchisserie fermée jusqu’au vendredi 11 décembre');
     await post(e, '/lieux/fermeture/supprimer?id=pins&i=0', {});
     expect(storedConfig(e).sites[0].closures).toEqual([]);
   });
 
   it('affiche la chronologie', async () => {
-    const html = await (await get(makeEnv(), '/planning?jours=14')).text();
+    const html = await (await get(makeEnv(), '/planning?jours=14&vue=frise')).text();
     expect(html).toContain('<h1>Planning</h1>');
     expect(html).toContain('aria-label="Ramassage du lundi 7 décembre, À annoncer, 41 pièces');
     expect(html).toContain('data-drawer');
@@ -687,7 +703,7 @@ describe('interface', () => {
     await post(e, '/ramassage?site=pins&anchor=1', { q_torchon: '2', q_grande: '8', ret: 'd3', mailNote: 'Code 1234' });
     const adj = JSON.parse(e.STATE.data.get('adjust:pins'));
     expect(adj.overrides['1']).toMatchObject({ items: { torchon: 2 }, returnMode: 'days', returnDays: 3, mailNote: 'Code 1234', skip: false, by: 'Hôte' });
-    const state = await (await get(e, '/')).text();
+    const state = await (await get(e, '/planning')).text();
     expect(state).toContain('Ajusté');
     const detail = await (await get(e, '/ramassage?site=pins&anchor=1')).text();
     expect(detail).toContain('2 × Torchon');
@@ -701,14 +717,14 @@ describe('interface', () => {
     let html = await (await get(e, '/ramassage?site=pins&anchor=1')).text();
     expect(html).toContain('Fusionner avec le lundi 14 décembre');
     await post(e, '/ramassage/fusionner?site=pins&anchor=1&with=3', {});
-    html = await (await get(e, '/')).text();
+    html = await (await get(e, '/planning')).text();
     expect(html).toContain('Fusionné');
-    expect(html).not.toContain('ramassage du lundi 7 décembre');
+    expect(await (await get(e, '/')).text()).not.toContain('ramassage du lundi 7 décembre');
     const id = JSON.parse(e.STATE.data.get('adjust:pins')).merges[0].id;
     await post(e, `/ramassage/separer?site=pins&merge=${id}`, {});
     expect((await (await get(e, '/')).text())).toContain('ramassage du lundi 7 décembre');
     await post(e, '/ramassage/manuel?site=pins&anchor=1', {});
-    html = await (await get(e, '/')).text();
+    html = await (await get(e, '/planning')).text();
     expect(html).toContain('Géré à la main');
     expect(await (await get(e, '/ramassage?site=pins&anchor=1')).text()).toContain('Reprendre l’envoi auto');
   });
@@ -752,7 +768,7 @@ describe('interface', () => {
     const res = await post(e, '/actions/run', {});
     expect(decodeURIComponent(res.headers.get('location'))).toContain('1 envoi(s) effectué(s)');
     expect(pickupKeys(e)).toEqual(['pickup:pins:2026-12-07']);
-    const html = await (await get(e, '/')).text();
+    const html = await (await get(e, '/planning')).text();
     expect(html).toContain('Annoncé');
     expect(await (await get(e, '/journal')).text()).toContain('Gîte Test – linge : ramassage du lundi 7 décembre');
     await post(e, '/actions/forget', { key: 'pins:2026-12-07' });
@@ -1018,8 +1034,10 @@ describe('ménage : interface', () => {
 
     // Visibles aussi sur Aujourd'hui et dans le Planning (liste, semaine, frise)
     html = await (await get(e, '/')).text();
-    expect(html).toContain('Ménages · 7 jours');
-    expect(html).toContain('Alice Fictive');
+    expect(html).toMatch(/Ménage · G[iî]te Test · Alice/); // agenda Aujourd'hui / Demain
+    html = await (await get(e, '/planning')).text();
+    expect(html).toMatch(/Ménage · G[iî]te Test · Alice/);
+    expect(await (await get(e, '/planning?flux=linge')).text()).not.toMatch(/Ménage · G[iî]te Test/);
     html = await (await get(e, '/planning?vue=liste')).text();
     expect(html).toMatch(/Ménage · G[iî]te Test · Alice Fictive · arrivée 16h le même jour/);
     html = await (await get(e, '/planning?vue=semaine&jour=2026-12-04')).text();
@@ -1132,7 +1150,8 @@ describe('SMS exceptionnel (assistant)', () => {
     html = await (await get(e, '/menage')).text();
     expect(html).toContain('SMS manuel envoyé à Alice Fictive');
     html = await (await get(e, '/')).text();
-    expect(html).toContain('SMS manuel envoyé');
+    expect(html).toContain('SMS manuel → Alice Fictive');
+    expect(await (await get(e, '/planning')).text()).toContain('SMS manuel → Alice Fictive');
   });
 
   it('blanchisserie : propose le numéro SMS du lieu et son expéditeur ; message libre', async () => {

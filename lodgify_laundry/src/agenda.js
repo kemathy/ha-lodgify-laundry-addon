@@ -1,0 +1,185 @@
+// Agenda unifié (Aujourd'hui et Planning) : tous les événements d'un jour — départs et
+// arrivées, ménages, ramassages, retours de linge, fermetures, SMS manuels, alertes de
+// stock — triés par heure, avec un statut seulement quand il sort de l'ordinaire et
+// une action principale visible par ligne (le reste dans « ⋯ »).
+
+import { addDays, closureOn, esc, formatDay } from './linen.js';
+import { chip, icon, pickupState } from './uikit.js';
+
+const total = (items) => Object.values(items ?? {}).reduce((a, b) => a + b, 0);
+const minutes = (t) => { const m = String(t ?? '').match(/^(\d{1,2})h(\d{2})?$/); return m ? Number(m[1]) * 60 + Number(m[2] ?? 0) : null; };
+const first = (n) => String(n ?? '').split(/\s+/)[0];
+const enc = encodeURIComponent;
+
+// Icônes de flux, toujours les mêmes
+export const FLOW = { key: 'key', broom: 'broom', pickup: 'truck', ret: 'undo', closed: 'pause', sms: 'send', stock: 'stock', alert: 'alert' };
+
+function menu(title, items) {
+  if (!items.length) return '';
+  const entry = (a) => (a.post
+    ? `<form method="post" action="${a.post}"${a.confirm ? ` data-confirm="${esc(a.confirm)}"` : ''}>${(a.fields ?? []).map(([k, v]) => `<input type="hidden" name="${k}" value="${esc(v)}">`).join('')}<button type="submit">${icon(a.icon, 18)}${esc(a.label)}</button></form>`
+    : `<a href="${a.href}"${a.drawer ? ' data-drawer' : ''}>${icon(a.icon, 18)}${esc(a.label)}</a>`);
+  return `<details class="menu ag-more"><summary class="btn small ghost" aria-label="Plus d’actions">${icon('dots', 18)}</summary>
+    <div class="menu-pop" role="menu"><div class="menu-head"><b>${esc(title)}</b></div>${items.map(entry).join('')}</div></details>`;
+}
+
+function primary(a) {
+  if (!a) return '';
+  if (a.post) return `<form method="post" action="${a.post}"${a.confirm ? ` data-confirm="${esc(a.confirm)}"` : ''}>${(a.fields ?? []).map(([k, v]) => `<input type="hidden" name="${k}" value="${esc(v)}">`).join('')}<button class="small primary">${icon(a.icon, 16)}${esc(a.label)}</button></form>`;
+  return `<a class="btn small primary" href="${a.href}"${a.drawer ? ' data-drawer' : ''}>${icon(a.icon, 16)}${esc(a.label)}</a>`;
+}
+
+/** Une ligne d'agenda. */
+function row(ev) {
+  const main = ev.href ? `<a class="ag-main" href="${ev.href}"${ev.drawer ? ' data-drawer' : ''}>` : '<div class="ag-main">';
+  return `<div class="ag-row${ev.past ? ' past' : ''}${ev.tone === 'bad' ? ' bad' : ''}">
+    <span class="ag-time">${esc(ev.time ?? '')}</span>
+    <span class="ag-ico t-${ev.tone ?? 'neutral'}">${icon(ev.icon, 18)}</span>
+    ${main}<b>${esc(ev.title)}</b>${ev.sub ? `<small>${esc(ev.sub)}</small>` : ''}${ev.status ?? ''}${ev.href ? '</a>' : '</div>'}
+    <div class="ag-acts">${primary(ev.primary)}${menu(ev.title, ev.more ?? [])}</div></div>`;
+}
+
+/**
+ * Événements d'un jour, triés (heure, puis événements sans heure).
+ * @param flux 'tout' | 'linge' | 'menage'
+ */
+export function dayEvents(state, date, { flux = 'tout', stays = true, sms = true, back = '/' } = {}) {
+  const { today, plans, config } = state;
+  const multi = plans.length > 1;
+  const times = (sid) => config.cleaning?.sites?.[sid] ?? { departTime: '11h', arriveTime: '16h' };
+  const out = [];
+  const linge = flux !== 'menage';
+  const menage = flux !== 'linge';
+  const nowMin = date === today ? (() => { const [h, m] = new Intl.DateTimeFormat('en-GB', { timeZone: state.tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date()).split(':').map(Number); return h * 60 + m; })() : null;
+  for (const plan of plans) {
+    const sid = plan.site.id;
+    const tag = multi ? ` · ${plan.site.name}` : '';
+    const t = times(sid);
+    // Fermeture de la blanchisserie (le premier jour, et aujourd'hui)
+    const closed = closureOn(date, plan.rules);
+    if (linge && closed && (date === closed.from || date === today)) {
+      out.push({ sort: -1, icon: FLOW.closed, tone: 'warn', title: `Blanchisserie fermée jusqu’au ${formatDay(closed.to)}`, sub: `${closed.label || 'ramassages et retours décalés'}${tag}` });
+    }
+    // Départs et arrivées (contexte : ils déclenchent ménage et linge)
+    if (stays) {
+      for (const s of plan.stays.filter((x) => x.departure === date)) {
+        out.push({ sort: minutes(t.departTime), time: t.departTime, icon: FLOW.key, tone: 'neutral', title: `Départ · ${s.propertyName}`, sub: [s.guestName, `${s.setup.guests} pers.`].filter(Boolean).join(' · ') + tag });
+      }
+      for (const s of plan.stays.filter((x) => x.arrival === date)) {
+        out.push({ sort: minutes(t.arriveTime), time: t.arriveTime, icon: FLOW.key, tone: 'info', title: `Arrivée · ${s.propertyName}`, sub: [s.guestName, `${s.setup.guests} pers.${s.setup.assumed ? ' (nombre inconnu)' : ''}`].filter(Boolean).join(' · ') + tag });
+      }
+    }
+    // Ménages
+    if (menage) {
+      for (const r of (state.cleaningRots ?? []).filter((x) => x.siteId === sid && x.date === date)) {
+        const sms = r.sms ?? {};
+        const smsBad = sms.tone === 'bad';
+        const status = !r.covered ? chip('bad', 'alert', 'Sans intervenant', '', 'personne')
+          : smsBad ? chip('bad', 'alert', `SMS ${sms.label}`, '', sms.short)
+            : r.warning ? chip('warn', 'alert', r.warning, '', 'indispo')
+              : sms.short === 'délivré' ? chip('ok', 'check', 'SMS délivré', '', 'SMS ✓')
+                : sms.short === 'prévu' ? chip('info', 'clock', `SMS ${sms.label}`, '', 'SMS prévu') : '';
+        const more = [
+          { label: 'Changer d’intervenant', icon: 'broom', href: '/menage' },
+          { label: 'SMS exceptionnel…', icon: 'send', href: `/sms?${new URLSearchParams({ etape: '2', sujet: `m:${r.key}`, retour: back })}` },
+        ];
+        let prim = null;
+        if (!r.covered) prim = { label: 'Assigner', icon: 'broom', href: '/menage' };
+        else if (config.cleaning.mode !== 'off' && (smsBad || (date === today && sms.short !== 'envoyé' && sms.short !== 'délivré'))) {
+          prim = { label: smsBad ? 'Renvoyer le SMS' : 'Envoyer le SMS', icon: 'send', post: `/menage/renvoyer?date=${date}&staff=${enc(r.staffId)}&back=${enc(back)}` };
+        } else if (r.staffId && config.cleaning.mode !== 'off' && sms.short === 'prévu') more.unshift({ label: 'Envoyer le rappel maintenant', icon: 'send', post: `/menage/renvoyer?date=${date}&staff=${enc(r.staffId)}&back=${enc(back)}` });
+        else if (r.staffId && config.cleaning.mode !== 'off') more.unshift({ label: 'Renvoyer le rappel', icon: 'send', post: `/menage/renvoyer?date=${date}&staff=${enc(r.staffId)}&back=${enc(back)}` });
+        out.push({
+          sort: minutes(r.departTime), time: r.departTime, icon: FLOW.broom, tone: !r.covered || smsBad ? 'bad' : 'ok',
+          title: `Ménage · ${r.label}${r.covered ? ` · ${first(r.staffName)}` : ''}`,
+          sub: `${r.next ? (r.next.sameDay ? `arrivée ${r.next.arriveTime} · ${r.next.guests} pers.` : `arrivée suivante ${formatDay(r.next.arrival)}`) : 'pas d’arrivée prévue'}${multi && r.siteName !== r.label ? ` · ${r.siteName}` : ''}`,
+          status, href: '/menage', primary: prim, more,
+        });
+      }
+    }
+    if (linge) {
+      // Ramassages
+      for (const p of plan.pickups.filter((x) => x.date === date && x.anchor && x.departures.length)) {
+        const st = pickupState(p, today, { pending: state.pendingSet?.has(`${sid}:${p.date}`) });
+        const href = `/ramassage?site=${enc(sid)}&anchor=${enc(p.anchor)}&back=${enc(back)}`;
+        const canAnnounce = !p.announced && !p.skipped && site(plan).laundry.to.length;
+        out.push({
+          sort: 9000, icon: FLOW.pickup, tone: st.tone === 'warn' ? 'warn' : st.tone === 'bad' ? 'bad' : 'neutral',
+          title: `Ramassage · ${total(p.items)} pièces`, sub: `${p.returnBy ? `retour avant le ${formatDay(p.returnBy)}` : 'retour sans urgence'}${tag}`,
+          status: [st.label === 'Annoncé' ? chip('info', 'check', 'Annoncé', '', 'annoncé') : chip(st.tone, st.icon, st.label.replace(/^Prévu · /, ''), '', st.label === 'À annoncer' ? 'à annoncer' : ''),
+            p.mergeId ? chip('neutral', 'merge', 'Fusionné') : '',
+            p.override && ((p.override.items && Object.keys(p.override.items).length) || (p.override.returnMode && p.override.returnMode !== 'auto') || p.override.mailNote || p.override.mailText) ? chip('neutral', 'pencil', 'Ajusté') : '',
+            p.skipped && p.announced ? chip('neutral', 'hand', 'Manuel') : '',
+            p.warnings.length ? chip('bad', 'alert', p.warnings[0], '', 'alerte') : ''].join(''),
+          href, drawer: true,
+          primary: canAnnounce && p.notifyBy <= addDays(today, 1) ? { label: 'Annoncer', icon: 'send', post: `/actions/envoyer?site=${enc(sid)}&anchor=${enc(p.anchor)}&back=${enc(back)}`, confirm: 'Envoyer l’annonce à la blanchisserie maintenant ?' } : null,
+          more: [
+            { label: 'Détail, linge, date de retour', icon: 'pencil', href, drawer: true },
+            ...(canAnnounce && p.notifyBy > addDays(today, 1) ? [{ label: 'Annoncer maintenant', icon: 'send', post: `/actions/envoyer?site=${enc(sid)}&anchor=${enc(p.anchor)}&back=${enc(back)}`, confirm: 'Envoyer l’annonce à la blanchisserie maintenant ?' }] : []),
+            { label: p.skipped ? 'Reprendre l’envoi automatique' : 'Gérer à la main', icon: 'hand', post: `/ramassage/manuel?site=${enc(sid)}&anchor=${enc(p.anchor)}&back=${enc(back)}` },
+            { label: 'SMS exceptionnel…', icon: 'send', href: `/sms?${new URLSearchParams({ etape: '2', sujet: `p:${sid}:${p.anchor}`, retour: back })}` },
+          ],
+        });
+      }
+      // Retours de linge propre attendus
+      for (const r of (plan.awaiting ?? []).filter((x) => x.expectedReturn === date)) {
+        const retHref = `/retour?site=${enc(sid)}&date=${enc(r.date)}`;
+        const qs = `site=${enc(sid)}&date=${enc(r.date)}&back=${enc(back)}`;
+        out.push({
+          sort: 9001, icon: FLOW.ret, tone: r.returnDelayTo ? 'warn' : 'info',
+          title: `Retour du linge · ${total(r.items)} pièces`, sub: `lot du ${formatDay(r.date)}${tag}`,
+          status: r.returnDelayTo ? chip('warn', 'clock', 'Reporté', '', 'reporté') : '', href: retHref, drawer: true,
+          primary: date <= today ? { label: 'Reçu', icon: 'check', post: `/retour?${qs}`, fields: [['mode', 'revenu'], ['date', today]] } : null,
+          more: [
+            ...(date > today ? [{ label: 'Reçu (plus tôt que prévu)', icon: 'check', post: `/retour?${qs}`, fields: [['mode', 'revenu'], ['date', today]] }] : []),
+            { label: 'Pas reçu : nouvelle date…', icon: 'clock', href: retHref, drawer: true },
+            { label: 'Relancer la blanchisserie (SMS)…', icon: 'send', href: `/sms?${new URLSearchParams({ etape: '2', sujet: `r:${sid}:${r.date}`, retour: back })}` },
+          ],
+        });
+      }
+    }
+    // SMS manuels
+    if (sms) {
+      for (const m of (state.manualSms ?? []).filter((x) => x.siteId === sid && x.date === date)) {
+        out.push({ sort: 9002, icon: FLOW.sms, tone: 'info', title: `SMS manuel → ${m.toName}`, sub: m.subject, href: `/journal/suivi?k=${enc(m.logKey)}`, drawer: true });
+      }
+    }
+  }
+  // Alertes de stock (jours de franchissement du seuil seulement)
+  if (linge && state.stockAlerts) {
+    for (const a of state.stockAlerts.filter((x) => x.date === date)) out.push({ sort: 9003, icon: FLOW.stock, tone: a.level, title: a.text.charAt(0).toUpperCase() + a.text.slice(1), sub: a.site, href: '/stock' });
+  }
+  out.sort((a, b) => (a.sort ?? 9999) - (b.sort ?? 9999));
+  if (nowMin !== null) for (const e of out) if (e.sort != null && e.sort >= 0 && e.sort < 9000 && e.sort < nowMin) e.past = true;
+  return { events: out, nowMin };
+}
+const site = (plan) => plan.site;
+
+/** Liste d'un jour, avec la ligne « maintenant » placée entre passé et à venir. */
+export function dayHtml(state, date, opts = {}) {
+  const { events, nowMin } = dayEvents(state, date, opts);
+  if (!events.length) return '';
+  const parts = [];
+  let marked = nowMin === null;
+  for (const ev of events) {
+    if (!marked && (ev.sort == null || ev.sort >= nowMin || ev.sort >= 9000) && ev.sort !== -1) {
+      const hh = `${String(Math.floor(nowMin / 60)).padStart(2, '0')}:${String(nowMin % 60).padStart(2, '0')}`;
+      parts.push(`<div class="ag-now" aria-label="Maintenant"><span>${hh}</span></div>`);
+      marked = true;
+    }
+    parts.push(row(ev));
+  }
+  if (!marked) parts.push(`<div class="ag-now"><span>maintenant</span></div>`);
+  return parts.join('');
+}
+
+/** Compte des événements d'un jour (points de la bande-semaine). */
+export function dayKinds(state, date, opts = {}) {
+  const { events } = dayEvents(state, date, opts);
+  return {
+    count: events.filter((e) => e.icon !== FLOW.key).length,
+    bad: events.some((e) => e.tone === 'bad'),
+    warn: events.some((e) => e.tone === 'warn'),
+  };
+}
+

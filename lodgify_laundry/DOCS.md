@@ -116,11 +116,30 @@ Tu peux aussi envoyer une annonce ou un correctif **tout de suite** depuis
 
 ## 4. Aujourd'hui
 
-La page d'accueil répond à une question : que dois-je faire maintenant ?
+La page d'accueil se lit de haut en bas : ce qui m'attend, ce qui se passe
+aujourd'hui et demain, puis les indicateurs.
 
 ![Aujourd'hui](https://raw.githubusercontent.com/kemathy/ha-lodgify-laundry-addon/main/docs/captures/etat.png)
 
-**À faire** : une liste triée par urgence.
+1. **Bandeau d'état** : « N choses à traiter » (touche-le pour y aller) ou
+   « Tout est en ordre », avec le prochain événement.
+2. **À traiter** : les 3 plus urgentes, les autres repliées (détail ci-dessous).
+   Une alerte se ferme par **Ignorer** (tant qu'elle ne change pas) ou
+   **Plus tard** (masquée jusqu'à demain matin).
+3. **Aujourd'hui** et **Demain** : un agenda unique, trié par heure, qui mêle
+   départs et arrivées 🔑, ménages, ramassages, retours de linge, fermetures et
+   SMS manuels, avec une ligne rouge « maintenant ». Chaque ligne a **une
+   action principale** quand il y a quelque chose à faire (Annoncer, Reçu,
+   Assigner, Envoyer / Renvoyer le SMS) et les autres dans **⋯**. Un statut
+   n'est affiché que s'il sort de l'ordinaire.
+4. **Cette semaine** : nombre de ménages, ramassages et retours des jours
+   suivants, vers le Planning.
+5. **Indicateurs** : stock le plus bas sur 14 jours (avec sa courbe) et linge
+   chez la blanchisserie ; en pied de page, dernier e-mail, synchro Lodgify et
+   dernier passage. **Lancer un passage** et **Envoyer un SMS** sont dans le
+   menu **⋯** en haut.
+
+**À traiter** : une liste triée par urgence.
 
 - **Annonce à envoyer** et **Correctif à envoyer** : bouton **Envoyer
   maintenant** / **Envoyer le correctif** (confirmation demandée), ou laisse
@@ -251,11 +270,26 @@ Sans action de ta part, le linge est considéré comme revenu à sa date attendu
 
 ![Planning](https://raw.githubusercontent.com/kemathy/ha-lodgify-laundry-addon/main/docs/captures/planning.png)
 
-**Barre d'outils** : période précédente / Aujourd'hui / suivante ; durée 7, 14,
-30 ou 60 jours ; vue **Lots**, **Semaine**, **Frise**, **Liste** ou **Tableau** ;
-tous les lieux ou un seul.
+Trois vues principales :
 
-**Lots** (par défaut sur téléphone) : une carte par lot de linge, en trois groupes.
+- **Agenda** (par défaut) : les jours les uns sous les autres, avec en-tête de
+  jour qui reste en haut pendant le défilement, une bande-semaine (un point
+  sous les jours chargés, orange ou rouge s'il y a quelque chose à traiter ;
+  touche un jour pour y aller), la ligne « maintenant », et les jours sans
+  rien replié en une ligne. Mêmes lignes et mêmes actions que sur Aujourd'hui.
+  Filtres **Tout / Linge / Ménage** ; le bouton de réglage affiche ou masque
+  départs et arrivées, SMS manuels, et choisit le lieu. **Charger 14 jours de
+  plus** en bas ; flèches pour avancer d'une semaine.
+- **Frise** : séjours, ménages, linge et stock sur une ligne de temps (plus
+  lisible sur ordinateur ou en paysage).
+- **Stock** : une barre par article (niveau le plus bas sur la période, trait de
+  la réserve), triée du plus critique au plus sûr, avec la date de passage sous
+  la réserve ; lien vers le détail jour par jour.
+
+Les anciennes vues **Lots**, **Semaine**, **Liste** et **Tableau** restent dans
+**⋯ Autres vues**.
+
+**Lots** : une carte par lot de linge, en trois groupes.
 
 - **À la blanchisserie** : linge enlevé, avec la date de retour prévue (ou reportée).
   Le lot est **compté comme reçu d'office à cette date**. Boutons **Reçu**
