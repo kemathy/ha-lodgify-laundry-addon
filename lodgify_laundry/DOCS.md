@@ -213,8 +213,18 @@ affichant déjà le titre du panneau.
 
 ![Panneau d'un ramassage](https://raw.githubusercontent.com/kemathy/ha-lodgify-laundry-addon/main/docs/captures/etat-panneau.png)
 
-En haut : statut, date, lieu, nombre de pièces, date limite de retour et
-alertes. Puis les **actions** :
+En haut : statut, date, lieu, nombre de départs, date limite de retour et
+alertes.
+
+**Date du ramassage** : choisis une autre date puis **Changer la date**. La
+date calculée est gardée et affichée (« prévu initialement le … », puce
+« Date modifiée » dans le Planning) ; **Revenir au …** la rétablit. La date ne
+peut pas précéder le dernier départ du lot ; un jour non ouvré de la
+blanchisserie est accepté mais signalé. Si le ramassage était déjà annoncé,
+l'annonce suit la nouvelle date et un **correctif** part à la blanchisserie.
+Aussi accessible par **⋯ → Changer la date…** dans l'Agenda.
+
+Puis les **actions** :
 
 - **Envoyer l'annonce** / **Envoyer le correctif** : tout de suite, même avant
   la date d'annonce prévue ;
@@ -424,6 +434,12 @@ personne remontent en tête.
   **manuel** : le calcul ne la change plus), « Personne », ou « Auto » pour la
   rendre au calcul.
 - **Envoyer / Renvoyer** envoie le rappel tout de suite.
+- **Date…** (ou **⋯ → Changer la date…** dans l'Agenda) : déplace le ménage
+  entre le départ et l'arrivée suivante, et/ou change son heure. La date et
+  l'heure calculées restent affichées (« prévu initialement le … ») ;
+  **Revenir au …** les rétablit. Si le rappel de l'ancienne date était déjà
+  parti, une annulation est envoyée et le nouveau rappel part la veille de la
+  nouvelle date.
 
 **Affectation automatique**, recalculée à chaque passage : le **titulaire** du
 lieu s'il est actif et disponible, sinon le premier **remplaçant** disponible

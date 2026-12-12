@@ -260,6 +260,45 @@ function applyMerges(pickups, merges, maxDays) {
   }
 }
 
+/**
+ * Dates changées à la main : le ramassage part à la date choisie, en gardant la
+ * date calculée (« prévu initialement le … »). Un ramassage déjà annoncé a été
+ * déplacé dans le registre au moment du changement : il est déjà à sa date.
+ * Deux ramassages tombant le même jour sont réunis.
+ */
+export function applyDateOverrides(pickups, overrides, today, rules) {
+  for (const p of pickups) {
+    if (!p.departures.length) continue;
+    const o = pickupOverride(p, overrides);
+    if (!o?.date || !o.originalDate) continue;
+    if (o.date !== p.date) {
+      if (p.announced || o.date < today) continue;
+      p.date = o.date;
+    }
+    if (o.originalDate === p.date) continue;
+    p.originalDate = o.originalDate;
+    p.dateForced = true;
+    const last = p.departures.reduce((m, s) => (s.departure > m ? s.departure : m), '');
+    if (p.date < last) p.warnings.push(`date choisie à la main avant le départ du ${formatDay(last)}`);
+    if (!isLaundryDay(p.date, rules)) p.warnings.push(`date choisie à la main : le ${formatDay(p.date)} n'est pas un jour ouvré de la blanchisserie`);
+  }
+  const byDate = new Map();
+  for (const p of pickups) {
+    if (!p.departures.length && !p.announced) continue;
+    const e = byDate.get(p.date);
+    if (!e) { byDate.set(p.date, p); continue; }
+    const [keep, drop] = e.announced || !p.announced ? [e, p] : [p, e];
+    keep.departures.push(...drop.departures);
+    keep.warnings.push(...drop.warnings);
+    if (drop.dateForced && !keep.dateForced) Object.assign(keep, { dateForced: true, originalDate: drop.originalDate });
+    keep.departures.sort((x, y) => x.departure.localeCompare(y.departure));
+    drop.departures = [];
+    drop.warnings = [];
+    byDate.set(p.date, keep);
+  }
+  return [...byDate.values()].sort((x, y) => x.date.localeCompare(y.date));
+}
+
 /** Réservation qui sert d'identifiant à un ramassage pour ses ajustements. */
 export function pickupAnchor(p) {
   const first = [...p.departures].sort((x, y) => x.departure.localeCompare(y.departure) || String(x.id).localeCompare(String(y.id)))[0];
@@ -443,7 +482,7 @@ export function planSite(bookings, { site, properties, items, today, announced =
   const labels = Object.fromEntries(items.map((i) => [i.key, i.label]));
   const rules = { workdays: site.workdays, publicHolidays: site.publicHolidays, noticeDays: site.noticeDays, closures: site.closures ?? [] };
   const stays = siteStays(bookings, properties, items, { includeTentative, calc });
-  const pickups = groupPickups(stays, announced, today, rules, site.dirtyMaxDays, merges);
+  const pickups = applyDateOverrides(groupPickups(stays, announced, today, rules, site.dirtyMaxDays, merges), overrides, today, rules);
   const reserve = reserveItems(properties, items, site.reserveSets);
   const stock = Object.fromEntries(keys.map((k) => [k, site.stock?.[k] ?? 0]));
   const past = announced.filter((p) => p.date < today);

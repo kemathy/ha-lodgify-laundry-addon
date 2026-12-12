@@ -75,6 +75,13 @@ describe('affectation', () => {
     expect(assignRotations(rots(), { staff, unavail: all })[3]).toMatchObject({ staffId: null, covered: false });
   });
 
+  it('date et heure changées à la main : la date calculée est gardée', () => {
+    const r = assignRotations(rots(), { staff, unavail: [], manual: { '1:2027-01-10': { date: '2027-01-11', time: '14h' } } });
+    const m = r.find((x) => x.key === '1:2027-01-10');
+    expect(m).toMatchObject({ date: '2027-01-11', originalDate: '2027-01-10', dateForced: true, departTime: '14h', timeForced: true, origin: 'auto' });
+    expect(r.map((x) => x.date)).toEqual([...r.map((x) => x.date)].sort());
+  });
+
   it('un intervenant inactif n’est pas appelé', () => {
     const r = assignRotations(rots(), { staff: staff.map((s) => (s.id === 'a' ? { ...s, active: false } : s)), unavail: [] });
     expect(r[0].staffId).toBe('c');

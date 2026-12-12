@@ -80,6 +80,7 @@ export function dayEvents(state, date, { flux = 'tout', stays = true, sms = true
                 : sms.short === 'prévu' ? chip('info', 'clock', `SMS ${sms.label}`, '', 'SMS prévu') : '';
         const more = [
           { label: 'Changer d’intervenant', icon: 'broom', href: '/menage' },
+          { label: 'Changer la date…', icon: 'clock', href: `/menage/date?key=${enc(r.key)}&back=${enc(back)}` },
           { label: 'SMS exceptionnel…', icon: 'send', href: `/sms?${new URLSearchParams({ etape: '2', sujet: `m:${r.key}`, retour: back })}` },
         ];
         let prim = null;
@@ -91,7 +92,7 @@ export function dayEvents(state, date, { flux = 'tout', stays = true, sms = true
         out.push({
           sort: minutes(r.departTime), time: r.departTime, icon: FLOW.broom, tone: !r.covered || smsBad ? 'bad' : 'ok',
           title: `Ménage · ${r.label}${r.covered ? ` · ${first(r.staffName)}` : ''}`,
-          sub: `${r.next ? (r.next.sameDay ? `arrivée ${r.next.arriveTime} · ${r.next.guests} pers.` : `arrivée suivante ${formatDay(r.next.arrival)}`) : 'pas d’arrivée prévue'}${multi && r.siteName !== r.label ? ` · ${r.siteName}` : ''}`,
+          sub: `${r.dateForced || r.timeForced ? `prévu initialement le ${formatDay(r.originalDate ?? r.date)}${r.timeForced ? ` à ${r.originalTime}` : ''} · ` : ''}${r.next ? (r.next.sameDay ? `arrivée ${r.next.arriveTime} · ${r.next.guests} pers.` : `arrivée suivante ${formatDay(r.next.arrival)}`) : 'pas d’arrivée prévue'}${multi && r.siteName !== r.label ? ` · ${r.siteName}` : ''}`,
           status, href: '/menage', primary: prim, more,
         });
       }
@@ -104,9 +105,10 @@ export function dayEvents(state, date, { flux = 'tout', stays = true, sms = true
         const canAnnounce = !p.announced && !p.skipped && site(plan).laundry.to.length;
         out.push({
           sort: 9000, icon: FLOW.pickup, tone: st.tone === 'warn' ? 'warn' : st.tone === 'bad' ? 'bad' : 'neutral',
-          title: `Ramassage · linge de ${p.departures.length} départ${p.departures.length > 1 ? 's' : ''}`, sub: `${p.returnBy ? `retour avant le ${formatDay(p.returnBy)}` : 'retour sans urgence'}${tag}`,
+          title: `Ramassage · linge de ${p.departures.length} départ${p.departures.length > 1 ? 's' : ''}`, sub: `${p.dateForced ? `prévu initialement le ${formatDay(p.originalDate)} · ` : ''}${p.returnBy ? `retour avant le ${formatDay(p.returnBy)}` : 'retour sans urgence'}${tag}`,
           status: [st.label === 'Annoncé' ? chip('info', 'check', 'Annoncé', '', 'annoncé') : chip(st.tone, st.icon, st.label.replace(/^Prévu · /, ''), '', st.label === 'À annoncer' ? 'à annoncer' : ''),
             p.mergeId ? chip('neutral', 'merge', 'Fusionné') : '',
+            p.dateForced ? chip('neutral', 'clock', 'Date modifiée') : '',
             p.override && ((p.override.items && Object.keys(p.override.items).length) || (p.override.returnMode && p.override.returnMode !== 'auto') || p.override.mailNote || p.override.mailText) ? chip('neutral', 'pencil', 'Ajusté') : '',
             p.skipped && p.announced ? chip('neutral', 'hand', 'Manuel') : '',
             p.warnings.length ? chip('bad', 'alert', p.warnings[0], '', 'alerte') : ''].join(''),
@@ -114,6 +116,7 @@ export function dayEvents(state, date, { flux = 'tout', stays = true, sms = true
           primary: canAnnounce && p.notifyBy <= addDays(today, 1) ? { label: 'Annoncer', icon: 'send', post: `/actions/envoyer?site=${enc(sid)}&anchor=${enc(p.anchor)}&back=${enc(back)}`, confirm: 'Envoyer l’annonce à la blanchisserie maintenant ?' } : null,
           more: [
             { label: 'Détail et date de retour', icon: 'pencil', href, drawer: true },
+            { label: 'Changer la date…', icon: 'clock', href: `${href}#date`, drawer: true },
             ...(canAnnounce && p.notifyBy > addDays(today, 1) ? [{ label: 'Annoncer maintenant', icon: 'send', post: `/actions/envoyer?site=${enc(sid)}&anchor=${enc(p.anchor)}&back=${enc(back)}`, confirm: 'Envoyer l’annonce à la blanchisserie maintenant ?' }] : []),
             { label: p.skipped ? 'Reprendre l’envoi automatique' : 'Gérer à la main', icon: 'hand', post: `/ramassage/manuel?site=${enc(sid)}&anchor=${enc(p.anchor)}&back=${enc(back)}` },
             { label: 'SMS exceptionnel…', icon: 'send', href: `/sms?${new URLSearchParams({ etape: '2', sujet: `p:${sid}:${p.anchor}`, retour: back })}` },

@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.5.0
+
+- **Changer la date d’un ramassage** (panneau du ramassage, ou ⋯ → Changer la date… dans l’Agenda) : la date calculée est gardée (« prévu initialement le … », puce « Date modifiée ») et peut être rétablie. Déjà annoncé : l’annonce suit la nouvelle date et un correctif part. Deux ramassages le même jour sont réunis ; date avant le dernier départ refusée, jour non ouvré signalé.
+- **Changer la date ou l’heure d’un ménage** (bouton Date… dans Ménage, ou ⋯ dans l’Agenda), entre le départ et l’arrivée suivante, avec « prévu initialement le … ». Le rappel déjà envoyé pour l’ancienne date est annulé et le nouveau part la veille. Changer d’intervenant garde la date choisie.
+
 ## 3.4.1
 
 - Planning : la bande-semaine va du **lundi au dimanche** (jours passés grisés) ; les flèches passent d’une semaine à l’autre en commençant le lundi. Vue Semaine alignée de même.

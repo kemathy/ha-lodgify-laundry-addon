@@ -696,6 +696,41 @@ describe('interface', () => {
     expect(list).toContain('<span class="sh">à annoncer</span>');
   });
 
+  it('change la date d’un ramassage à la main, et la rétablit', async () => {
+    const e = makeEnv();
+    await post(e, '/ramassage/date?site=pins&anchor=1', { date: '2026-12-08', back: '/planning' });
+    expect(JSON.parse(e.STATE.data.get('adjust:pins')).overrides['1']).toMatchObject({ date: '2026-12-08', originalDate: '2026-12-07' });
+    let html = await (await get(e, '/ramassage?site=pins&anchor=1')).text();
+    expect(html).toContain('Ramassage du mardi 8 décembre');
+    expect(html).toContain('prévu initialement le lundi 7 décembre');
+    html = await (await get(e, '/planning')).text();
+    expect(html).toContain('Date modifiée');
+    // Les autres ajustements gardent la date
+    await post(e, '/ramassage?site=pins&anchor=1', { q_torchon: '2', ret: 'auto' });
+    expect(JSON.parse(e.STATE.data.get('adjust:pins')).overrides['1']).toMatchObject({ date: '2026-12-08', items: { torchon: 2 } });
+    // Avant le départ : refusé
+    const res = await post(e, '/ramassage/date?site=pins&anchor=1', { date: '2026-12-05' });
+    expect(decodeURIComponent(res.headers.get('location'))).toContain('ne peut pas partir avant');
+    // Retour à la date calculée
+    await post(e, '/ramassage/date?site=pins&anchor=1', { date: '' });
+    expect(JSON.parse(e.STATE.data.get('adjust:pins')).overrides['1'].date).toBeUndefined();
+    html = await (await get(e, '/ramassage?site=pins&anchor=1')).text();
+    expect(html).toContain('Ramassage du lundi 7 décembre');
+  });
+
+  it('déplace un ramassage déjà annoncé : l’annonce suit, un correctif est à envoyer', async () => {
+    const e = makeEnv();
+    await runScheduled(e, THURSDAY_9H);
+    expect(pickupKeys(e)).toEqual(['pickup:pins:2026-12-07']);
+    await post(e, '/ramassage/date?site=pins&anchor=1', { date: '2026-12-09' });
+    expect(pickupKeys(e)).toEqual(['pickup:pins:2026-12-09']);
+    expect(JSON.parse(e.STATE.data.get('pickup:pins:2026-12-09')).movedFrom).toBe('2026-12-07');
+    const html = await (await get(e, '/ramassage?site=pins&anchor=1')).text();
+    expect(html).toContain('Ramassage du mercredi 9 décembre');
+    expect(html).toContain('prévu initialement le lundi 7 décembre');
+    expect(html).toContain('Envoyer le correctif');
+  });
+
   it('ajuste un ramassage depuis sa page', async () => {
     const e = makeEnv();
     const html = await (await get(e, '/ramassage?site=pins&anchor=1')).text();
@@ -1056,6 +1091,19 @@ describe('ménage : interface', () => {
     html = await (await get(e, '/menage')).text();
     expect(html).toContain('manuel');
     await post(e, `/menage/affecter?key=${encodeURIComponent('1:2026-12-04')}`, { staff: 'auto' });
+    expect(JSON.parse(e.STATE.data.get('cleaning:manual'))).toEqual({});
+
+    // Heure changée à la main, date bornée par l'arrivée suivante (le jour même)
+    let res = await post(e, `/menage/date?key=${encodeURIComponent('1:2026-12-04')}`, { date: '2026-12-05' });
+    expect(decodeURIComponent(res.headers.get('location'))).toContain('précéder l’arrivée suivante');
+    await post(e, `/menage/date?key=${encodeURIComponent('1:2026-12-04')}`, { date: '2026-12-04', time: '13h' });
+    expect(JSON.parse(e.STATE.data.get('cleaning:manual'))['1:2026-12-04']).toMatchObject({ time: '13h' });
+    html = await (await get(e, '/menage')).text();
+    expect(html).toContain('prévu initialement le');
+    await post(e, `/menage/affecter?key=${encodeURIComponent('1:2026-12-04')}`, { staff: bruno.id });
+    expect(JSON.parse(e.STATE.data.get('cleaning:manual'))['1:2026-12-04']).toMatchObject({ time: '13h', staffId: bruno.id });
+    await post(e, `/menage/affecter?key=${encodeURIComponent('1:2026-12-04')}`, { staff: 'auto' });
+    res = await post(e, `/menage/date?key=${encodeURIComponent('1:2026-12-04')}`, { reset: '1' });
     expect(JSON.parse(e.STATE.data.get('cleaning:manual'))).toEqual({});
 
     // Absence d'Alice : aperçu avant validation

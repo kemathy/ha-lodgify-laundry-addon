@@ -80,13 +80,14 @@ async function pageRotations(env, ctx) {
       : '<span class="mut">Pas d’arrivée prévue</span>';
     const qs = `key=${encodeURIComponent(r.key)}`;
     return `<div class="rot${r.covered ? '' : ' unc'}">
-      <div class="rot-h"><b>${esc(short(r.date))}</b><span>${esc(r.label)}${multi && r.siteName !== r.label ? ` <span class="mut">· ${esc(r.siteName)}</span>` : ''}</span><span class="mut">départ ${esc(r.departTime)}</span></div>
+      <div class="rot-h"><b>${esc(short(r.date))}</b><span>${esc(r.label)}${multi && r.siteName !== r.label ? ` <span class="mut">· ${esc(r.siteName)}</span>` : ''}</span><span class="mut">${r.dateForced || r.timeForced ? `${esc(r.departTime)} · prévu initialement le ${esc(short(r.originalDate ?? r.date))}${r.timeForced ? ` à ${esc(r.originalTime)}` : ''}` : `départ ${esc(r.departTime)}`}</span></div>
       <div class="rot-a small">${arrival}</div>
       <div class="rot-s row">
         <form method="post" action="/menage/affecter?${qs}" class="row" style="gap:6px"><select name="staff" aria-label="Intervenant" onchange="this.form.submit()" style="width:auto;max-width:240px">${staffOptions(r)}</select><noscript><button class="small">OK</button></noscript></form>
         ${r.covered ? '' : chip('bad', 'alert', 'non couverte', '', 'personne')}
         ${chip(r.origin === 'manual' ? 'info' : 'neutral', r.origin === 'manual' ? 'hand' : 'refresh', r.origin === 'manual' ? 'manuel' : r.backup ? 'auto · remplaçant' : 'auto', '', r.origin === 'manual' ? 'manuel' : 'auto')}
         ${r.staffId ? (r.smsLog ? `<a href="/journal/suivi?k=${encodeURIComponent(r.smsLog)}" data-drawer style="text-decoration:none" title="Suivi de remise (Brevo)">${smsChip(r.sms)}</a>` : smsChip(r.sms)) : ''}
+        <a class="btn small ghost" href="/menage/date?${qs}" title="Changer la date ou l’heure">${icon('clock', 14)}Date…</a>
         <a class="btn small ghost" href="/sms?${new URLSearchParams({ etape: '2', sujet: `m:${r.key}`, retour: '/menage' })}" title="SMS exceptionnel pour cette rotation">${icon('send', 14)}SMS…</a>
         ${r.staffId && c.mode !== 'off' && r.date >= state.today && (r.sms.short === 'envoyé' || r.sms.short === 'échec' || r.date <= addDays(state.today, 1)) ? `<form method="post" action="/menage/renvoyer?date=${r.date}&staff=${encodeURIComponent(r.staffId)}"><button class="small ghost" title="Envoyer ou renvoyer le rappel maintenant">${icon('send', 14)}${r.sms.short === 'envoyé' ? 'Renvoyer' : 'Envoyer'}</button></form>` : ''}
       </div>
@@ -113,14 +114,80 @@ async function postAssign(env, ctx, form) {
   const data = await loadCleaningData(env, config);
   const v = String(form.get('staff') ?? 'auto');
   const manual = { ...data.manual };
-  if (v === 'auto') delete manual[key];
-  else if (v === 'none') manual[key] = { staffId: '', at: new Date().toISOString() };
-  else if (data.staff.some((s) => s.id === v)) manual[key] = { staffId: v, at: new Date().toISOString() };
+  const keepDate = manual[key]?.date || manual[key]?.time ? { ...(manual[key].date ? { date: manual[key].date } : {}), ...(manual[key].time ? { time: manual[key].time } : {}) } : {};
+  if (v === 'auto') { if (Object.keys(keepDate).length) manual[key] = { ...keepDate, at: new Date().toISOString() }; else delete manual[key]; }
+  else if (v === 'none') manual[key] = { ...keepDate, staffId: '', at: new Date().toISOString() };
+  else if (data.staff.some((s) => s.id === v)) manual[key] = { ...keepDate, staffId: v, at: new Date().toISOString() };
   else return redirect('/menage', 'Intervenant inconnu', 'err');
   await saveManual(env, manual);
   await saveConfig(env, config, { by: ctx.user, what: `Ménage : rotation ${key.split(':')[1]} ${v === 'auto' ? 'rendue au calcul automatique' : 'affectée à la main'}` });
   await processCleaning(env, new Date()).catch(() => {});
   return redirect('/menage', v === 'auto' ? 'Rotation rendue au calcul automatique' : 'Affectation enregistrée');
+}
+
+/** Changer la date (et l'heure) d'un ménage. */
+async function pageMoveCleaning(env, ctx) {
+  const key = String(ctx.url.searchParams.get('key') ?? '');
+  const state = await loadState(env).catch((err) => ({ error: err }));
+  if (state.error) return page(ctx, 'Ménage', `<div class="card t-bad">${esc(lodgifyErrorText(state.error.message))}</div>`);
+  const view = await cleaningView(env, state);
+  const r = view.rotations.find((x) => x.key === key);
+  if (!r) return page(ctx, 'Ménage', '<h1>Ménage introuvable</h1><p class="sub">La réservation a peut-être changé. <a href="/menage">Retour</a></p>');
+  const original = r.originalDate ?? r.date;
+  const max = r.next ? r.next.arrival : addDays(original, 30);
+  const rawBack = String(ctx.url.searchParams.get('back') ?? '/menage');
+  const back = /^\/(menage|planning(\?[\w=&%.,:-]*)?)?$/.test(rawBack) ? rawBack : '/menage';
+  const body = `<h1>Ménage · ${esc(r.label)}</h1>
+    <p class="sub">Départ des voyageurs le ${esc(formatDay(original))}${r.next ? ` · arrivée suivante le ${esc(formatDay(r.next.arrival))} à ${esc(r.next.arriveTime)}` : ' · pas d’arrivée prévue'}</p>
+    ${r.dateForced || r.timeForced ? `<div class="card t-info" style="margin-top:12px">Choisi à la main : <b>${esc(formatDay(r.date))} à ${esc(r.departTime)}</b> · prévu initialement le ${esc(formatDay(original))} à ${esc(r.originalTime ?? r.departTime)}</div>` : ''}
+    <form method="post" action="/menage/date?key=${encodeURIComponent(key)}" class="card" style="margin-top:12px">
+      <input type="hidden" name="back" value="${esc(back)}">
+      <div class="fields"><div><label>Date du ménage</label><input type="date" name="date" value="${esc(r.date)}" min="${esc(original < state.today ? state.today : original)}" max="${esc(max)}" required></div>
+        <div><label>Heure</label><input name="time" value="${esc(r.timeForced ? r.departTime : '')}" placeholder="${esc(r.originalTime ?? r.departTime)}" style="width:8em"></div></div>
+      <p class="mut small">Entre le départ et l’arrivée suivante. Un rappel déjà envoyé pour l’ancienne date est annulé par SMS, et le nouveau part la veille de la nouvelle date.</p>
+      <div class="actions"><button class="primary">${icon('check', 16)}Enregistrer</button>
+        ${r.dateForced || r.timeForced ? `<button name="reset" value="1" class="ghost">${icon('undo', 16)}Revenir au ${esc(formatDay(original))}</button>` : ''}
+        <a class="btn ghost" href="${esc(back)}">Annuler</a></div>
+    </form>`;
+  return page(ctx, 'Ménage', body);
+}
+
+async function postMoveCleaning(env, ctx, form) {
+  const key = String(ctx.url.searchParams.get('key') ?? '');
+  const rawBack = String(form.get('back') ?? '/menage');
+  const back = /^\/(menage|planning(\?[\w=&%.,:-]*)?)?$/.test(rawBack) ? rawBack : '/menage';
+  const state = await loadState(env).catch(() => null);
+  if (!state) return redirect(back, 'Lodgify ne répond pas', 'err');
+  const data = await loadCleaningData(env, state.config);
+  const view = await cleaningView(env, state, data);
+  const r = view.rotations.find((x) => x.key === key);
+  if (!r) return redirect(back, 'Ménage introuvable', 'err');
+  const original = r.originalDate ?? r.date;
+  const manual = { ...data.manual };
+  const cur = { ...(manual[key] ?? {}) };
+  let msg;
+  if (form.get('reset')) {
+    delete cur.date; delete cur.time;
+    msg = `Ménage remis au ${formatDay(original)}`;
+  } else {
+    const date = String(form.get('date') ?? '');
+    const max = r.next ? r.next.arrival : addDays(original, 30);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return redirect(back, 'Date invalide', 'err');
+    if (date < original || date < state.today) return redirect(back, 'La date doit suivre le départ des voyageurs', 'err');
+    if (date > max) return redirect(back, `La date doit précéder l’arrivée suivante (${formatDay(max)})`, 'err');
+    const timeRaw = String(form.get('time') ?? '').trim();
+    const time = timeRaw ? normTime(timeRaw) : '';
+    if (timeRaw && !time) return redirect(back, 'Heure invalide (ex. 11h ou 10h30)', 'err');
+    if (date === original) delete cur.date; else cur.date = date;
+    if (time) cur.time = time; else delete cur.time;
+    msg = date === original ? `Ménage du ${formatDay(date)}${time ? ` à ${time}` : ''} enregistré` : `Ménage déplacé au ${formatDay(date)}${time ? ` à ${time}` : ''} (prévu le ${formatDay(original)})`;
+  }
+  const meaningful = Object.keys(cur).some((k) => k !== 'at');
+  if (meaningful) manual[key] = { ...cur, at: new Date().toISOString() }; else delete manual[key];
+  await saveManual(env, manual);
+  await saveConfig(env, state.config, { by: ctx.user, what: msg });
+  await processCleaning(env, new Date()).catch(() => {});
+  return redirect(back, msg);
 }
 
 async function postResend(env, ctx) {
@@ -396,6 +463,8 @@ export function cleaningRoute(env, ctx, route, form) {
   switch (route) {
     case 'GET /menage': return pageRotations(env, ctx);
     case 'POST /menage/affecter': return postAssign(env, ctx, form);
+    case 'GET /menage/date': return pageMoveCleaning(env, ctx);
+    case 'POST /menage/date': return postMoveCleaning(env, ctx, form);
     case 'POST /menage/renvoyer': return postResend(env, ctx);
     case 'GET /menage/intervenants': return pageStaff(env, ctx);
     case 'POST /menage/intervenants': return postStaff(env, ctx, form);

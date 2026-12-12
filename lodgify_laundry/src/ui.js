@@ -31,6 +31,7 @@ import {
   checkBrevo,
   sendTestMail,
   classifyChanges,
+  movePickup,
   sendPickupNow,
   loadAdjust,
   saveAdjust,
@@ -933,12 +934,19 @@ async function pageAdjust(env, ctx) {
   const body = `
   <div class="row" style="gap:6px">${pickupChip(p, state.today, { pending })}${p.mergeId ? chip('neutral', 'merge', 'Fusionné') : ''}${p.skipped && p.announced ? chip('neutral', 'hand', 'Manuel') : ''}</div>
   <h1 style="margin-top:8px">Ramassage du ${esc(formatDay(p.date))}</h1>
-  <p class="sub">${esc(site.name)} · ${reg ? `annoncé le ${esc(dt(reg.notifiedAt, state.tz))}` : p.skipped ? 'géré à la main' : `annonce le ${esc(formatDay(p.notifyBy))}`}</p>
+  <p class="sub">${esc(site.name)}${p.dateForced ? ` · prévu initialement le ${esc(formatDay(p.originalDate))}` : ''} · ${reg ? `annoncé le ${esc(dt(reg.notifiedAt, state.tz))}` : p.skipped ? 'géré à la main' : `annonce le ${esc(formatDay(p.notifyBy))}`}</p>
   <div class="grid" style="margin-top:12px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
     <div class="kpi" style="min-height:0"><span>Départs</span><b>${p.departures?.length ?? 0}</b></div>
     <div class="kpi" style="min-height:0"><span>Retour limite</span><b style="font-size:16px">${p.returnBy ? esc(formatDay(p.returnBy)) : p.returnMode === 'none' ? 'aucune date' : 'sans urgence'}</b></div>
   </div>
   ${p.warnings.length ? `<div class="card t-bad" style="margin-top:12px"><ul style="margin:0">${p.warnings.map((w) => `<li>${esc(w)}</li>`).join('')}</ul></div>` : ''}
+  <div class="card" id="date" style="margin-top:12px"><h3 style="margin:0 0 6px">Date du ramassage</h3>
+    <p class="${p.dateForced ? '' : 'mut'}" style="margin:0 0 8px">${p.dateForced ? `Choisie à la main · <b>prévu initialement le ${esc(formatDay(p.originalDate))}</b>` : 'Date calculée (premier jour ouvré après les départs).'}</p>
+    <form method="post" action="/ramassage/date?${qs}" class="row" style="gap:8px;flex-wrap:wrap"><input type="hidden" name="back" value="${esc(back)}">
+      <input type="date" name="date" value="${esc(p.date)}" min="${esc([state.today, p.departures.reduce((m, s) => (s.departure > m ? s.departure : m), '')].sort().at(-1))}" style="width:auto" aria-label="Nouvelle date du ramassage">
+      <button>${icon('clock', 16)}Changer la date</button>
+      ${p.dateForced ? `<button name="date" value="" class="ghost">${icon('undo', 16)}Revenir au ${esc(formatDay(p.originalDate))}</button>` : ''}</form>
+    ${p.announced ? '<p class="mut small" style="margin:8px 0 0">Déjà annoncé : un correctif partira à la blanchisserie avec la nouvelle date.</p>' : ''}</div>
   ${p.need ? `<div class="card why-card" style="margin-top:12px"><h3 style="margin:0 0 6px">Pourquoi un retour avant le ${esc(formatDay(p.need.prepDate))} ?</h3><ul>${needLines(p, { multi }).map((l) => `<li>${esc(l)}</li>`).join('')}</ul></div>` : ''}
   <div class="actions" style="margin-top:12px">
     ${canSend ? `<form method="post" action="/actions/envoyer?${qs}" data-confirm="Envoyer ce mail à la blanchisserie maintenant ?"><button class="primary">${icon('send', 16)}${p.announced ? 'Envoyer le correctif' : 'Envoyer l’annonce'}</button></form>` : ''}
@@ -992,8 +1000,9 @@ async function postAdjust(env, ctx, form) {
   o.mailNote = String(form.get('mailNote') ?? '').trim().slice(0, 1000);
   o.mailText = String(form.get('mailText') ?? '').replace(/\r\n/g, '\n').trim().slice(0, 3000);
   o.skip = form.get('skip') === 'on';
+  if (p.override?.date) Object.assign(o, { date: p.override.date, originalDate: p.override.originalDate }); // date changée à part
   const back = safeBack(form.get('back'));
-  const empty = !Object.keys(items).length && o.returnMode === 'auto' && !o.mailNote && !o.mailText && !o.skip;
+  const empty = !Object.keys(items).length && o.returnMode === 'auto' && !o.mailNote && !o.mailText && !o.skip && !o.date;
   dropSiblingOverrides(adjust, p, anchor);
   if (empty) delete adjust.overrides[anchor];
   else adjust.overrides[anchor] = { ...o, at: new Date().toISOString(), by: ctx.user };
@@ -1007,9 +1016,24 @@ async function postResetAdjust(env, ctx) {
   const adjust = await loadAdjust(env, siteId);
   if (p) dropSiblingOverrides(adjust, p, null);
   delete adjust.overrides[anchor];
+  // La date choisie à la main se rétablit à part (elle a pu déplacer une annonce)
+  if (p?.override?.date) adjust.overrides[anchor] = { date: p.override.date, originalDate: p.override.originalDate, at: new Date().toISOString(), by: ctx.user };
   await saveAdjust(env, siteId, adjust);
   await saveConfig(env, await loadConfig(env), { by: ctx.user, what: `Ajustements retirés${p ? ` (ramassage du ${formatDay(p.date)})` : ''}` });
   return redirect('/', 'Ajustements retirés : le calcul reprend la main');
+}
+
+async function postMoveDate(env, ctx, form) {
+  const siteId = ctx.url.searchParams.get('site');
+  const anchor = ctx.url.searchParams.get('anchor');
+  const raw = String(form.get('back') ?? '/');
+  const back = `/ramassage?${new URLSearchParams({ site: siteId ?? '', anchor: anchor ?? '', back: /^\/[\w/?=&%.,:-]*$/.test(raw) ? raw : '/' })}`;
+  try {
+    const r = await movePickup(env, { siteId, anchor, date: String(form.get('date') ?? ''), by: ctx.user });
+    return redirect(back, r.reset ? `Ramassage remis au ${formatDay(r.to)}` : `Ramassage déplacé au ${formatDay(r.to)} (prévu le ${formatDay(r.from)})`);
+  } catch (err) {
+    return redirect(back, err.message, 'err');
+  }
 }
 
 async function postToggleManual(env, ctx) {
@@ -2084,6 +2108,7 @@ async function handleUiRoute(request, env, _workerCtx, baseCtx) {
     case 'POST /retour': return postReturn(env, ctx, form);
     case 'POST /ramassage': return postAdjust(env, ctx, form);
     case 'POST /ramassage/retablir': return postResetAdjust(env, ctx);
+    case 'POST /ramassage/date': return postMoveDate(env, ctx, form);
     case 'POST /ramassage/manuel': return postToggleManual(env, ctx);
     case 'POST /ramassage/fusionner': return postMerge(env, ctx);
     case 'POST /ramassage/separer': return postSplit(env, ctx);

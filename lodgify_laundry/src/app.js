@@ -12,7 +12,7 @@ import { calendarResponse, clearCalendarCache } from './calendar.js';
 import { loadConfig, saveConfig, siteProperties } from './config.js';
 import { addDays, formatDay, hourIn, isLaundryDay, laundryDaysAfter, normalizeBooking, todayIn } from './linen.js';
 import { afterRun, haNotify, notifyRunFailed } from './homeassistant.js';
-import { duePickups, isNeedWarning, needLines, planSite, renderPickupCancellation, renderPickups } from './planning.js';
+import { duePickups, isNeedWarning, needLines, pickupOverride, planSite, renderPickupCancellation, renderPickups } from './planning.js';
 import { handleUi } from './ui.js';
 
 const LODGIFY = 'https://api.lodgify.com';
@@ -435,6 +435,47 @@ async function remember(env, siteId, pickup, nowIso, previous) {
     }),
     { expiration: Math.max(Math.floor(expires), Math.floor(Date.now() / 1000) + 3600) },
   );
+}
+
+/**
+ * Change à la main la date d'un ramassage (ou la rétablit). La date calculée est
+ * gardée (« prévu initialement le … »). Déjà annoncé : l'annonce suit la nouvelle
+ * date dans le registre et un correctif part à la blanchisserie.
+ * @returns { from, to, reset }
+ */
+export async function movePickup(env, { siteId, anchor, date, by = '' }) {
+  const state = await loadState(env);
+  const plan = state.plans.find((pl) => pl.site.id === siteId);
+  const p = plan?.pickups.find((x) => x.departures.some((s) => String(s.id) === String(anchor)));
+  if (!p) throw new Error('Ramassage introuvable');
+  const original = p.originalDate ?? p.date;
+  const target = date || original;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(target)) throw new Error('Date invalide');
+  if (target < state.today) throw new Error('La date est passée');
+  if (target > addDays(state.today, 180)) throw new Error('Date trop lointaine');
+  const last = p.departures.reduce((m, s) => (s.departure > m ? s.departure : m), '');
+  if (target < last) throw new Error(`Le linge du départ du ${formatDay(last)} ne peut pas partir avant`);
+  const adjust = await loadAdjust(env, siteId);
+  const cur = pickupOverride(p, adjust.overrides) ?? { anchor: String(anchor) };
+  const { anchor: key, ...o } = cur;
+  const reset = target === original;
+  if (reset) { delete o.date; delete o.originalDate; } else Object.assign(o, { date: target, originalDate: original });
+  // Annonce déjà envoyée : elle suit la nouvelle date (un correctif partira)
+  const before = state.registry.get(regKey(siteId, p.date));
+  if (before && target !== p.date) {
+    if (state.registry.has(regKey(siteId, target))) throw new Error(`Un ramassage est déjà annoncé le ${formatDay(target)} : fusionne plutôt les deux`);
+    const expires = new Date(`${target}T00:00:00Z`).getTime() / 1000 + RETENTION_DAYS * 86400;
+    await env.STATE.put(PICKUP_PREFIX + regKey(siteId, target), JSON.stringify({ ...before, date: target, movedFrom: p.date }),
+      { expiration: Math.max(Math.floor(expires), Math.floor(Date.now() / 1000) + 3600) });
+    await env.STATE.delete(PICKUP_PREFIX + regKey(siteId, p.date));
+  }
+  const meaningful = Object.keys(o).some((k) => !['at', 'by'].includes(k));
+  if (meaningful) adjust.overrides[key] = { ...o, at: new Date().toISOString(), by };
+  else delete adjust.overrides[key];
+  await saveAdjust(env, siteId, adjust);
+  await saveConfig(env, await loadConfig(env), { by, what: reset ? `Ramassage remis à sa date calculée (${formatDay(target)})` : `Ramassage déplacé du ${formatDay(p.date)} au ${formatDay(target)}` });
+  await clearCalendarCache(env).catch(() => {});
+  return { from: p.date, to: target, reset };
 }
 
 export async function forgetPickups(env, keys) {

@@ -229,12 +229,19 @@ export function computeRotations(plans, { today, horizonDays = 365, cleaning }) 
 /**
  * Affectation : une affectation manuelle n'est jamais écrasée ; sinon le titulaire
  * actif et disponible, puis le premier remplaçant disponible ; sinon « non couverte ».
- * @param manual { [rotationKey]: { staffId } }
+ * @param manual { [rotationKey]: { staffId?, date?, time? } }
  */
 export function assignRotations(rotations, { staff, unavail, manual = {} }) {
   const byId = new Map(staff.map((s) => [s.id, s]));
-  return rotations.map((r) => {
-    const m = manual[r.key];
+  return rotations.map((r0) => {
+    const m = manual[r0.key];
+    // Date ou heure changée à la main : la date calculée (départ) est gardée
+    let r = r0;
+    if (m?.date && m.date !== r0.date) {
+      const next = r0.next ? { ...r0.next, sameDay: r0.next.arrival === m.date } : null;
+      r = { ...r0, date: m.date, originalDate: r0.date, dateForced: true, next, priority: Boolean(next?.sameDay) };
+    }
+    if (m?.time) r = { ...r, departTime: m.time, originalTime: r0.departTime, timeForced: true };
     if (m && (m.staffId === '' || byId.has(m.staffId))) {
       const s = byId.get(m.staffId) ?? null;
       return { ...r, staffId: s?.id ?? null, staffName: s?.name ?? '', origin: 'manual', covered: Boolean(s),
@@ -243,7 +250,7 @@ export function assignRotations(rotations, { staff, unavail, manual = {} }) {
     const pick = siteCrew(staff, r.siteId).find((s) => isAvailable(s, r.date, unavail));
     return { ...r, staffId: pick?.id ?? null, staffName: pick?.name ?? '', origin: 'auto', covered: Boolean(pick),
       backup: pick ? pick.sites[r.siteId].role === 'backup' : false, warning: '' };
-  });
+  }).sort((a, b) => a.date.localeCompare(b.date) || a.label.localeCompare(b.label));
 }
 
 // --- SMS ------------------------------------------------------------------------------
