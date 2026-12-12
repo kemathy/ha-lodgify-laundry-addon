@@ -9,7 +9,6 @@
 // est gardée. Le jeton n'est affiché qu'une fois, à sa création.
 
 import { addDays, formatDay } from './linen.js';
-import { itemLines } from './planning.js';
 
 export const TOKEN_PREFIX = 'caltok:';
 const CACHE_PREFIX = 'cache:ics:';
@@ -165,7 +164,7 @@ export function buildCalendar(state, { scope = 'all', now = new Date() } = {}) {
         uid: `ramassage-${site.id}-${p.date}@lodgify-laundry`,
         date: p.date,
         summary: `Ramassage linge${tag}`,
-        description: [status, `Départs : ${deps.join(' ; ') || 'aucun (annulé)'}.`, `Linge : ${itemLines(p.items, config.items).join(', ')}.`, back,
+        description: [status, `Départs : ${deps.join(' ; ') || 'aucun (annulé)'}.`, back,
           ...p.warnings.map((w) => `⚠ ${w}`)].join('\n'),
         now,
         category: 'Ramassage',
@@ -199,7 +198,7 @@ export function buildCalendar(state, { scope = 'all', now = new Date() } = {}) {
         uid: `ramassage-${site.id}-${entry.date}@lodgify-laundry`,
         date: entry.date,
         summary: `Ramassage linge${tag}`,
-        description: `Ramassage passé. Linge : ${itemLines(entry.items ?? {}, config.items).join(', ')}.`,
+        description: 'Ramassage passé.',
         now,
         category: 'Ramassage',
       }));

@@ -122,7 +122,7 @@ export async function afterRun(env, { state, report, alerts, pending }) {
     for (const date of r.announced) {
       const p = pickupOf(r.site, date);
       if (cfg.events) safe(() => haEvent(env, 'announced', { site: r.site, site_name: siteName(r.site), date, pieces: pieces(p?.items), return_by: p?.returnBy ?? null }));
-      if (n.announce) safe(() => haNotify(env, svc, { title: 'Blanchisserie : annonce envoyée', message: `Ramassage du ${formatDay(date)} · ${pieces(p?.items)} pièces · ${siteName(r.site)}`, tag: `ll-pickup-${r.site}-${date}` }));
+      if (n.announce) safe(() => haNotify(env, svc, { title: 'Blanchisserie : annonce envoyée', message: `Ramassage du ${formatDay(date)} · ${siteName(r.site)}`, tag: `ll-pickup-${r.site}-${date}` }));
     }
     for (const date of r.corrected) {
       if (cfg.events) safe(() => haEvent(env, 'corrected', { site: r.site, site_name: siteName(r.site), date }));
@@ -168,7 +168,7 @@ export async function afterRun(env, { state, report, alerts, pending }) {
         if (cfg.events) safe(() => haEvent(env, 'return_due', { site: plan.site.id, site_name: plan.site.name, date: r.date, pieces: pieces(r.items) }));
         if (n.returnToday) {
           safe(() => haNotify(env, svc, {
-            title: 'Blanchisserie : retour de linge attendu', message: `Linge du ramassage du ${formatDay(r.date)} · ${pieces(r.items)} pièces · ${plan.site.name}`,
+            title: 'Blanchisserie : retour de linge attendu', message: `Linge du ramassage du ${formatDay(r.date)} · ${plan.site.name}`,
             tag: `ll-return-${plan.site.id}-${r.date}`,
             actions: cfg.actions ? [{ action: act('RETURNED', plan.site.id, r.date), title: 'Linge revenu' }, { action: act('DELAY', plan.site.id, r.date), title: 'Reporter d’un jour' }] : [],
           }));

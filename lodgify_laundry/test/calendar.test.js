@@ -51,7 +51,7 @@ describe('format iCalendar', () => {
     const registry = new Map([['pins:2026-12-01', { siteId: 'pins', date: '2026-12-01', items: { grande: 4 }, returnBy: '2026-12-08' }]]);
     const ics = buildCalendar(state({ registry }), { now: new Date() });
     expect(ics).toContain('UID:ramassage-pins-2026-12-01@lodgify-laundry');
-    expect(ics).toContain('Ramassage passé. Linge : 4 × Grande serviette.');
+    expect(ics).toContain('Ramassage passé.');
   });
 
   it('filtre par lieu', () => {

@@ -6,7 +6,6 @@
 import { addDays, closureOn, esc, formatDay } from './linen.js';
 import { chip, icon, pickupState } from './uikit.js';
 
-const total = (items) => Object.values(items ?? {}).reduce((a, b) => a + b, 0);
 const minutes = (t) => { const m = String(t ?? '').match(/^(\d{1,2})h(\d{2})?$/); return m ? Number(m[1]) * 60 + Number(m[2] ?? 0) : null; };
 const first = (n) => String(n ?? '').split(/\s+/)[0];
 const enc = encodeURIComponent;
@@ -105,7 +104,7 @@ export function dayEvents(state, date, { flux = 'tout', stays = true, sms = true
         const canAnnounce = !p.announced && !p.skipped && site(plan).laundry.to.length;
         out.push({
           sort: 9000, icon: FLOW.pickup, tone: st.tone === 'warn' ? 'warn' : st.tone === 'bad' ? 'bad' : 'neutral',
-          title: `Ramassage · ${total(p.items)} pièces`, sub: `${p.returnBy ? `retour avant le ${formatDay(p.returnBy)}` : 'retour sans urgence'}${tag}`,
+          title: `Ramassage · linge de ${p.departures.length} départ${p.departures.length > 1 ? 's' : ''}`, sub: `${p.returnBy ? `retour avant le ${formatDay(p.returnBy)}` : 'retour sans urgence'}${tag}`,
           status: [st.label === 'Annoncé' ? chip('info', 'check', 'Annoncé', '', 'annoncé') : chip(st.tone, st.icon, st.label.replace(/^Prévu · /, ''), '', st.label === 'À annoncer' ? 'à annoncer' : ''),
             p.mergeId ? chip('neutral', 'merge', 'Fusionné') : '',
             p.override && ((p.override.items && Object.keys(p.override.items).length) || (p.override.returnMode && p.override.returnMode !== 'auto') || p.override.mailNote || p.override.mailText) ? chip('neutral', 'pencil', 'Ajusté') : '',
@@ -114,7 +113,7 @@ export function dayEvents(state, date, { flux = 'tout', stays = true, sms = true
           href, drawer: true,
           primary: canAnnounce && p.notifyBy <= addDays(today, 1) ? { label: 'Annoncer', icon: 'send', post: `/actions/envoyer?site=${enc(sid)}&anchor=${enc(p.anchor)}&back=${enc(back)}`, confirm: 'Envoyer l’annonce à la blanchisserie maintenant ?' } : null,
           more: [
-            { label: 'Détail, linge, date de retour', icon: 'pencil', href, drawer: true },
+            { label: 'Détail et date de retour', icon: 'pencil', href, drawer: true },
             ...(canAnnounce && p.notifyBy > addDays(today, 1) ? [{ label: 'Annoncer maintenant', icon: 'send', post: `/actions/envoyer?site=${enc(sid)}&anchor=${enc(p.anchor)}&back=${enc(back)}`, confirm: 'Envoyer l’annonce à la blanchisserie maintenant ?' }] : []),
             { label: p.skipped ? 'Reprendre l’envoi automatique' : 'Gérer à la main', icon: 'hand', post: `/ramassage/manuel?site=${enc(sid)}&anchor=${enc(p.anchor)}&back=${enc(back)}` },
             { label: 'SMS exceptionnel…', icon: 'send', href: `/sms?${new URLSearchParams({ etape: '2', sujet: `p:${sid}:${p.anchor}`, retour: back })}` },
@@ -127,7 +126,7 @@ export function dayEvents(state, date, { flux = 'tout', stays = true, sms = true
         const qs = `site=${enc(sid)}&date=${enc(r.date)}&back=${enc(back)}`;
         out.push({
           sort: 9001, icon: FLOW.ret, tone: r.returnDelayTo ? 'warn' : 'info',
-          title: `Retour du linge · ${total(r.items)} pièces`, sub: `lot du ${formatDay(r.date)}${tag}`,
+          title: 'Retour du linge', sub: `lot du ${formatDay(r.date)}${tag}`,
           status: r.returnDelayTo ? chip('warn', 'clock', 'Reporté', '', 'reporté') : '', href: retHref, drawer: true,
           primary: date <= today ? { label: 'Reçu', icon: 'check', post: `/retour?${qs}`, fields: [['mode', 'revenu'], ['date', today]] } : null,
           more: [

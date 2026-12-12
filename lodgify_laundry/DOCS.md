@@ -289,6 +289,21 @@ Trois vues principales :
 Les anciennes vues **Lots**, **Semaine**, **Liste** et **Tableau** restent dans
 **⋯ Autres vues**.
 
+**Détails du stock** (sous chaque jour de l’Agenda, et sous les périodes sans
+rien de prévu) : avec le linge propre au placard en fin de journée, réserve
+comprise,
+
+- combien de **lits doubles** et de **lits simples** on peut encore faire, les
+  serviettes pour combien de personnes et le linge de séjour pour combien
+  d’arrivées, avec l’article qui limite ;
+- la même chose en **hypothèse pessimiste** : tous les lits doubles du logement
+  faits à chaque séjour (par exemple 2 adultes qui défont les 2 lits doubles) ;
+- chaque article, sous la forme « 3 grandes serviettes (dont 2 de réserve) ».
+
+Le stock reste suivi par estimation à partir du nombre de voyageurs de chaque
+réservation, mais le nombre de pièces d’un lot n’est plus affiché ni envoyé
+à la blanchisserie.
+
 **Lots** : une carte par lot de linge, en trois groupes.
 
 - **À la blanchisserie** : linge enlevé, avec la date de retour prévue (ou reportée).

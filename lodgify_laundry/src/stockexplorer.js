@@ -21,8 +21,8 @@ export function explorerData(plan, days, items) {
       prep: keys.map((k) => d.prepItems[k] ?? 0),
       ret: keys.map((k) => d.returnItems[k] ?? 0),
       ev: [
-        ...d.pickups.filter((p) => p.departures.length).map((p) => ({ t: 'pickup', x: `Ramassage · ${pieces(p.items)} pièces${p.announced ? '' : ' (pas encore annoncé)'}` })),
-        ...(pieces(d.returnItems) ? [{ t: 'return', x: `Retour du linge propre · ${pieces(d.returnItems)} pièces` }] : []),
+        ...d.pickups.filter((p) => p.departures.length).map((p) => ({ t: 'pickup', x: `Ramassage${p.announced ? '' : ' (pas encore annoncé)'}` })),
+        ...(pieces(d.returnItems) ? [{ t: 'return', x: 'Retour du linge propre' }] : []),
         ...(d.preps.length ? [{ t: 'prep', x: `Lits faits · ${stays(d.preps).join(', ') || `${d.preps.length} séjour(s)`}` }] : []),
         ...d.deadlines.map(() => ({ t: 'deadline', x: 'Date limite de retour d’un lot' })),
         ...d.alerts.map((a) => ({ t: a.level, x: a.text })),

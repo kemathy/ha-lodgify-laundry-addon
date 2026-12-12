@@ -63,8 +63,8 @@ export function defaultSite(id, name = 'Nouveau lieu') {
 /** Modèle des mails d'annonce : format complet ou court, textes modifiables. */
 export const MAIL_FORMATS = { full: 'complet (détail du linge)', short: 'court (une ligne par ramassage)' };
 export const DEFAULT_BLOCKS = {
-  full: 'RAMASSAGE le {date} (linge des départs du {departs})\nLinge à récupérer : {linge}.\n{retour}',
-  short: 'Ramassage le {date} : {pieces} pièces (départs du {departs}), retour {retour_court}.',
+  full: 'RAMASSAGE le {date} : linge des départs du {departs}.\n{retour}',
+  short: 'Ramassage le {date} (départs du {departs}), retour {retour_court}.',
 };
 export const DEFAULT_MAIL = {
   format: 'full',
@@ -74,7 +74,7 @@ export const DEFAULT_MAIL = {
   outro: 'Merci et bonne journée,',
   // SMS (si un numéro est renseigné) : message, ligne par ramassage, annulation
   sms: '{lieu} : {ramassages} Détail par mail.',
-  smsBlock: 'Ramassage {date} ({pieces} pièces), retour {retour_court}.',
+  smsBlock: 'Ramassage {date}, retour {retour_court}.',
   smsCancel: 'ANNULATION {lieu} : le ramassage du {date} est annulé (réservation annulée).',
 };
 
@@ -246,8 +246,15 @@ export function normalizeClosures(list) {
     .slice(0, 50);
 }
 
+// Anciens modèles par défaut (avec le nombre estimé de pièces) : remplacés par les nouveaux
+const OLD_DEFAULTS = {
+  block: ['RAMASSAGE le {date} (linge des départs du {departs})\nLinge à récupérer : {linge}.\n{retour}', 'Ramassage le {date} : {pieces} pièces (départs du {departs}), retour {retour_court}.'],
+  smsBlock: ['Ramassage {date} ({pieces} pièces), retour {retour_court}.'],
+};
+
 function normalizeMail(m = {}) {
   const raw = { ...DEFAULT_MAIL, ...(m ?? {}) };
+  for (const [k, olds] of Object.entries(OLD_DEFAULTS)) if (olds.includes(String(raw[k] ?? '').replace(/\r\n/g, '\n').trim())) raw[k] = k === 'block' ? '' : DEFAULT_MAIL[k];
   const long = (v, max) => String(v ?? '').replace(/\r\n/g, '\n').slice(0, max).trim();
   return {
     format: MAIL_FORMATS[raw.format] ? raw.format : 'full',

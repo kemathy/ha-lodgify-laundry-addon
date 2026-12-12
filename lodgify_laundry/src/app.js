@@ -470,7 +470,12 @@ export async function loadState(env, now = new Date(), { fresh = false, maxAgeMs
       calc: config.calc,
       adjust: adjusts[i],
     });
-    return { ...plan, properties, multi: properties.length > 1, adjust: adjusts[i] };
+    // Variante pessimiste (tous les lits doubles faits à chaque séjour), pour l'affichage du stock
+    const pess = properties.some((p) => p.bedsDouble > 1) ? planSite(bookings, {
+      site, properties, items: config.items, today, announced, includeTentative: config.general.includeTentative,
+      calc: { ...config.calc, allDoubles: true }, adjust: adjusts[i],
+    }) : null;
+    return { ...plan, properties, multi: properties.length > 1, adjust: adjusts[i], pess };
   });
   return { config, tz, today, hour, now, lodgifyProperties, bookings, registry, plans,
     lodgifyAt: lodgify.fetchedAt, lodgifyStale: lodgify.stale ? lodgify.error : null };

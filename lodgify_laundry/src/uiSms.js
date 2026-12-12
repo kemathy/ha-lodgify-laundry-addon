@@ -17,7 +17,6 @@ const redirect = (path, msg, kind = 'ok') => new Response(null, {
   status: 303,
   headers: { location: `${path}${msg ? `${path.includes('?') ? '&' : '?'}${kind}=${encodeURIComponent(msg)}` : ''}` },
 });
-const pieces = (items) => Object.values(items ?? {}).reduce((a, n) => a + n, 0);
 const ddmm = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 
 /** SMS exceptionnels enregistrés (pour le Planning et Aujourd'hui), à partir d'une date. */
@@ -45,10 +44,10 @@ async function subjects(env, state) {
   }
   for (const plan of state.plans) {
     for (const p of plan.pickups.filter((x) => x.anchor && x.departures.length && x.date >= state.today && x.date <= end)) {
-      out.push({ id: `p:${plan.site.id}:${p.anchor}`, type: 'blanchisserie', date: p.date, siteId: plan.site.id, label: `Ramassage · ${formatDay(p.date)} · ${pieces(p.items)} pièces`, sub: `${plan.site.name}${p.announced ? ' · annoncé' : ' · pas encore annoncé'}`, pickup: p, plan });
+      out.push({ id: `p:${plan.site.id}:${p.anchor}`, type: 'blanchisserie', date: p.date, siteId: plan.site.id, label: `Ramassage · ${formatDay(p.date)}`, sub: `${plan.site.name}${p.announced ? ' · annoncé' : ' · pas encore annoncé'}`, pickup: p, plan });
     }
     for (const r of plan.awaiting ?? []) {
-      out.push({ id: `r:${plan.site.id}:${r.date}`, type: 'blanchisserie', date: r.expectedReturn, siteId: plan.site.id, label: `Retour attendu · ${formatDay(r.expectedReturn)} · ${pieces(r.items)} pièces`, sub: `${plan.site.name} · lot du ${formatDay(r.date)}`, ret: r, plan });
+      out.push({ id: `r:${plan.site.id}:${r.date}`, type: 'blanchisserie', date: r.expectedReturn, siteId: plan.site.id, label: `Retour attendu · ${formatDay(r.expectedReturn)}`, sub: `${plan.site.name} · lot du ${formatDay(r.date)}`, ret: r, plan });
     }
   }
   out.sort((a, b) => a.date.localeCompare(b.date));
@@ -84,7 +83,7 @@ function draftText(subject, { state }) {
   }
   if (subject.ret) {
     const r = subject.ret;
-    return `${subject.plan.site.name} : linge du ramassage du ${ddmm(r.date)} (${pieces(r.items)} pieces) attendu le ${ddmm(r.expectedReturn)}. Merci de confirmer.${manager ? ` ${manager}` : ''}`;
+    return `${subject.plan.site.name} : linge du ramassage du ${ddmm(r.date)} attendu le ${ddmm(r.expectedReturn)}. Merci de confirmer.${manager ? ` ${manager}` : ''}`;
   }
   return manager ? `Questions : ${manager}` : '';
 }

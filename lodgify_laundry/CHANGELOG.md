@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.4.0
+
+- **Planning · Détails du stock** sous chaque jour : lits doubles et simples qu’on peut encore préparer avec le linge propre (réserve comprise), serviettes pour combien de personnes, linge de séjour pour combien d’arrivées, article limitant, et la même chose en **hypothèse pessimiste** (tous les lits doubles faits à chaque séjour).
+- Le stock se lit désormais « 3 grandes serviettes (dont 2 de réserve) » (Indicateurs, vue Stock, explication des dates de retour).
+- **Plus de nombre de pièces estimé pour les lots** : ni dans l’application, ni dans les notifications, le calendrier, ni dans les mails et SMS à la blanchisserie (les anciens modèles par défaut sont remplacés automatiquement ; la variable {pieces} reste disponible). Le suivi du stock continue d’estimer le linge à partir du nombre de voyageurs de chaque réservation.
+
 ## 3.3.1
 
 - Le menu ⋯ d’une ligne déjà passée s’affichait transparent (le texte en dessous se voyait au travers) : seule la ligne est grisée désormais, plus son menu.

@@ -48,6 +48,8 @@ export function staySetup(booking, property, calc = DEFAULT_CALC) {
   } else {
     [doubles, singles, sofa] = bedAllocation(adults, children, property.bedsDouble, property.bedsSingle, c);
   }
+  // Hypothèse pessimiste : tous les lits doubles du logement sont faits, quel que soit le nombre de voyageurs
+  if (c.allDoubles && doubles < property.bedsDouble) doubles = property.bedsDouble;
   const guests = adults + children;
   const towelGuests = guests + (c.infants === 'towels' && !assumed ? infants : 0);
   return { guests, towelGuests, adults, children, infants: assumed ? 0 : infants, assumed, doubles, singles, sofa };
@@ -87,6 +89,49 @@ export function reserveItems(properties, items, sets) {
     for (const k of keys) res[k] = Math.max(res[k], full[k] * sets);
   }
   return res;
+}
+
+// --- Formulation du stock ------------------------------------------------------------
+
+const ADJ = new Set(['grand', 'grande', 'petit', 'petite', 'gros', 'grosse', 'beau', 'belle', 'bon', 'bonne', 'vieux', 'vieille', 'nouveau', 'nouvelle']);
+const plWord = (w) => (/[sxz]$/i.test(w) ? w : /(au|eu)$/i.test(w) ? `${w}x` : `${w}s`);
+
+/** « Grande serviette » → « grande serviette » (1) ou « grandes serviettes » (2 et plus). */
+export function pluralLabel(label, n) {
+  const words = String(label ?? '').split(' ');
+  if (words[0] && !/^[A-Z0-9]{2,}/.test(words[0])) words[0] = words[0][0].toLowerCase() + words[0].slice(1);
+  if (Math.abs(n) < 2) return words.join(' ');
+  words[0] = plWord(words[0]);
+  if (ADJ.has(words[0].replace(/s$/, '').toLowerCase()) && words[1]) words[1] = plWord(words[1]);
+  return words.join(' ');
+}
+
+/** « 3 grandes serviettes (dont 2 de réserve) », « 1 parure lit double (dont 1 de réserve sur 2) ». */
+export function stockPhrase(n, label, reserve = 0) {
+  if (n < 0) return `il manque ${-n} ${pluralLabel(label, -n)}${reserve ? ` (plus la réserve de ${reserve})` : ''}`;
+  const head = `${n} ${pluralLabel(label, n)}`;
+  if (!reserve) return head;
+  if (n >= reserve) return `${head} (dont ${reserve} de réserve)`;
+  if (n === 0) return `${head} (réserve de ${reserve} vide)`;
+  return `${head} (dont ${n} de réserve sur ${reserve})`;
+}
+
+/**
+ * Lits et séjours qu'on peut préparer avec un stock propre (réserve comprise) :
+ * pour chaque type, l'article le plus limitant.
+ * @returns { double, single, guest, stay } : { n, key, label } ou null si aucun article ne s'y rapporte
+ */
+export function bedCapacity(clean, items) {
+  const lim = (bases) => {
+    let best = null;
+    for (const i of items) {
+      if (!bases.includes(i.basis) || !(i.qty > 0)) continue;
+      const v = Math.max(0, Math.floor((clean[i.key] ?? 0) / i.qty));
+      if (!best || v < best.n) best = { n: v, key: i.key, label: i.label };
+    }
+    return best;
+  };
+  return { double: lim(['double', 'bed']), single: lim(['single', 'bed']), guest: lim(['guest']), stay: lim(['stay']), shared: items.some((i) => i.basis === 'bed') };
 }
 
 export function itemLines(items, catalog) {
@@ -260,9 +305,9 @@ export function needLines(p, { multi = false } = {}) {
   lines.push(`À préparer : ${beds}${n.prepDate !== n.arrival ? `, lits faits dès le ${formatDay(n.prepDate)} (jour du départ précédent)` : ''}.`);
   for (const i of n.items) {
     const left = i.clean - i.need;
-    lines.push(`${i.label} : il en faut ${i.need}, il en restera ${i.clean} propre${i.clean > 1 ? 's' : ''} au placard${i.reserve ? ` (réserve : ${i.reserve})` : ''} → ${left < 0 ? `il en manquerait ${-left}` : `on entamerait la réserve (${left} après préparation)`}.`);
+    lines.push(`${i.label} : il en faut ${i.need}, il en restera ${stockPhrase(i.clean, i.label, i.reserve)} au placard → ${left < 0 ? `il en manquerait ${-left}` : `on entamerait la réserve (${left} après préparation)`}.`);
   }
-  lines.push(`Le linge de ce ramassage (${n.pickupPieces} pièces) doit donc être revenu avant le ${formatDay(n.prepDate)}.`);
+  lines.push(`Le linge de ce ramassage doit donc être revenu avant le ${formatDay(n.prepDate)}.`);
   return lines;
 }
 
@@ -454,7 +499,7 @@ export const TEMPLATE_VARS = {
   departs: 'dates des départs (et logements)',
   linge: 'linge à récupérer, sur une ligne',
   linge_liste: 'linge à récupérer, une ligne par article',
-  pieces: 'nombre total de pièces',
+  pieces: 'nombre total de pièces (estimation)',
   retour: 'phrase complète sur le retour du linge propre',
   retour_court: '« avant le … » ou « sans urgence »',
   retour_date: 'date limite de retour (ou « sans date »)',

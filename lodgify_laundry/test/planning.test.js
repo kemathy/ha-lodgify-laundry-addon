@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_ITEMS } from '../src/config.js';
 import { normalizeBooking } from '../src/linen.js';
-import { dailyProjection, duePickups, isNeedWarning, itemLines, needLines, planSite, renderPickupCancellation, renderPickups, reserveItems, smsLength, stayItems, staySetup } from '../src/planning.js';
+import { bedCapacity, dailyProjection, duePickups, pluralLabel, stockPhrase, isNeedWarning, itemLines, needLines, planSite, renderPickupCancellation, renderPickups, reserveItems, smsLength, stayItems, staySetup } from '../src/planning.js';
 import { property, site } from './fixtures.js';
 import { raw } from './helpers.js';
 
@@ -135,13 +135,34 @@ describe('annonces et messages', () => {
     expect(duePickups(pickups, '2026-12-10').map((p) => p.date)).toEqual(['2026-12-14']);
   });
 
+  it('formule le stock et les lits possibles', () => {
+    expect(stockPhrase(3, 'Grande serviette', 2)).toBe('3 grandes serviettes (dont 2 de réserve)');
+    expect(stockPhrase(1, 'Parure lit double', 2)).toBe('1 parure lit double (dont 1 de réserve sur 2)');
+    expect(stockPhrase(0, 'Torchon', 3)).toBe('0 torchon (réserve de 3 vide)');
+    expect(stockPhrase(-2, 'Taie de traversin', 0)).toBe('il manque 2 taies de traversin');
+    expect(stockPhrase(4, 'Tapis de bain')).toBe('4 tapis de bain');
+    expect(pluralLabel('Drap housse lit double', 5)).toBe('draps housse lit double');
+    const cap = bedCapacity({ parure160: 3, drap160: 2, taie: 5, parure90: 4, drap90: 9, grande: 7, petite: 9, main: 5, tapis: 3, torchon: 7 }, ITEMS);
+    expect(cap.double).toMatchObject({ n: 2, label: 'Drap housse lit double' });
+    expect(cap.single.n).toBe(4);
+    expect(cap.guest.n).toBe(7);
+    expect(cap.stay.n).toBe(2); // 5 serviettes à mains, 2 par séjour
+  });
+
+  it('hypothèse pessimiste : tous les lits doubles du logement', () => {
+    const prop = { bedsDouble: 2, bedsSingle: 4 };
+    const b = { adults: 2, children: 0, infants: 0 };
+    expect(staySetup(b, prop).doubles).toBe(1);
+    expect(staySetup(b, prop, { allDoubles: true }).doubles).toBe(2);
+  });
+
   it('rédige le mail', () => {
     const { pickups } = plan([A, B, C, D]);
     const msg = renderPickups(pickups.slice(0, 1), { site: site(), items: ITEMS });
     expect(msg.subject).toBe('Gîte Test – linge : ramassage du lundi 7 décembre');
     expect(msg.text.startsWith('Bonjour Madame,')).toBe(true);
-    expect(msg.text).toContain('RAMASSAGE le lundi 7 décembre (linge des départs du vendredi 4 décembre et dimanche 6 décembre)');
-    expect(msg.text).toContain('3 × Parure lit double');
+    expect(msg.text).toContain('RAMASSAGE le lundi 7 décembre : linge des départs du vendredi 4 décembre et dimanche 6 décembre.');
+    expect(msg.text).not.toContain('Parure');
     expect(msg.text).toContain('au plus tard le vendredi 11 décembre au matin (arrivée de 2 pers.)');
     expect(msg.text.endsWith('Hôte')).toBe(true);
     expect(msg.sms).toContain('retour avant le vendredi 11 décembre');
@@ -209,7 +230,7 @@ describe('délai de retour convenu', () => {
     const lines = needLines(p);
     expect(lines[0]).toMatch(/^Arrivée le .+ : .*(adulte|personne)/);
     expect(lines[1]).toMatch(/^À préparer : .*lit/);
-    expect(lines.some((l) => /il en faut \d+, il en restera \d+ propres?/.test(l))).toBe(true);
+    expect(lines.some((l) => /il en faut \d+, il en restera \d+ [a-zé ]+ \(dont \d+ de réserve/.test(l))).toBe(true);
     expect(lines.at(-1)).toMatch(/doit donc être revenu avant le/);
     expect(p.warnings.filter(isNeedWarning).length).toBeGreaterThan(0);
     expect(isNeedWarning('nombre de voyageurs inconnu pour la réservation 1')).toBe(false);
@@ -226,7 +247,7 @@ describe('modèles de SMS', () => {
   it('SMS par défaut', () => {
     const { pickups } = plan([A, B, C, D]);
     const msg = renderPickups(pickups.slice(0, 1), { site: site(), items: ITEMS });
-    expect(msg.sms).toBe('Gîte Test : Ramassage lundi 7 décembre (41 pièces), retour avant le vendredi 11 décembre. Détail par mail.');
+    expect(msg.sms).toBe('Gîte Test : Ramassage lundi 7 décembre, retour avant le vendredi 11 décembre. Détail par mail.');
   });
 
   it('SMS personnalisé, correctif et annulation', () => {
@@ -252,7 +273,7 @@ describe('modèles de mail', () => {
     const { pickups } = plan([A, B, C, D]);
     const msg = renderPickups(pickups.slice(0, 1), { site: s, items: ITEMS });
     expect(msg.subject).toBe('Linge Gîte Test lundi 7 décembre');
-    expect(msg.text).toContain('Ramassage le lundi 7 décembre : 41 pièces (départs du vendredi 4 décembre et dimanche 6 décembre), retour avant le vendredi 11 décembre.');
+    expect(msg.text).toContain('Ramassage le lundi 7 décembre (départs du vendredi 4 décembre et dimanche 6 décembre), retour avant le vendredi 11 décembre.');
     expect(msg.text).not.toContain('Linge à récupérer');
   });
 
