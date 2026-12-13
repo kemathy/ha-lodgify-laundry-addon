@@ -116,12 +116,13 @@ export const HA_NOTIFY = {
   correction: 'Correctif à valider ou envoyé',
   announce: 'Annonce envoyée à la blanchisserie',
   cancel: 'Annulation envoyée',
+  smsSent: 'SMS envoyé (blanchisserie, ménage ou manuel), ou non envoyé',
   returnToday: 'Retour de linge attendu aujourd’hui',
   runFailed: 'Passage en échec',
 };
 export const DEFAULT_HA = {
   service: '',
-  notify: { alert: true, correction: true, announce: true, cancel: true, returnToday: true, runFailed: true },
+  notify: { alert: true, correction: true, announce: true, cancel: true, smsSent: true, returnToday: true, runFailed: true },
   actions: true,
   events: true,
   sensors: true,

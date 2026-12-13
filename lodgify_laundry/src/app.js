@@ -259,7 +259,21 @@ export async function logSent(env, { ttl = LOG_TTL, ...entry }) {
   const at = new Date().toISOString();
   const key = `${LOG_PREFIX}${at}:${Math.random().toString(36).slice(2, 8)}`;
   await env.STATE.put(key, JSON.stringify({ at, ...entry, ttl }), { expirationTtl: ttl });
+  if (entry.channel === 'sms') await notifySms(env, entry).catch(() => {});
   return key;
+}
+
+/** Notification Home Assistant à chaque SMS envoyé (ou refusé), quel qu'en soit le motif. */
+async function notifySms(env, entry) {
+  const ha = (await loadConfig(env)).general.ha;
+  if (!ha.service || !ha.notify.smsSent) return;
+  const who = entry.toName ?? entry.to?.[0] ?? '';
+  const what = String(entry.subject ?? '').replace(/^SMS( envoyé| manuel · | · )?/, '').trim();
+  await haNotify(env, ha.service, {
+    title: `${entry.failed ? '⚠️ SMS non envoyé' : 'SMS envoyé'}${who ? ` · ${who}` : ''}`,
+    message: [what, String(entry.text ?? '').slice(0, 300)].filter(Boolean).join('\n'),
+    tag: `ll-sms-${Date.now().toString(36)}`,
+  });
 }
 
 export async function loadLog(env, limit = 30) {
@@ -367,7 +381,7 @@ async function notifyLaundry(env, general, site, msg, kind) {
   if (site.laundry.smsTo && site.laundry.smsSender) {
     // Le mail est parti : un SMS refusé (crédits épuisés, expéditeur refusé…) ne doit pas
     // faire échouer le passage, sinon le mail serait renvoyé à chaque passage.
-    const meta = { kind: `${kind}-sms`, channel: 'sms', siteId: site.id, siteName: site.name, to: [site.laundry.smsTo], text: msg.sms };
+    const meta = { kind: `${kind}-sms`, channel: 'sms', siteId: site.id, siteName: site.name, to: [site.laundry.smsTo], toName: `Blanchisserie · ${site.name}`, text: msg.sms };
     try {
       const res = await brevo(env, '/transactionalSMS/sms', {
         sender: site.laundry.smsSender,
@@ -375,7 +389,7 @@ async function notifyLaundry(env, general, site, msg, kind) {
         content: msg.sms,
         type: 'transactional',
       });
-      await logSent(env, { ...meta, subject: 'SMS envoyé', messageId: res?.messageId != null ? String(res.messageId) : null,
+      await logSent(env, { ...meta, subject: { annonce: 'SMS · annonce du ramassage', correctif: 'SMS · correctif du ramassage', annulation: 'SMS · annulation du ramassage' }[kind] ?? 'SMS envoyé', messageId: res?.messageId != null ? String(res.messageId) : null,
         smsCount: res?.smsCount ?? null, remainingCredits: res?.remainingCredits ?? null }).catch(() => {});
     } catch (err) {
       console.error('SMS non envoyé :', err.message);

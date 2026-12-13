@@ -297,7 +297,19 @@ describe('SMS', () => {
     expect(smsCalls()).toHaveLength(1);
     expect(JSON.parse(smsCalls()[0].init.body)).toMatchObject({ recipient: '+33600000000', sender: 'GiteTest' });
     const log = [...e.STATE.data.entries()].filter(([k]) => k.startsWith('log:')).map(([, v]) => JSON.parse(v));
-    expect(log.some((l) => l.subject === 'SMS envoyé')).toBe(true);
+    expect(log.some((l) => l.subject === 'SMS · annonce du ramassage')).toBe(true);
+  });
+
+  it('notifie Home Assistant de chaque SMS envoyé', async () => {
+    const e = withHa(makeEnv(smsCfg()), { notify: { smsSent: true } });
+    await runScheduled(e, THURSDAY_9H);
+    const n = haCalls('/services/notify').find((x) => x.body.title.startsWith('SMS envoyé'));
+    expect(n.body.title).toBe('SMS envoyé · Blanchisserie · Gîte Test');
+    expect(n.body.message).toContain('annonce du ramassage');
+    const off = withHa(makeEnv(smsCfg()), { notify: { smsSent: false } });
+    calls = [];
+    await runScheduled(off, THURSDAY_9H);
+    expect(haCalls('/services/notify').some((x) => x.body.title.startsWith('SMS envoyé'))).toBe(false);
   });
 
   it('suit la remise du mail et du SMS (journal et détail)', async () => {

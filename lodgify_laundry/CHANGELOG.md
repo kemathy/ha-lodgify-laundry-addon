@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.6.0
+
+- Nouvelle notification Home Assistant **« SMS envoyé »** (cochée par défaut) : à chaque SMS, quel qu’en soit le motif ou le destinataire (blanchisserie, rappel / changement / annulation de ménage, SMS manuel ou de test), avec le destinataire et le texte. Un SMS refusé par Brevo est notifié aussi (« ⚠️ SMS non envoyé »).
+- Journal : les SMS à la blanchisserie précisent leur motif (annonce, correctif, annulation).
+
 ## 3.5.0
 
 - **Changer la date d’un ramassage** (panneau du ramassage, ou ⋯ → Changer la date… dans l’Agenda) : la date calculée est gardée (« prévu initialement le … », puce « Date modifiée ») et peut être rétablie. Déjà annoncé : l’annonce suit la nouvelle date et un correctif part. Deux ramassages le même jour sont réunis ; date avant le dernier départ refusée, jour non ouvré signalé.

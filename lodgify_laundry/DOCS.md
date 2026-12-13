@@ -724,8 +724,10 @@ Dans **Réglages → Home Assistant** :
 1. choisis le **service de notification** (par exemple
    `notify.mobile_app_iphone`, l'application Home Assistant de ton téléphone) ;
 2. coche les cas à notifier : nouvelle alerte, correctif à valider ou envoyé,
-   annonce envoyée, annulation, retour de linge attendu aujourd'hui, passage en
-   échec ;
+   annonce envoyée, annulation, **SMS envoyé** (tout SMS : blanchisserie,
+   rappels, changements et annulations de ménage, SMS manuels et de test, avec
+   le destinataire et le texte ; un SMS refusé est notifié aussi), retour de
+   linge attendu aujourd'hui, passage en échec ;
 3. **Enregistrer**, puis **Envoyer une notification de test**.
 
 Toucher une notification ouvre le panneau Blanchisserie. Avec **Boutons

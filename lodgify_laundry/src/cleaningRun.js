@@ -129,7 +129,7 @@ async function sendSms(env, c, { to, text, staff, date, kind }) {
   const res = await brevo(env, '/transactionalSMS/sms', { sender: c.sender, recipient: to, content: text, type: 'transactional', tag: 'menage' });
   const messageId = res?.messageId != null ? String(res.messageId) : null;
   const logKey = await logSent(env, {
-    kind: `menage-${kind}`, channel: 'sms', to: [maskPhone(to)], trackPhone: to, staffId: staff?.id ?? null,
+    kind: `menage-${kind}`, channel: 'sms', to: [maskPhone(to)], toName: staff?.name ? `${staff.name}${c.mode === 'test' && kind !== 'test' ? ' (rodage : vers toi)' : ''}` : undefined, trackPhone: to, staffId: staff?.id ?? null,
     subject: `${{ reminder: 'Rappel', change: 'Changement', cancel: 'Annulation', test: 'Test' }[kind] ?? 'SMS'} ménage${date ? ` du ${formatDay(date)}` : ''}${c.mode === 'test' && kind !== 'test' ? ' (rodage)' : ''}`,
     text, messageId, smsCount: res?.smsCount ?? null, remainingCredits: res?.remainingCredits ?? null, ttl: SMS_TTL,
   }).catch(() => null);
