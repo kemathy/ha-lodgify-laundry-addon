@@ -332,13 +332,15 @@ async function smsEvents(env, entry) {
   const digits = norm(entry.trackPhone ?? entry.to?.[0]);
   // « days » (jours passés, aujourd'hui compris) plutôt que startDate/endDate : Brevo refuse
   // une date de fin postérieure à sa date du jour, et son fuseau n'est pas connu.
+  // Brevo : « days » n'inclut pas les événements du jour, et une date de fin
+  // postérieure à sa date du jour est refusée → période explicite jusqu'à aujourd'hui (UTC).
+  const day = (t) => new Date(t).toISOString().slice(0, 10);
+  const range = `startDate=${day(new Date(entry.at).getTime() - 86400e3)}&endDate=${day(Date.now())}&limit=100&sort=desc`;
   const days = Math.min(90, Math.max(2, Math.ceil((Date.now() - new Date(entry.at)) / 86400e3) + 2));
-  const base = `days=${days}&limit=100&sort=desc`;
   const tries = [
-    digits ? `phoneNumber=${encodeURIComponent(digits)}&${base}` : null,
-    digits ? `phoneNumber=${encodeURIComponent(`00${digits}`)}&${base}` : null,
-    digits ? `phoneNumber=${encodeURIComponent(`+${digits}`)}&${base}` : null,
-    base, `${base}&offset=100`, `${base}&offset=200`,
+    digits ? `phoneNumber=${encodeURIComponent(digits)}&${range}` : null,
+    range, `${range}&offset=100`,
+    digits ? `phoneNumber=${encodeURIComponent(digits)}&days=${days}&limit=100&sort=desc` : null,
   ].filter(Boolean);
   const seen = new Map();
   let lastErr = null;
@@ -356,7 +358,7 @@ async function smsEvents(env, entry) {
     for (const e of all) seen.set(`${e.messageId}|${e.event}|${e.date}`, e);
     const mine = all.filter(isMine);
     if (mine.length) return { events: mine, diag: '' };
-    if (!q.startsWith('phoneNumber') && all.length < 100) break; // plus rien à paginer
+    if (q.startsWith('startDate') && !q.includes('offset') && all.length < 100) { tries.splice(tries.indexOf(`${range}&offset=100`), 1); } // rien à paginer
   }
   if (!ok && lastErr) throw lastErr;
   // Dernier recours : même numéro, dans l'heure qui suit l'envoi, un seul SMS dans ce créneau
@@ -365,8 +367,9 @@ async function smsEvents(env, entry) {
     && new Date(e.date).getTime() >= sent - 5 * 60e3 && new Date(e.date).getTime() <= sent + 3600e3);
   const msgIds = new Set(byPhone.map((e) => String(e.messageId)));
   if (byPhone.length && msgIds.size === 1) return { events: byPhone, diag: `Retrouvé par numéro et heure (identifiant Brevo de l’événement : ${[...msgIds][0]}).` };
-  const sample = [...seen.values()].slice(0, 4).map((e) => `${e.event} ${String(e.date).slice(0, 16)} · id ${e.messageId} · …${norm(e.phoneNumber).slice(-2)}`).join(' ; ');
-  return { events: [], diag: `Brevo a renvoyé ${seen.size} événement${seen.size > 1 ? 's' : ''} SMS sur la période, aucun avec l’identifiant ${[...ids].join(' / ')}.${sample ? ` Exemples : ${sample}.` : ''}` };
+  const latest = [...seen.values()].map((e) => String(e.date)).sort().at(-1);
+  const sample = [...seen.values()].slice(0, 3).map((e) => `${e.event} ${String(e.date).slice(0, 16)} · id ${e.messageId} · …${norm(e.phoneNumber).slice(-2)}`).join(' ; ');
+  return { events: [], diag: `Brevo a renvoyé ${seen.size} événement${seen.size > 1 ? 's' : ''} SMS sur la période, aucun avec l’identifiant ${[...ids].join(' / ')}${latest ? ` (le plus récent date du ${latest.slice(0, 16).replace('T', ' à ')} UTC : Brevo n’a peut-être pas encore publié cet envoi)` : ''}.${sample ? ` Exemples : ${sample}.` : ''}` };
 }
 
 export async function deliveryEvents(env, key) {

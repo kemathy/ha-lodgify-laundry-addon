@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.6.4
+
+- Suivi des SMS : avec « days », Brevo ne renvoyait pas les événements du jour (le plus récent datait de la veille). La recherche utilise une période explicite jusqu’à aujourd’hui (date UTC, que Brevo accepte), puis « days » en secours. Le diagnostic indique la date de l’événement le plus récent reçu.
+
 ## 3.6.3
 
 - Suivi des SMS : Brevo renvoyait bien les événements mais pas avec l’identifiant reçu à l’envoi. L’application garde aussi la référence de l’envoi, tolère un identifiant arrondi, et en dernier recours retrouve le SMS par numéro et heure (dans l’heure suivant l’envoi, s’il n’y a qu’un SMS vers ce numéro). Sinon, le détail affiche quelques événements reçus pour comprendre.

@@ -348,8 +348,8 @@ describe('SMS', () => {
       const smsKey = [...e.STATE.data.keys()].find((k) => k.startsWith('log:') && JSON.parse(e.STATE.data.get(k)).channel === 'sms');
       expect(JSON.parse(e.STATE.data.get(smsKey)).status).toMatchObject({ label: 'Délivré' });
       const q = calls.filter((c) => c.url.pathname === '/v3/transactionalSMS/statistics/events').map((c) => c.url.searchParams);
-      expect(q.some((p) => !p.get('phoneNumber') && p.get('days'))).toBe(true);
-      expect(q.every((p) => !p.get('endDate'))).toBe(true);
+      expect(q.some((p) => !p.get('phoneNumber') && p.get('startDate'))).toBe(true);
+      expect(q.every((p) => !p.get('endDate') || p.get('endDate') <= new Date().toISOString().slice(0, 10))).toBe(true);
     } finally {
       smsPhoneFilterBroken = false;
     }
