@@ -197,7 +197,7 @@ async function postSend(env, ctx, form) {
     const logKey = await logSent(env, {
       kind: 'sms-manuel', channel: 'sms', toName: dest.name, to: [`${dest.name} · ${maskPhone(phone)}${overridden ? ' (numéro modifié pour cet envoi)' : ''}`], trackPhone: phone,
       staffId: dest.id.startsWith('s:') ? dest.id.slice(2) : null, siteId: subject.siteId, siteName: site?.name ?? '',
-      subject: `SMS manuel · ${subject.label}`, text, messageId, smsCount: res?.smsCount ?? null, remainingCredits: res?.remainingCredits ?? null, by: ctx.user, ttl: TTL,
+      subject: `SMS manuel · ${subject.label}`, text, messageId, reference: res?.reference ?? null, smsCount: res?.smsCount ?? null, remainingCredits: res?.remainingCredits ?? null, by: ctx.user, ttl: TTL,
     });
     await env.STATE.put(`${MANUAL_PREFIX}${subject.date}:${Date.now().toString(36)}`, JSON.stringify({
       at, date: subject.date, type: subject.type, siteId: subject.siteId, subject: subject.label, ref: subject.id,

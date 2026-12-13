@@ -131,7 +131,7 @@ async function sendSms(env, c, { to, text, staff, date, kind }) {
   const logKey = await logSent(env, {
     kind: `menage-${kind}`, channel: 'sms', to: [maskPhone(to)], toName: staff?.name ? `${staff.name}${c.mode === 'test' && kind !== 'test' ? ' (rodage : vers toi)' : ''}` : undefined, trackPhone: to, staffId: staff?.id ?? null,
     subject: `${{ reminder: 'Rappel', change: 'Changement', cancel: 'Annulation', test: 'Test' }[kind] ?? 'SMS'} ménage${date ? ` du ${formatDay(date)}` : ''}${c.mode === 'test' && kind !== 'test' ? ' (rodage)' : ''}`,
-    text, messageId, smsCount: res?.smsCount ?? null, remainingCredits: res?.remainingCredits ?? null, ttl: SMS_TTL,
+    text, messageId, reference: res?.reference ?? null, smsCount: res?.smsCount ?? null, remainingCredits: res?.remainingCredits ?? null, ttl: SMS_TTL,
   }).catch(() => null);
   return { messageId, logKey };
 }

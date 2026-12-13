@@ -324,8 +324,12 @@ function deliveryStatus(events, table) {
  * l'envoi, puis sans filtre de numéro, et on garde les événements de ce messageId.
  */
 async function smsEvents(env, entry) {
-  const id = String(entry.messageId);
-  const digits = String(entry.trackPhone ?? entry.to?.[0] ?? '').replace(/\D/g, '').replace(/^00/, '');
+  const ids = new Set([entry.messageId, entry.reference].filter((x) => x != null && x !== '').map(String));
+  // Identifiants numériques longs : Brevo peut les arrondir (nombre JSON) → on compare aussi le début
+  const near = (a, b) => /^\d{14,}$/.test(a) && /^\d{14,}$/.test(b) && a.length === b.length && a.slice(0, 13) === b.slice(0, 13);
+  const isMine = (e) => { const m = String(e.messageId ?? ''); return ids.has(m) || [...ids].some((x) => near(x, m)); };
+  const norm = (p) => String(p ?? '').replace(/\D/g, '').replace(/^00/, '');
+  const digits = norm(entry.trackPhone ?? entry.to?.[0]);
   // « days » (jours passés, aujourd'hui compris) plutôt que startDate/endDate : Brevo refuse
   // une date de fin postérieure à sa date du jour, et son fuseau n'est pas connu.
   const days = Math.min(90, Math.max(2, Math.ceil((Date.now() - new Date(entry.at)) / 86400e3) + 2));
@@ -336,7 +340,7 @@ async function smsEvents(env, entry) {
     digits ? `phoneNumber=${encodeURIComponent(`+${digits}`)}&${base}` : null,
     base, `${base}&offset=100`, `${base}&offset=200`,
   ].filter(Boolean);
-  let seen = 0;
+  const seen = new Map();
   let lastErr = null;
   let ok = 0;
   for (const q of tries) {
@@ -349,13 +353,20 @@ async function smsEvents(env, entry) {
       continue;
     }
     const all = data?.events ?? [];
-    seen += all.length;
-    const mine = all.filter((e) => String(e.messageId) === id);
+    for (const e of all) seen.set(`${e.messageId}|${e.event}|${e.date}`, e);
+    const mine = all.filter(isMine);
     if (mine.length) return { events: mine, diag: '' };
     if (!q.startsWith('phoneNumber') && all.length < 100) break; // plus rien à paginer
   }
   if (!ok && lastErr) throw lastErr;
-  return { events: [], diag: `Brevo a renvoyé ${seen} événement${seen > 1 ? 's' : ''} SMS sur la période, aucun avec l’identifiant ${id}.` };
+  // Dernier recours : même numéro, dans l'heure qui suit l'envoi, un seul SMS dans ce créneau
+  const sent = new Date(entry.at).getTime();
+  const byPhone = [...seen.values()].filter((e) => digits && norm(e.phoneNumber) === digits
+    && new Date(e.date).getTime() >= sent - 5 * 60e3 && new Date(e.date).getTime() <= sent + 3600e3);
+  const msgIds = new Set(byPhone.map((e) => String(e.messageId)));
+  if (byPhone.length && msgIds.size === 1) return { events: byPhone, diag: `Retrouvé par numéro et heure (identifiant Brevo de l’événement : ${[...msgIds][0]}).` };
+  const sample = [...seen.values()].slice(0, 4).map((e) => `${e.event} ${String(e.date).slice(0, 16)} · id ${e.messageId} · …${norm(e.phoneNumber).slice(-2)}`).join(' ; ');
+  return { events: [], diag: `Brevo a renvoyé ${seen.size} événement${seen.size > 1 ? 's' : ''} SMS sur la période, aucun avec l’identifiant ${[...ids].join(' / ')}.${sample ? ` Exemples : ${sample}.` : ''}` };
 }
 
 export async function deliveryEvents(env, key) {
@@ -428,7 +439,7 @@ async function notifyLaundry(env, general, site, msg, kind) {
         content: msg.sms,
         type: 'transactional',
       });
-      await logSent(env, { ...meta, subject: { annonce: 'SMS · annonce du ramassage', correctif: 'SMS · correctif du ramassage', annulation: 'SMS · annulation du ramassage' }[kind] ?? 'SMS envoyé', messageId: res?.messageId != null ? String(res.messageId) : null,
+      await logSent(env, { ...meta, subject: { annonce: 'SMS · annonce du ramassage', correctif: 'SMS · correctif du ramassage', annulation: 'SMS · annulation du ramassage' }[kind] ?? 'SMS envoyé', messageId: res?.messageId != null ? String(res.messageId) : null, reference: res?.reference ?? null,
         smsCount: res?.smsCount ?? null, remainingCredits: res?.remainingCredits ?? null }).catch(() => {});
     } catch (err) {
       console.error('SMS non envoyé :', err.message);

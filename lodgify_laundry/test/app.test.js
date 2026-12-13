@@ -355,6 +355,17 @@ describe('SMS', () => {
     }
   });
 
+  it('suivi SMS : identifiant différent côté événements → retrouvé par numéro et heure', async () => {
+    const e = makeEnv(smsCfg());
+    await runScheduled(e, THURSDAY_9H);
+    const smsKey = [...e.STATE.data.keys()].find((k) => k.startsWith('log:') && JSON.parse(e.STATE.data.get(k)).channel === 'sms');
+    const entry = JSON.parse(e.STATE.data.get(smsKey));
+    e.STATE.data.set(smsKey, JSON.stringify({ ...entry, messageId: '1234', status: undefined, at: '2026-12-03T09:00:00Z' }));
+    const html = await handleIngress(new Request(`http://ingress/journal/suivi?k=${encodeURIComponent(smsKey)}`), e, { user: 'Hôte' }).then((r) => r.text());
+    expect(html).toContain('<b>Délivré</b>');
+    expect(html).toContain('Retrouvé par numéro et heure');
+  });
+
   it('un SMS refusé ne fait pas échouer le passage ni renvoyer le mail', async () => {
     const e = makeEnv(smsCfg());
     smsFail = true;

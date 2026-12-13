@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.6.3
+
+- Suivi des SMS : Brevo renvoyait bien les événements mais pas avec l’identifiant reçu à l’envoi. L’application garde aussi la référence de l’envoi, tolère un identifiant arrondi, et en dernier recours retrouve le SMS par numéro et heure (dans l’heure suivant l’envoi, s’il n’y a qu’un SMS vers ce numéro). Sinon, le détail affiche quelques événements reçus pour comprendre.
+
 ## 3.6.2
 
 - Suivi des SMS : Brevo refusait la recherche (« End date should not be greater than current date »). La période est maintenant donnée en nombre de jours, du plus récent au plus ancien ; une requête refusée n’empêche plus d’essayer les suivantes.
