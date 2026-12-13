@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.8.0
+
+- Suivi des SMS en direct : **Configurer automatiquement**. Le module lit l’adresse d’accès à distance Nabu Casa dans Home Assistant, crée lui-même l’automatisation de relais (API de configuration de HA), teste de bout en bout et active. Régénérer l’identifiant met l’automatisation à jour. La configuration manuelle (YAML) reste disponible en repli.
+
 ## 3.7.0
 
 - **Suivi des SMS en direct** (Configuration → Suivi des SMS en direct) : Brevo appelle un webhook de Home Assistant (Nabu Casa) à chaque étape d’un SMS ; une automatisation (YAML fourni) relaie un événement au module, qui met l’état à jour en quelques secondes au lieu d’attendre l’API de statistiques de Brevo. Bouton de test de bout en bout, activation après test réussi.

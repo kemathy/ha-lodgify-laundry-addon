@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CONFIG_KEY, normalizeConfig } from '../src/config.js';
 import { handleIngress, handleNotificationAction, loadLog, runPipeline, runScheduled, saveHookEvents } from '../src/app.js';
 import { handleHookEvent, loadHook, saveHook } from '../src/brevoHook.js';
+import { AUTO_WAIT } from '../src/uiHook.js';
 import { parseAction } from '../src/homeassistant.js';
 import { config, property, site } from './fixtures.js';
 import { raw } from './helpers.js';
@@ -48,7 +49,14 @@ function fakeFetch(input, init = {}) {
     });
     return Promise.resolve(new Response(JSON.stringify({ items: list })));
   }
+  if (url.hostname === 'exemple.ui.nabu.casa' && haRelay) {
+    // Simule HA : le webhook déclenche l'automatisation qui relaie l'événement au module
+    const q = url.searchParams;
+    return handleHookEvent(haRelay, { n: q.get('n'), k: q.get('k'), ...JSON.parse(init?.body || '{}') }, { loadLog, saveStatus: saveHookEvents })
+      .then(() => new Response('', { status: 200 }));
+  }
   if (url.hostname === 'supervisor') {
+    if (url.pathname.startsWith('/core/api/config/automation/config/')) return Promise.resolve(new Response(automationRefused ? '{"message":"Unauthorized"}' : '{"result":"ok"}', { status: automationRefused ? 401 : 200 }));
     if (url.pathname === '/core/api/services') return Promise.resolve(new Response(JSON.stringify([{ domain: 'notify', services: { mobile_app_iphone: {}, notify: {}, send_message: {} } }, { domain: 'light', services: {} }])));
     return Promise.resolve(new Response('[]'));
   }
@@ -82,6 +90,8 @@ function fakeFetch(input, init = {}) {
 let brevoFail = false;
 let smsFail = false;
 let smsPhoneFilterBroken = false;
+let haRelay = null;
+let automationRefused = false;
 let brevoDown = 0; // nombre de réponses 503 de Brevo avant de répondre normalement
 
 function makeEnv(cfg = config()) {
@@ -408,6 +418,45 @@ describe('SMS', () => {
     expect(html).toContain('local_only: false');
     const bad = await handleIngress(new Request('http://ingress/configuration/suivi-sms', { method: 'POST', body: new URLSearchParams({ action: 'url', baseUrl: 'http://exemple.fr/x' }) }), e, { user: 'Hôte' });
     expect(decodeURIComponent(bad.headers.get('location'))).toContain('Adresse invalide');
+  });
+
+  it('suivi en direct : configuration automatique (adresse Nabu Casa, automatisation, test, activation)', async () => {
+    const e = withHa(makeEnv(smsCfg()));
+    AUTO_WAIT.ms = 0;
+    class CloudWS {
+      constructor() { this.h = {}; setTimeout(() => this.emit({ type: 'auth_required' }), 0); }
+      addEventListener(t, f) { (this.h[t] ??= []).push(f); }
+      emit(m) { for (const f of this.h.message ?? []) f({ data: JSON.stringify(m) }); }
+      send(raw) {
+        const m = JSON.parse(raw);
+        if (m.type === 'auth') setTimeout(() => this.emit({ type: 'auth_ok' }), 0);
+        if (m.type === 'cloud/status') setTimeout(() => this.emit({ id: m.id, type: 'result', success: true, result: { logged_in: true, remote_enabled: true, remote_domain: 'exemple.ui.nabu.casa' } }), 0);
+      }
+      close() {}
+    }
+    const prevWS = globalThis.WebSocket;
+    globalThis.WebSocket = CloudWS;
+    haRelay = e;
+    try {
+      const post = (body) => handleIngress(new Request('http://ingress/configuration/suivi-sms', { method: 'POST', body: new URLSearchParams(body) }), e, { user: 'Hôte' });
+      automationRefused = true;
+      let res = await post({ action: 'auto' });
+      expect(decodeURIComponent(res.headers.get('location'))).toContain('refusé la création');
+      automationRefused = false;
+      res = await post({ action: 'auto' });
+      expect(decodeURIComponent(res.headers.get('location'))).toContain('configuré et activé');
+      const auto = calls.filter((c) => c.url.pathname === '/core/api/config/automation/config/lodgify_laundry_suivi_sms').at(-1);
+      const cfg = JSON.parse(auto.init.body);
+      const hook = await loadHook(e);
+      expect(cfg.triggers[0]).toEqual({ trigger: 'webhook', webhook_id: hook.id, allowed_methods: ['POST'], local_only: false });
+      expect(cfg.actions[0].event).toBe('lodgify_laundry_brevo_sms');
+      expect(hook).toMatchObject({ baseUrl: 'https://exemple.ui.nabu.casa', enabled: true, autoConfigured: true });
+      expect(JSON.stringify(cfg)).not.toContain(hook.secret);
+    } finally {
+      globalThis.WebSocket = prevWS;
+      haRelay = null;
+      automationRefused = false;
+    }
   });
 
   it('un SMS refusé ne fait pas échouer le passage ni renvoyer le mail', async () => {

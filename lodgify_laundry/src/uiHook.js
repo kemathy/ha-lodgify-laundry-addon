@@ -1,7 +1,7 @@
 // Configuration → Suivi des SMS en direct (webhook Brevo relayé par Home Assistant).
 
-import { automationYaml, ensureHook, normBaseUrl, rotateHook, saveHook, testHook } from './brevoHook.js';
-import { haAvailable } from './homeassistant.js';
+import { AUTOMATION_ID, automationConfig, automationYaml, ensureHook, normBaseUrl, rotateHook, saveHook, testHook } from './brevoHook.js';
+import { haAvailable, haExternalBase, haSaveAutomation } from './homeassistant.js';
 import { esc } from './linen.js';
 import { icon, layout } from './uikit.js';
 
@@ -10,23 +10,14 @@ const redirect = (path, msg, kind = 'ok') => new Response(null, {
   headers: { location: `${path}${msg ? `?${kind}=${encodeURIComponent(msg)}` : ''}` },
 });
 const PATH = '/configuration/suivi-sms';
+export const AUTO_WAIT = { ms: 1500 };
 const dt = (iso, tz) => (iso ? new Date(iso).toLocaleString('fr-FR', { timeZone: tz, dateStyle: 'medium', timeStyle: 'short' }) : '');
 
-async function haExternalUrl(env) {
-  if (!haAvailable(env)) return '';
-  try {
-    const res = await fetch(`${env.HA_URL || 'http://supervisor/core'}/api/config`, { headers: { Authorization: `Bearer ${env.SUPERVISOR_TOKEN}` }, signal: AbortSignal.timeout(5000) });
-    const c = await res.json();
-    return normBaseUrl(c?.external_url) ?? '';
-  } catch {
-    return '';
-  }
-}
 
 async function pageHook(env, ctx) {
   const tz = env.TZ || 'Europe/Paris';
   const hook = await ensureHook(env);
-  const suggested = hook.baseUrl || await haExternalUrl(env);
+  const suggested = hook.baseUrl || (await haExternalBase(env).catch(() => null))?.url || '';
   const yaml = automationYaml(hook);
   const state = hook.enabled
     ? `<div class="card t-ok">${icon('check', 16)} Activé. ${hook.lastEventAt ? `Dernier événement reçu : ${esc(dt(hook.lastEventAt, tz))}.` : 'Aucun événement reçu pour l’instant.'}</div>`
@@ -45,6 +36,13 @@ async function pageHook(env, ctx) {
   </ul></div>
 
   <form method="post" action="${PATH}" class="card" style="margin-top:12px">
+    <h3 style="margin-top:0">Configuration automatique</h3>
+    <p class="small">Le module lit l’adresse d’accès à distance (Nabu Casa) dans Home Assistant, crée l’automatisation « Lodgify Laundry · suivi des SMS Brevo », vérifie que tout fonctionne de bout en bout, puis active le suivi.${hook.autoConfigured ? ' <b>Déjà configuré automatiquement</b> : relancer remet l’automatisation à jour.' : ''}</p>
+    <div class="actions"><button name="action" value="auto" class="primary" ${haAvailable(env) ? '' : 'disabled title="API Home Assistant indisponible"'}>${icon('check', 16)}${hook.autoConfigured ? 'Reconfigurer' : 'Configurer automatiquement'}</button></div>
+  </form>
+
+  <details style="margin-top:12px"><summary>Configuration manuelle (si l’automatique échoue)</summary>
+  <form method="post" action="${PATH}" class="card" style="margin-top:12px">
     <h3 style="margin-top:0">1. Adresse externe de Home Assistant</h3>
     <p class="small mut">Celle de Nabu Casa : <b>Paramètres → Home Assistant Cloud → Accès à distance</b>, par exemple <code>https://xxxxxxxx.ui.nabu.casa</code> (sans rien après).</p>
     <input name="baseUrl" value="${esc(suggested)}" placeholder="https://xxxxxxxx.ui.nabu.casa" inputmode="url" autocomplete="off" spellcheck="false">
@@ -58,6 +56,7 @@ async function pageHook(env, ctx) {
     <div class="actions"><button type="button" onclick="navigator.clipboard&&navigator.clipboard.writeText(document.getElementById('hook-yaml').textContent).then(()=>{this.textContent='Copié'})">${icon('copy', 16)}Copier le YAML</button></div>
     <p class="small mut">L’identifiant du webhook est propre à ton installation : ne le publie pas.</p>
   </div>
+  </details>
 
   <form method="post" action="${PATH}" class="card" style="margin-top:12px">
     <h3 style="margin-top:0">3. Tester puis activer</h3>
@@ -83,6 +82,23 @@ async function postHook(env, ctx, form) {
       await saveHook(env, { baseUrl: url, testOkAt: null, enabled: false });
       return redirect(PATH, 'Adresse enregistrée : colle l’automatisation, puis teste');
     }
+    if (action === 'auto') {
+      const ext = await haExternalBase(env);
+      if (!ext) return redirect(PATH, 'Aucune adresse externe trouvée : active l’accès à distance de Home Assistant Cloud (Nabu Casa), ou utilise la configuration manuelle', 'err');
+      const hook = await saveHook(env, { baseUrl: ext.url });
+      try {
+        await haSaveAutomation(env, AUTOMATION_ID, automationConfig(hook));
+      } catch (err) {
+        return redirect(PATH, `Home Assistant a refusé la création de l’automatisation (${err.message}) : utilise la configuration manuelle`, 'err');
+      }
+      await saveHook(env, { autoConfigured: true, testOkAt: null });
+      await new Promise((r) => setTimeout(r, AUTO_WAIT.ms)); // rechargement des automatisations
+      let ok = await testHook(env);
+      if (!ok) { await new Promise((r) => setTimeout(r, AUTO_WAIT.ms)); ok = await testHook(env); }
+      if (!ok) return redirect(PATH, `Automatisation créée (adresse ${ext.source}), mais le test n’est pas revenu : vérifie que l’accès à distance est actif, puis Tester`, 'err');
+      await saveHook(env, { enabled: true });
+      return redirect(PATH, `Suivi en direct configuré et activé (adresse ${ext.source})`);
+    }
     if (action === 'test') {
       const ok = await testHook(env);
       return ok ? redirect(PATH, 'Test réussi : Home Assistant relaie bien les événements. Tu peux activer.')
@@ -99,8 +115,14 @@ async function postHook(env, ctx, form) {
       return redirect(PATH, 'Suivi en direct désactivé');
     }
     if (action === 'rotate') {
-      await rotateHook(env);
+      const hook = await rotateHook(env);
       await saveHook(env, { testOkAt: null });
+      if (hook.autoConfigured) {
+        try {
+          await haSaveAutomation(env, AUTOMATION_ID, automationConfig(hook));
+          return redirect(PATH, 'Nouvel identifiant : automatisation mise à jour. Teste puis réactive.');
+        } catch { /* repli manuel */ }
+      }
       return redirect(PATH, 'Nouvel identifiant : recolle le YAML dans l’automatisation, puis reteste');
     }
   } catch (err) {

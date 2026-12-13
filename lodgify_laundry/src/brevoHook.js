@@ -72,6 +72,32 @@ export async function smsHookParams(env) {
   };
 }
 
+export const AUTOMATION_ID = 'lodgify_laundry_suivi_sms';
+
+/** Automatisation (forme objet, pour l'API de configuration de HA). */
+export function automationConfig(hook) {
+  const j = (f, extra = '') => `{{ (trigger.json | default({})).${f} | default('')${extra} }}`;
+  return {
+    alias: 'Lodgify Laundry · suivi des SMS Brevo',
+    description: 'Créée par le module Lodgify Laundry. Relaie au module les événements des SMS envoyés par Brevo (signés, vérifiés par le module).',
+    mode: 'queued',
+    max: 25,
+    triggers: [{ trigger: 'webhook', webhook_id: hook.id, allowed_methods: ['POST'], local_only: false }],
+    conditions: [],
+    actions: [{
+      event: HOOK_EVENT,
+      event_data: {
+        n: "{{ trigger.query.n | default('') }}",
+        k: "{{ trigger.query.k | default('') }}",
+        messageId: j('messageId'),
+        msg_status: j('msg_status'),
+        ts_event: j('ts_event'),
+        description: `{{ ((trigger.json | default({})).description | default(''))[:120] }}`,
+      },
+    }],
+  };
+}
+
 /** YAML de l'automatisation à coller dans Home Assistant. */
 export function automationYaml(hook) {
   return `alias: Lodgify Laundry · suivi des SMS Brevo

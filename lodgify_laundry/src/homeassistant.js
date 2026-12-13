@@ -30,6 +30,46 @@ async function ha(env, path, body, method = 'POST') {
   try { return text ? JSON.parse(text) : {}; } catch { return {}; }
 }
 
+/** Commande ponctuelle sur le WebSocket de Home Assistant (ex. cloud/status). */
+export function haWsCommand(env, type, payload = {}, { WebSocketImpl = globalThis.WebSocket, timeoutMs = 8000 } = {}) {
+  if (!haAvailable(env) || !WebSocketImpl) return Promise.reject(new Error('API Home Assistant indisponible'));
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocketImpl(`${base(env).replace(/^http/, 'ws')}/websocket`);
+    const done = (fn, v) => { clearTimeout(timer); try { ws.close(); } catch { /* déjà fermé */ } fn(v); };
+    const timer = setTimeout(() => done(reject, new Error(`Home Assistant ne répond pas (${type})`)), timeoutMs);
+    ws.addEventListener('message', (ev) => {
+      let msg;
+      try { msg = JSON.parse(ev.data); } catch { return; }
+      if (msg.type === 'auth_required') ws.send(JSON.stringify({ type: 'auth', access_token: env.SUPERVISOR_TOKEN }));
+      else if (msg.type === 'auth_ok') ws.send(JSON.stringify({ id: 1, type, ...payload }));
+      else if (msg.type === 'auth_invalid') done(reject, new Error('Home Assistant a refusé le jeton du module'));
+      else if (msg.type === 'result' && msg.id === 1) {
+        if (msg.success) done(resolve, msg.result);
+        else done(reject, new Error(`Home Assistant ${type} : ${msg.error?.message ?? 'refusé'}`));
+      }
+    });
+    ws.addEventListener('error', () => done(reject, new Error('WebSocket Home Assistant injoignable')));
+  });
+}
+
+/** Adresse externe de HA : accès à distance Nabu Casa s'il est actif, sinon l'URL externe configurée. */
+export async function haExternalBase(env, opts) {
+  try {
+    const st = await haWsCommand(env, 'cloud/status', {}, opts);
+    if (st?.logged_in && st?.remote_domain && st?.remote_enabled !== false) return { url: `https://${st.remote_domain}`, source: 'Nabu Casa' };
+  } catch { /* pas de cloud ou commande refusée */ }
+  try {
+    const c = await ha(env, '/config', undefined, 'GET');
+    if (/^https:\/\//.test(c?.external_url ?? '')) return { url: new URL(c.external_url).origin, source: 'URL externe de Home Assistant' };
+  } catch { /* ignoré */ }
+  return null;
+}
+
+/** Crée ou remplace une automatisation (éditeur d'automatisations de HA, rechargé par HA). */
+export async function haSaveAutomation(env, id, config) {
+  return ha(env, `/config/automation/config/${encodeURIComponent(id)}`, { id, ...config });
+}
+
 /** Services de notification disponibles (notify.mobile_app_…, notify.notify…). */
 export async function notifyServices(env) {
   const domains = await ha(env, '/services', undefined, 'GET');

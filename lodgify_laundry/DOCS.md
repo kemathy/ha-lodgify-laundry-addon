@@ -733,7 +733,13 @@ Dans **Réglages → Home Assistant** :
 ### Suivi des SMS en direct (Nabu Casa)
 
 L'API de statistiques de Brevo publie les événements des SMS avec du retard.
-Pour les voir en quelques secondes, **Configuration → Suivi des SMS en direct** :
+Pour les voir en quelques secondes, **Configuration → Suivi des SMS en direct →
+Configurer automatiquement** : le module lit l'adresse d'accès à distance
+(Nabu Casa) dans Home Assistant, crée l'automatisation « Lodgify Laundry · suivi
+des SMS Brevo », fait un essai de bout en bout et active le suivi.
+
+Si Home Assistant refuse la création de l'automatisation, la **configuration
+manuelle** reste possible :
 
 1. renseigne l'**adresse externe** de Home Assistant (Nabu Casa :
    `https://xxxxxxxx.ui.nabu.casa`) ;
