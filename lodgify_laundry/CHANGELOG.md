@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.6.1
+
+- Suivi des SMS : l’état Brevo (envoyé, accepté, délivré…) ne remontait pas toujours dans l’application alors qu’il était visible sur Brevo. La recherche essaie maintenant plusieurs formats de numéro sur la période de l’envoi, puis sans filtre de numéro, en retrouvant le SMS par son identifiant. Si rien n’est trouvé, le détail indique combien d’événements Brevo a renvoyés, pour diagnostiquer.
+
 ## 3.6.0
 
 - Nouvelle notification Home Assistant **« SMS envoyé »** (cochée par défaut) : à chaque SMS, quel qu’en soit le motif ou le destinataire (blanchisserie, rappel / changement / annulation de ménage, SMS manuel ou de test), avec le destinataire et le texte. Un SMS refusé par Brevo est notifié aussi (« ⚠️ SMS non envoyé »).

@@ -67,6 +67,7 @@ function fakeFetch(input, init = {}) {
     ] })));
   }
   if (url.pathname === '/v3/transactionalSMS/statistics/events') {
+    if (smsPhoneFilterBroken && url.searchParams.get('phoneNumber')) return Promise.resolve(new Response('{"events":[]}'));
     return Promise.resolve(new Response(JSON.stringify({ events: [
       { phoneNumber: '33600000000', event: 'sent', date: '2026-12-03T09:00:01Z', messageId: 7982308064527319 },
       { phoneNumber: '33600000000', event: 'delivered', date: '2026-12-03T09:00:05Z', messageId: 7982308064527319 },
@@ -79,6 +80,7 @@ function fakeFetch(input, init = {}) {
 }
 let brevoFail = false;
 let smsFail = false;
+let smsPhoneFilterBroken = false;
 let brevoDown = 0; // nombre de réponses 503 de Brevo avant de répondre normalement
 
 function makeEnv(cfg = config()) {
@@ -336,6 +338,20 @@ describe('SMS', () => {
     expect(mailPage).toContain('blanchisserie@exemple.fr');
     expect(mailPage).toContain('Accepté par Brevo');
     expect(mailPage).toContain('<b>Ouvert</b>');
+  });
+
+  it('suivi SMS : retrouve les événements même si le filtre par numéro de Brevo ne renvoie rien', async () => {
+    const e = makeEnv(smsCfg());
+    smsPhoneFilterBroken = true;
+    try {
+      await runScheduled(e, THURSDAY_9H);
+      const smsKey = [...e.STATE.data.keys()].find((k) => k.startsWith('log:') && JSON.parse(e.STATE.data.get(k)).channel === 'sms');
+      expect(JSON.parse(e.STATE.data.get(smsKey)).status).toMatchObject({ label: 'Délivré' });
+      const q = calls.filter((c) => c.url.pathname === '/v3/transactionalSMS/statistics/events').map((c) => c.url.searchParams);
+      expect(q.some((p) => !p.get('phoneNumber') && p.get('startDate'))).toBe(true);
+    } finally {
+      smsPhoneFilterBroken = false;
+    }
   });
 
   it('un SMS refusé ne fait pas échouer le passage ni renvoyer le mail', async () => {

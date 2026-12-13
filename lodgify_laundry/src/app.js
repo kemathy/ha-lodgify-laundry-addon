@@ -318,15 +318,44 @@ function deliveryStatus(events, table) {
  * Événements Brevo d'un envoi du journal (mail ou SMS), avec un état résumé.
  * Le résultat est mémorisé dans l'entrée du journal pour l'afficher sans rappeler Brevo.
  */
+/**
+ * Événements Brevo d'un SMS. Le filtre par numéro de l'API n'est pas fiable selon le
+ * format (« 336… », « 00336… ») : on essaie plusieurs requêtes sur la période de
+ * l'envoi, puis sans filtre de numéro, et on garde les événements de ce messageId.
+ */
+async function smsEvents(env, entry) {
+  const id = String(entry.messageId);
+  const digits = String(entry.trackPhone ?? entry.to?.[0] ?? '').replace(/\D/g, '').replace(/^00/, '');
+  const day = (d) => new Date(d).toISOString().slice(0, 10);
+  const startDate = day(new Date(entry.at).getTime() - 86400e3);
+  const endDate = day(Date.now() + 86400e3);
+  const base = `startDate=${startDate}&endDate=${endDate}&limit=100&sort=desc`;
+  const tries = [
+    digits ? `phoneNumber=${encodeURIComponent(digits)}&${base}` : null,
+    digits ? `phoneNumber=${encodeURIComponent(`00${digits}`)}&${base}` : null,
+    digits ? `phoneNumber=${encodeURIComponent(`+${digits}`)}&${base}` : null,
+    base, `${base}&offset=100`, `${base}&offset=200`,
+  ].filter(Boolean);
+  let seen = 0;
+  for (const q of tries) {
+    const data = await brevo(env, `/transactionalSMS/statistics/events?${q}`, null, 'GET');
+    const all = data?.events ?? [];
+    seen += all.length;
+    const mine = all.filter((e) => String(e.messageId) === id);
+    if (mine.length) return { events: mine, diag: '' };
+    if (!q.startsWith('phoneNumber') && all.length < 100) break; // plus rien à paginer
+  }
+  return { events: [], diag: `Brevo a renvoyé ${seen} événement${seen > 1 ? 's' : ''} SMS sur la période, aucun avec l’identifiant ${id}.` };
+}
+
 export async function deliveryEvents(env, key) {
   const entry = await env.STATE.get(key, 'json');
   if (!entry?.messageId) return { entry, events: [], status: null };
   const sms = entry.channel === 'sms';
   let events;
+  let diag = '';
   if (sms) {
-    const phone = String(entry.trackPhone ?? entry.to?.[0] ?? '').replace(/^\+/, '');
-    const data = await brevo(env, `/transactionalSMS/statistics/events?phoneNumber=${encodeURIComponent(phone)}&days=90&limit=100&sort=asc`, null, 'GET');
-    events = (data.events ?? []).filter((e) => String(e.messageId) === String(entry.messageId));
+    ({ events, diag } = await smsEvents(env, entry));
   } else {
     const data = await brevo(env, `/smtp/statistics/events?messageId=${encodeURIComponent(entry.messageId)}&days=90&limit=100&sort=asc`, null, 'GET');
     events = data.events ?? [];
@@ -347,7 +376,7 @@ export async function deliveryEvents(env, key) {
       expirationTtl: Math.max(60, Math.round((entry.ttl ?? LOG_TTL) - age)),
     }).catch(() => {});
   }
-  return { entry, events: list, status };
+  return { entry, events: list, status, diag };
 }
 
 /** Met à jour l'état des envois récents (3 jours) encore en cours, après chaque passage. */
