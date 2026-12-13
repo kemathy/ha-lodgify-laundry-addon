@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CONFIG_KEY, normalizeConfig } from '../src/config.js';
-import { handleIngress, handleNotificationAction, runPipeline, runScheduled } from '../src/app.js';
+import { handleIngress, handleNotificationAction, loadLog, runPipeline, runScheduled, saveHookEvents } from '../src/app.js';
+import { handleHookEvent, loadHook, saveHook } from '../src/brevoHook.js';
 import { parseAction } from '../src/homeassistant.js';
 import { config, property, site } from './fixtures.js';
 import { raw } from './helpers.js';
@@ -364,6 +365,49 @@ describe('SMS', () => {
     const html = await handleIngress(new Request(`http://ingress/journal/suivi?k=${encodeURIComponent(smsKey)}`), e, { user: 'Hôte' }).then((r) => r.text());
     expect(html).toContain('<b>Délivré</b>');
     expect(html).toContain('Retrouvé par numéro et heure');
+  });
+
+  it('suivi en direct (webhook) : SMS signé, événement vérifié, faux événements ignorés', async () => {
+    const e = makeEnv(smsCfg());
+    await saveHook(e, { baseUrl: 'https://exemple.ui.nabu.casa', enabled: true });
+    await runScheduled(e, THURSDAY_9H);
+    const body = JSON.parse(smsCalls()[0].init.body);
+    const u = new URL(body.webUrl);
+    const hook = await loadHook(e);
+    expect(u.origin).toBe('https://exemple.ui.nabu.casa');
+    expect(u.pathname).toBe(`/api/webhook/${hook.id}`);
+    const n = u.searchParams.get('n');
+    const k = u.searchParams.get('k');
+    const deps = { loadLog, saveStatus: saveHookEvents };
+    // Signature fausse, nonce inconnu, identifiant différent : ignorés
+    expect((await handleHookEvent(e, { n, k: '0'.repeat(64), msg_status: 'delivered' }, deps)).ok).toBe(false);
+    expect((await handleHookEvent(e, { n: 'a'.repeat(24), k, msg_status: 'delivered' }, deps)).ok).toBe(false);
+    expect((await handleHookEvent(e, { n, k, msg_status: 'delivered', messageId: '1111111111111111' }, deps)).reason).toBe('identifiant différent');
+    expect((await handleHookEvent(e, { n, k, msg_status: 'rm -rf' }, deps)).ok).toBe(false);
+    // Vrais événements
+    expect((await handleHookEvent(e, { n, k, msg_status: 'sent', messageId: '7982308064527319', ts_event: '1764752400' }, deps)).ok).toBe(true);
+    expect((await handleHookEvent(e, { n, k, msg_status: 'delivered', messageId: '7982308064527319', ts_event: '1764752405' }, deps)).ok).toBe(true);
+    const key = [...e.STATE.data.keys()].find((x) => x.startsWith('log:') && JSON.parse(e.STATE.data.get(x)).channel === 'sms');
+    const entry = JSON.parse(e.STATE.data.get(key));
+    expect(entry.status).toMatchObject({ label: 'Délivré' });
+    expect(entry.hookEvents.map((x) => x.event)).toEqual(['sent', 'delivered']);
+    expect(JSON.stringify(entry)).not.toContain(k); // la signature n'est pas gardée
+    const before = calls.length;
+    const html = await handleIngress(new Request(`http://ingress/journal/suivi?k=${encodeURIComponent(key)}`), e, { user: 'Hôte' }).then((r) => r.text());
+    expect(html).toContain('Reçu en direct de Brevo');
+    expect(calls.slice(before).some((c) => c.url.pathname.includes('statistics'))).toBe(false);
+  });
+
+  it('suivi en direct : désactivé, aucun webUrl n’est envoyé', async () => {
+    const e = makeEnv(smsCfg());
+    await saveHook(e, { baseUrl: 'https://exemple.ui.nabu.casa', enabled: false });
+    await runScheduled(e, THURSDAY_9H);
+    expect(JSON.parse(smsCalls()[0].init.body).webUrl).toBeUndefined();
+    const html = await handleIngress(new Request('http://ingress/configuration/suivi-sms'), e, { user: 'Hôte' }).then((r) => r.text());
+    expect(html).toContain('webhook_id: lodgify_laundry_');
+    expect(html).toContain('local_only: false');
+    const bad = await handleIngress(new Request('http://ingress/configuration/suivi-sms', { method: 'POST', body: new URLSearchParams({ action: 'url', baseUrl: 'http://exemple.fr/x' }) }), e, { user: 'Hôte' });
+    expect(decodeURIComponent(bad.headers.get('location'))).toContain('Adresse invalide');
   });
 
   it('un SMS refusé ne fait pas échouer le passage ni renvoyer le mail', async () => {

@@ -29,6 +29,20 @@ describe('Home Assistant', () => {
     expect(ws.closed).toBe(true);
   });
 
+  it('s’abonne aussi aux événements SMS relayés par le webhook et les distingue des boutons', async () => {
+    const got = [];
+    const sms = [];
+    listenActions({ SUPERVISOR_TOKEN: 'tok' }, (a) => got.push(a), { WebSocketImpl: FakeWS, onSmsEvent: (d) => sms.push(d) });
+    const ws = FakeWS.last;
+    ws.emit('message', { type: 'auth_ok' });
+    expect(ws.sent).toContainEqual({ id: 2, type: 'subscribe_events', event_type: 'lodgify_laundry_brevo_sms' });
+    ws.emit('message', { id: 2, type: 'event', event: { data: { n: 'x', msg_status: 'delivered' } } });
+    ws.emit('message', { id: 1, type: 'event', event: { data: { action: 'LL|ACK|0a1b2c3d' } } });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(sms).toEqual([{ n: 'x', msg_status: 'delivered' }]);
+    expect(got).toEqual([{ cmd: 'ACK', args: ['0a1b2c3d'] }]);
+  });
+
   it('ne fait rien sans jeton du Supervisor', () => {
     FakeWS.last = null;
     listenActions({}, () => {}, { WebSocketImpl: FakeWS });

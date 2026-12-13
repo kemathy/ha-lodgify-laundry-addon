@@ -730,6 +730,26 @@ Dans **Réglages → Home Assistant** :
    linge attendu aujourd'hui, passage en échec ;
 3. **Enregistrer**, puis **Envoyer une notification de test**.
 
+### Suivi des SMS en direct (Nabu Casa)
+
+L'API de statistiques de Brevo publie les événements des SMS avec du retard.
+Pour les voir en quelques secondes, **Configuration → Suivi des SMS en direct** :
+
+1. renseigne l'**adresse externe** de Home Assistant (Nabu Casa :
+   `https://xxxxxxxx.ui.nabu.casa`) ;
+2. crée une automatisation dans Home Assistant avec le **YAML affiché** (il
+   contient l'identifiant de webhook propre à ton installation) ;
+3. **Tester**, puis **Activer**.
+
+Chaque SMS demande alors à Brevo d'appeler ce webhook ; l'automatisation
+publie un événement `lodgify_laundry_brevo_sms` que le module lit.
+
+Sécurité : aucun port ouvert par le module ; le webhook ne fait que publier cet
+événement ; identifiant aléatoire et **signature à usage unique par SMS**
+(HMAC avec un secret qui reste dans le module) ; données filtrées (état,
+identifiant, heure) ; un événement non signé ou étranger est ignoré.
+**Régénérer** change identifiant et secret.
+
 Toucher une notification ouvre le panneau Blanchisserie. Avec **Boutons
 d'action**, l'application mobile propose aussi d'agir sans ouvrir l'interface :
 

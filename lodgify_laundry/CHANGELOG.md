@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.7.0
+
+- **Suivi des SMS en direct** (Configuration → Suivi des SMS en direct) : Brevo appelle un webhook de Home Assistant (Nabu Casa) à chaque étape d’un SMS ; une automatisation (YAML fourni) relaie un événement au module, qui met l’état à jour en quelques secondes au lieu d’attendre l’API de statistiques de Brevo. Bouton de test de bout en bout, activation après test réussi.
+- Sécurité : aucun port ouvert, identifiant de webhook aléatoire, signature HMAC à usage unique par SMS (secret gardé dans le module), données filtrées, événements non signés ou inconnus ignorés, identifiant et secret régénérables.
+
 ## 3.6.5
 
 - Suivi des SMS : l’API de Brevo publie les événements SMS avec du retard (ceux du jour n’y sont pas encore, alors que le site Brevo les montre). Le détail l’explique ; l’état se met à jour tout seul au passage horaire, pendant 3 jours.

@@ -3,8 +3,9 @@
 
 import { readFileSync } from 'node:fs';
 import { hostname } from 'node:os';
-import { handleNotificationAction } from './app.js';
+import { handleNotificationAction, loadLog, saveHookEvents } from './app.js';
 import { listenActions } from './homeassistant.js';
+import { handleHookEvent, markHookSeen } from './brevoHook.js';
 import { calendarServer, ingressServer, startScheduler } from './server.js';
 import { FileStore } from './store.js';
 
@@ -41,7 +42,14 @@ ingressServer(env, { calendarBase, calendarLan: Boolean(calendarUrl), allowAnyPe
 calendarServer(env).listen(8100, () => console.log(`Calendrier sur le port 8100 (${calendarBase})`));
 const stopScheduler = startScheduler(env);
 // Boutons touchés dans les notifications de l'application Home Assistant
-const stopActions = listenActions(env, (action) => handleNotificationAction(env, action));
+const stopActions = listenActions(env, (action) => handleNotificationAction(env, action), {
+  // Événements des SMS relayés par l'automatisation HA (webhook Brevo), vérifiés par le module
+  onSmsEvent: async (data) => {
+    const r = await handleHookEvent(env, data, { loadLog, saveStatus: saveHookEvents });
+    if (!r.ok) console.warn(`Suivi SMS : événement ignoré (${r.reason})`);
+    else await markHookSeen(env).catch(() => {});
+  },
+});
 if (env.SUPERVISOR_TOKEN) console.log('API Home Assistant disponible : notifications, événements et capteurs actifs');
 const stop = () => { stopScheduler(); stopActions(); };
 

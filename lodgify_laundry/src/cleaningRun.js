@@ -8,6 +8,7 @@ import {
   reminderHash, sendMinutes, smsFor,
 } from './cleaning.js';
 import { haAvailable, haEvent, haNotify, haState } from './homeassistant.js';
+import { smsHookParams } from './brevoHook.js';
 import { addDays, formatDay, todayIn } from './linen.js';
 
 const STAFF_KEY = 'cleaning:staff';
@@ -126,12 +127,13 @@ function smsState(rec, r, state, c) {
 async function sendSms(env, c, { to, text, staff, date, kind }) {
   if (!c.sender) throw new Error('expéditeur SMS non renseigné (Configuration → Ménage)');
   if (!to) throw new Error(c.mode === 'test' ? 'numéro du gérant non renseigné (Configuration → Ménage)' : `pas de numéro pour ${staff?.name ?? 'l’intervenant'}`);
-  const res = await brevo(env, '/transactionalSMS/sms', { sender: c.sender, recipient: to, content: text, type: 'transactional', tag: 'menage' });
+  const hookP = await smsHookParams(env);
+  const res = await brevo(env, '/transactionalSMS/sms', { sender: c.sender, recipient: to, content: text, type: 'transactional', tag: 'menage', ...hookP.body });
   const messageId = res?.messageId != null ? String(res.messageId) : null;
   const logKey = await logSent(env, {
     kind: `menage-${kind}`, channel: 'sms', to: [maskPhone(to)], toName: staff?.name ? `${staff.name}${c.mode === 'test' && kind !== 'test' ? ' (rodage : vers toi)' : ''}` : undefined, trackPhone: to, staffId: staff?.id ?? null,
     subject: `${{ reminder: 'Rappel', change: 'Changement', cancel: 'Annulation', test: 'Test' }[kind] ?? 'SMS'} ménage${date ? ` du ${formatDay(date)}` : ''}${c.mode === 'test' && kind !== 'test' ? ' (rodage)' : ''}`,
-    text, messageId, reference: res?.reference ?? null, smsCount: res?.smsCount ?? null, remainingCredits: res?.remainingCredits ?? null, ttl: SMS_TTL,
+    text, messageId, reference: res?.reference ?? null, ...hookP.log, smsCount: res?.smsCount ?? null, remainingCredits: res?.remainingCredits ?? null, ttl: SMS_TTL,
   }).catch(() => null);
   return { messageId, logKey };
 }

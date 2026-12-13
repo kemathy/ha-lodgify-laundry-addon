@@ -48,6 +48,7 @@ import {
 } from './app.js';
 import { clearCalendarCache, createToken, listTokens, revokeToken } from './calendar.js';
 import { cleaningRoute } from './uiCleaning.js';
+import { hookRoute } from './uiHook.js';
 import { dayEvents as agendaEvents, dayHtml as agendaDay, dayKinds } from './agenda.js';
 import { loadManualSms, smsLink, smsRoute } from './uiSms.js';
 import { cleaningView } from './cleaningRun.js';
@@ -2085,6 +2086,10 @@ async function handleUiRoute(request, env, _workerCtx, baseCtx) {
   }
   if (ctx.url.pathname.startsWith('/menage') || ctx.url.pathname === '/configuration/menage') {
     const res = await cleaningRoute(env, ctx, route, form);
+    if (res) return res;
+  }
+  if (ctx.url.pathname === '/configuration/suivi-sms') {
+    const res = await hookRoute(env, ctx, route, form);
     if (res) return res;
   }
   switch (route) {

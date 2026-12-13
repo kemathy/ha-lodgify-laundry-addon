@@ -12,6 +12,7 @@ import { calendarResponse, clearCalendarCache } from './calendar.js';
 import { loadConfig, saveConfig, siteProperties } from './config.js';
 import { addDays, formatDay, hourIn, isLaundryDay, laundryDaysAfter, normalizeBooking, todayIn } from './linen.js';
 import { afterRun, haNotify, notifyRunFailed } from './homeassistant.js';
+import { smsHookParams } from './brevoHook.js';
 import { duePickups, isNeedWarning, needLines, pickupOverride, planSite, renderPickupCancellation, renderPickups } from './planning.js';
 import { handleUi } from './ui.js';
 
@@ -324,6 +325,8 @@ function deliveryStatus(events, table) {
  * l'envoi, puis sans filtre de numéro, et on garde les événements de ce messageId.
  */
 async function smsEvents(env, entry) {
+  // Événements reçus en direct par le webhook : rien à demander à l'API (en retard)
+  if (entry.hookEvents?.length) return { events: entry.hookEvents, diag: 'Reçu en direct de Brevo.' };
   const ids = new Set([entry.messageId, entry.reference].filter((x) => x != null && x !== '').map(String));
   // Identifiants numériques longs : Brevo peut les arrondir (nombre JSON) → on compare aussi le début
   const near = (a, b) => /^\d{14,}$/.test(a) && /^\d{14,}$/.test(b) && a.length === b.length && a.slice(0, 13) === b.slice(0, 13);
@@ -403,6 +406,18 @@ export async function deliveryEvents(env, key) {
   return { entry, events: list, status, diag };
 }
 
+/** Enregistre les événements d'un SMS reçus par le webhook (voir brevoHook.js). */
+export async function saveHookEvents(env, entry, hookEvents) {
+  const { key, ...rest } = entry;
+  const list = hookEvents.map((e) => ({ ...e, tone: (SMS_EVENTS[e.event] ?? ['neutral'])[0], label: (SMS_EVENTS[e.event] ?? [null, e.event])[1] }));
+  const status = deliveryStatus(list, SMS_EVENTS);
+  const age = (Date.now() - new Date(rest.at)) / 1000;
+  await env.STATE.put(key, JSON.stringify({ ...rest, hookEvents, ...(status ? { status, statusFinal: FINAL_SMS.has(status.event) } : {}), checkedAt: new Date().toISOString() }), {
+    expirationTtl: Math.max(60, Math.round((rest.ttl ?? LOG_TTL) - age)),
+  });
+  return status;
+}
+
 /** Met à jour l'état des envois récents (3 jours) encore en cours, après chaque passage. */
 export async function refreshDeliveries(env, { max = 10, filter = () => true, minAgeMs = 0 } = {}) {
   const log = await loadLog(env, 40);
@@ -436,13 +451,15 @@ async function notifyLaundry(env, general, site, msg, kind) {
     // faire échouer le passage, sinon le mail serait renvoyé à chaque passage.
     const meta = { kind: `${kind}-sms`, channel: 'sms', siteId: site.id, siteName: site.name, to: [site.laundry.smsTo], toName: `Blanchisserie · ${site.name}`, text: msg.sms };
     try {
+      const hookP = await smsHookParams(env);
       const res = await brevo(env, '/transactionalSMS/sms', {
         sender: site.laundry.smsSender,
         recipient: site.laundry.smsTo,
         content: msg.sms,
         type: 'transactional',
+        ...hookP.body,
       });
-      await logSent(env, { ...meta, subject: { annonce: 'SMS · annonce du ramassage', correctif: 'SMS · correctif du ramassage', annulation: 'SMS · annulation du ramassage' }[kind] ?? 'SMS envoyé', messageId: res?.messageId != null ? String(res.messageId) : null, reference: res?.reference ?? null,
+      await logSent(env, { ...meta, subject: { annonce: 'SMS · annonce du ramassage', correctif: 'SMS · correctif du ramassage', annulation: 'SMS · annulation du ramassage' }[kind] ?? 'SMS envoyé', messageId: res?.messageId != null ? String(res.messageId) : null, reference: res?.reference ?? null, ...hookP.log,
         smsCount: res?.smsCount ?? null, remainingCredits: res?.remainingCredits ?? null }).catch(() => {});
     } catch (err) {
       console.error('SMS non envoyé :', err.message);

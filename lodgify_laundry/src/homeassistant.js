@@ -255,7 +255,7 @@ export function parseAction(action) {
  * Écoute les boutons touchés dans l'application mobile (WebSocket de Home Assistant).
  * Reconnexion automatique. Renvoie une fonction d'arrêt.
  */
-export function listenActions(env, handler, { WebSocketImpl = globalThis.WebSocket } = {}) {
+export function listenActions(env, handler, { WebSocketImpl = globalThis.WebSocket, onSmsEvent = null } = {}) {
   if (!haAvailable(env) || !WebSocketImpl) return () => {};
   let ws = null;
   let stopped = false;
@@ -267,8 +267,12 @@ export function listenActions(env, handler, { WebSocketImpl = globalThis.WebSock
       let msg;
       try { msg = JSON.parse(ev.data); } catch { return; }
       if (msg.type === 'auth_required') ws.send(JSON.stringify({ type: 'auth', access_token: env.SUPERVISOR_TOKEN }));
-      else if (msg.type === 'auth_ok') ws.send(JSON.stringify({ id: 1, type: 'subscribe_events', event_type: 'mobile_app_notification_action' }));
-      else if (msg.type === 'event') {
+      else if (msg.type === 'auth_ok') {
+        ws.send(JSON.stringify({ id: 1, type: 'subscribe_events', event_type: 'mobile_app_notification_action' }));
+        if (onSmsEvent) ws.send(JSON.stringify({ id: 2, type: 'subscribe_events', event_type: 'lodgify_laundry_brevo_sms' }));
+      } else if (msg.type === 'event' && msg.id === 2 && onSmsEvent) {
+        try { await onSmsEvent(msg.event?.data ?? {}); } catch (err) { console.error('Suivi SMS (webhook) en échec :', err.message); }
+      } else if (msg.type === 'event') {
         const parsed = parseAction(msg.event?.data?.action);
         if (parsed) {
           try { await handler(parsed); } catch (err) { console.error('Action de notification en échec :', err.message); }

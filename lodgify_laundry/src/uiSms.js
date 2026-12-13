@@ -2,6 +2,7 @@
 // pour le ménage, la blanchisserie ou un message libre. L'envoi est tracé dans le Journal
 // (historique 12 mois) et apparaît dans le Planning, Aujourd'hui et l'onglet Ménage.
 
+import { smsHookParams } from './brevoHook.js';
 import { brevo, brevoErrorText, loadState, logSent } from './app.js';
 import { displayPhone, maskPhone, normPhone, smsFor, toSmsAscii } from './cleaning.js';
 import { cleaningView } from './cleaningRun.js';
@@ -190,14 +191,15 @@ async function postSend(env, ctx, form) {
   const site = state.config.sites.find((s) => s.id === subject.siteId);
   const sender = (subject.type === 'blanchisserie' ? site?.laundry.smsSender : '') || state.config.cleaning.sender || site?.laundry.smsSender || '';
   try {
-    const res = await brevo(env, '/transactionalSMS/sms', { sender, recipient: phone, content: text, type: 'transactional', tag: 'manuel' });
+    const hookP = await smsHookParams(env);
+    const res = await brevo(env, '/transactionalSMS/sms', { sender, recipient: phone, content: text, type: 'transactional', tag: 'manuel', ...hookP.body });
     const messageId = res?.messageId != null ? String(res.messageId) : null;
     const at = new Date().toISOString();
     const overridden = Boolean(dest.phone && dest.phone !== phone);
     const logKey = await logSent(env, {
       kind: 'sms-manuel', channel: 'sms', toName: dest.name, to: [`${dest.name} · ${maskPhone(phone)}${overridden ? ' (numéro modifié pour cet envoi)' : ''}`], trackPhone: phone,
       staffId: dest.id.startsWith('s:') ? dest.id.slice(2) : null, siteId: subject.siteId, siteName: site?.name ?? '',
-      subject: `SMS manuel · ${subject.label}`, text, messageId, reference: res?.reference ?? null, smsCount: res?.smsCount ?? null, remainingCredits: res?.remainingCredits ?? null, by: ctx.user, ttl: TTL,
+      subject: `SMS manuel · ${subject.label}`, text, messageId, reference: res?.reference ?? null, ...hookP.log, smsCount: res?.smsCount ?? null, remainingCredits: res?.remainingCredits ?? null, by: ctx.user, ttl: TTL,
     });
     await env.STATE.put(`${MANUAL_PREFIX}${subject.date}:${Date.now().toString(36)}`, JSON.stringify({
       at, date: subject.date, type: subject.type, siteId: subject.siteId, subject: subject.label, ref: subject.id,
