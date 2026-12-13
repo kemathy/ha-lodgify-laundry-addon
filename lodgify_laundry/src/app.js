@@ -326,10 +326,10 @@ function deliveryStatus(events, table) {
 async function smsEvents(env, entry) {
   const id = String(entry.messageId);
   const digits = String(entry.trackPhone ?? entry.to?.[0] ?? '').replace(/\D/g, '').replace(/^00/, '');
-  const day = (d) => new Date(d).toISOString().slice(0, 10);
-  const startDate = day(new Date(entry.at).getTime() - 86400e3);
-  const endDate = day(Date.now() + 86400e3);
-  const base = `startDate=${startDate}&endDate=${endDate}&limit=100&sort=desc`;
+  // « days » (jours passés, aujourd'hui compris) plutôt que startDate/endDate : Brevo refuse
+  // une date de fin postérieure à sa date du jour, et son fuseau n'est pas connu.
+  const days = Math.min(90, Math.max(2, Math.ceil((Date.now() - new Date(entry.at)) / 86400e3) + 2));
+  const base = `days=${days}&limit=100&sort=desc`;
   const tries = [
     digits ? `phoneNumber=${encodeURIComponent(digits)}&${base}` : null,
     digits ? `phoneNumber=${encodeURIComponent(`00${digits}`)}&${base}` : null,
@@ -337,14 +337,24 @@ async function smsEvents(env, entry) {
     base, `${base}&offset=100`, `${base}&offset=200`,
   ].filter(Boolean);
   let seen = 0;
+  let lastErr = null;
+  let ok = 0;
   for (const q of tries) {
-    const data = await brevo(env, `/transactionalSMS/statistics/events?${q}`, null, 'GET');
+    let data;
+    try {
+      data = await brevo(env, `/transactionalSMS/statistics/events?${q}`, null, 'GET');
+      ok += 1;
+    } catch (err) {
+      lastErr = err;
+      continue;
+    }
     const all = data?.events ?? [];
     seen += all.length;
     const mine = all.filter((e) => String(e.messageId) === id);
     if (mine.length) return { events: mine, diag: '' };
     if (!q.startsWith('phoneNumber') && all.length < 100) break; // plus rien à paginer
   }
+  if (!ok && lastErr) throw lastErr;
   return { events: [], diag: `Brevo a renvoyé ${seen} événement${seen > 1 ? 's' : ''} SMS sur la période, aucun avec l’identifiant ${id}.` };
 }
 
