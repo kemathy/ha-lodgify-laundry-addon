@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.6.5
+
+- Suivi des SMS : l’API de Brevo publie les événements SMS avec du retard (ceux du jour n’y sont pas encore, alors que le site Brevo les montre). Le détail l’explique ; l’état se met à jour tout seul au passage horaire, pendant 3 jours.
+
 ## 3.6.4
 
 - Suivi des SMS : avec « days », Brevo ne renvoyait pas les événements du jour (le plus récent datait de la veille). La recherche utilise une période explicite jusqu’à aujourd’hui (date UTC, que Brevo accepte), puis « days » en secours. Le diagnostic indique la date de l’événement le plus récent reçu.

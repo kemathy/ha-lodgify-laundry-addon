@@ -369,7 +369,7 @@ async function smsEvents(env, entry) {
   if (byPhone.length && msgIds.size === 1) return { events: byPhone, diag: `Retrouvé par numéro et heure (identifiant Brevo de l’événement : ${[...msgIds][0]}).` };
   const latest = [...seen.values()].map((e) => String(e.date)).sort().at(-1);
   const sample = [...seen.values()].slice(0, 3).map((e) => `${e.event} ${String(e.date).slice(0, 16)} · id ${e.messageId} · …${norm(e.phoneNumber).slice(-2)}`).join(' ; ');
-  return { events: [], diag: `Brevo a renvoyé ${seen.size} événement${seen.size > 1 ? 's' : ''} SMS sur la période, aucun avec l’identifiant ${[...ids].join(' / ')}${latest ? ` (le plus récent date du ${latest.slice(0, 16).replace('T', ' à ')} UTC : Brevo n’a peut-être pas encore publié cet envoi)` : ''}.${sample ? ` Exemples : ${sample}.` : ''}` };
+  return { events: [], diag: `Brevo a renvoyé ${seen.size} événement${seen.size > 1 ? 's' : ''} SMS sur la période, aucun avec l’identifiant ${[...ids].join(' / ')}${latest ? ` (le plus récent date du ${latest.slice(0, 16).replace('T', ' à ')} UTC)` : ''}.${sample ? ` Exemples : ${sample}.` : ''}` };
 }
 
 export async function deliveryEvents(env, key) {

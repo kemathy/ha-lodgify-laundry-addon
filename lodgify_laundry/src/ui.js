@@ -1972,7 +1972,7 @@ async function pageDelivery(env, ctx) {
   const timeline = (list) => `<ol class="dl-tl">${list.map((e) => `<li class="t-${e.tone}"><b>${esc(e.label)}</b><span class="mut small">${esc(dt(e.date, tz))}</span>${e.reason ? `<span class="small">${esc(e.reason)}</span>` : ''}${e.reply ? `<span class="small">« ${esc(e.reply)} »</span>` : ''}</li>`).join('')}</ol>`;
   const body = events.length
     ? [...byWho].map(([who, list]) => `${byWho.size > 1 || who ? `<h3 style="margin:14px 0 4px">${esc(who || 'Destinataire')}</h3>` : ''}${timeline(list)}`).join('')
-    : `<p class="mut">${error ? '' : `Brevo n’a encore rien remonté pour cet envoi. Les événements apparaissent en général en quelques secondes${sms ? '' : ' (l’ouverture, seulement quand le destinataire ouvre le mail et que son logiciel charge les images)'}.`}</p>`;
+    : `<p class="mut">${error ? '' : (sms ? 'Brevo n’a pas encore publié les événements de ce SMS. Son API les rend disponibles avec du retard (souvent le lendemain), alors que son site les affiche tout de suite : l’état se mettra à jour tout seul, l’application revérifie chaque heure pendant 3 jours.' : 'Brevo n’a encore rien remonté pour cet envoi. Les événements apparaissent en général en quelques secondes (l’ouverture, seulement quand le destinataire ouvre le mail et que son logiciel charge les images).')}</p>`;
   const diagHtml = diag ? `<p class="mut small">${esc(diag)}</p>` : '';
   return page(ctx, 'Suivi de l’envoi', `<h1>${sms ? 'SMS' : 'Mail'} du ${esc(dt(entry.at, tz))}</h1>
     <p class="sub">${esc((entry.to || []).join(', '))}${status ? ` · ${chip(status.tone, status.tone === 'ok' ? 'check' : status.tone === 'bad' ? 'alert' : 'clock', status.label)}` : ''}</p>
