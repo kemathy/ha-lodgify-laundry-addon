@@ -378,9 +378,13 @@ L'onglet **Linge** a trois volets : **Stock**, **Lots** et **Statistiques**.
 enlever** (prochains ramassages) et **revenus** (60 derniers jours). Pour
 chaque lot : date d'enlèvement, date de retour prévue, séjours concernés
 (nom, dates, voyageurs, lits) et un **commentaire** libre (taches, facture…).
-Quand la blanchisserie te dit qu'elle a déposé le linge : **Reçu aujourd'hui**
-ou **Reçu un autre jour…** (date réelle). Sans indication, le lot est compté
-revenu à sa date prévue ; **Pas reçu…** fixe une nouvelle date attendue.
+Tout se fait par le menu **⋯** de chaque lot (ou en touchant le lot) :
+**Enlèvement réalisé** / **Enlevé un autre jour…** (le jour venu, une fois
+annoncé), **Reçu aujourd'hui** / **Reçu un autre jour…** quand la
+blanchisserie a déposé, **Pas reçu…** (nouvelle date attendue), **Revenir à la
+date prévue**, **SMS…** et **Commentaire…**. Sans clic, l'enlèvement est
+considéré comme fait à sa date et le retour comme reçu à sa date prévue
+(« non confirmé »).
 
 **Statistiques** : enlèvements par mois (12 mois), durée de traitement
 (moyenne, médiane, extrêmes, en jours calendaires de l'enlèvement au retour),

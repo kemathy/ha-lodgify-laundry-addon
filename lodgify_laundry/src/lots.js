@@ -34,6 +34,7 @@ function summary(plan, r) {
     receivedOn: r.receivedOn ?? null,
     status: r.status,
     manual: Boolean(r.returnedAt),
+    pickedUpOn: r.pickedUpOn ?? null,
     stays: (r.stays ?? []).slice(0, 12).map((s) => ({ name: s.guestName ?? null, arrival: s.arrival ?? null, departure: s.departure ?? null, property: s.propertyName ?? null })),
   };
 }
@@ -105,7 +106,7 @@ export function lotStats(archive, { today, months = 12, siteId = null } = {}) {
     x.setUTCMonth(d.getUTCMonth() - i);
     monthKeys.push(x.toISOString().slice(0, 7));
   }
-  const durOf = (l) => (l.receivedOn ? days(l.date, l.receivedOn) : null);
+  const durOf = (l) => (l.receivedOn ? days(l.pickedUpOn ?? l.date, l.receivedOn) : null);
   const perMonth = monthKeys.map((m) => {
     const list = lots.filter((l) => l.date.startsWith(m));
     const done = list.filter((l) => l.receivedOn && l.receivedOn <= today);

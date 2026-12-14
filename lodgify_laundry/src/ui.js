@@ -22,6 +22,7 @@ import {
 } from './config.js';
 import {
   LAST_RUN_KEY,
+  setPickupDone,
   setReturnStatus,
   ackAlert,
   alertId,
@@ -50,7 +51,7 @@ import { clearCalendarCache, createToken, listTokens, revokeToken } from './cale
 import { cleaningRoute } from './uiCleaning.js';
 import { hookRoute } from './uiHook.js';
 import { archiveLots, loadArchive, loadNotes, lotStats, saveNote } from './lots.js';
-import { dayEvents as agendaEvents, dayHtml as agendaDay, dayKinds } from './agenda.js';
+import { menu as agendaMenu, dayEvents as agendaEvents, dayHtml as agendaDay, dayKinds } from './agenda.js';
 import { loadManualSms, smsLink, smsRoute } from './uiSms.js';
 import { cleaningView } from './cleaningRun.js';
 import { CONFIG_NAV, chip, icon, layout, pickupChip, pickupState, sparkSvg } from './uikit.js';
@@ -1695,24 +1696,28 @@ function lotsHtml(state, plans, start, end, pendingSet, items, { notes = {}, bac
   };
   const stays = (list, multi) => (list.length ? `<ul class="lot-stays">${list.map((s) => stayLine(s, multi)).join('')}</ul>` : '');
   const qs = (sid, date) => `site=${encodeURIComponent(sid)}&date=${encodeURIComponent(date)}&back=${encodeURIComponent(back)}`;
-  const notReceived = (sid, date, min) => `<details class="lot-nr"><summary class="btn small">${icon('clock', 16)}Pas reçu…</summary>
-    <form method="post" action="/retour?${qs(sid, date)}" class="row"><input type="hidden" name="mode" value="reporter"><input type="hidden" name="to" value="custom">
-      <label class="small mut" style="margin:0">Nouvelle date attendue</label><input type="date" name="custom" required min="${esc(min)}" value="${esc(addDays(today, 1))}" style="width:auto">
-      <button class="small primary">${icon('check', 16)}Enregistrer</button></form></details>`;
-  const received = (sid, date, label = 'Reçu aujourd’hui') => `<form method="post" action="/retour?${qs(sid, date)}"><input type="hidden" name="mode" value="revenu"><input type="hidden" name="date" value="${esc(today)}"><button class="small">${icon('check', 16)}${esc(label)}</button></form>
-    <details class="lot-nr"><summary class="btn small ghost">${icon('calendar', 16)}Reçu un autre jour…</summary>
-    <form method="post" action="/retour?${qs(sid, date)}" class="row"><input type="hidden" name="mode" value="revenu">
-      <label class="small mut" style="margin:0">Date de retour</label><input type="date" name="date" required min="${esc(date)}" max="${esc(today)}" value="${esc(addDays(today, -1) < date ? date : addDays(today, -1))}" style="width:auto">
-      <button class="small primary">${icon('check', 16)}Enregistrer</button></form></details>`;
-  const noteBlock = (sid, date) => {
-    const n = notes[`${sid}:${date}`];
-    return `${n ? `<div class="lot-note">${icon('pencil', 14)}<span>${esc(n.text)}</span></div>` : ''}<details class="lot-nr"><summary class="btn small ghost">${icon('pencil', 16)}${n ? 'Modifier le commentaire' : 'Commentaire…'}</summary>
-    <form method="post" action="/lot/note?${qs(sid, date)}"><textarea name="text" rows="3" maxlength="1000" placeholder="Ex. : 2 draps tachés, livré par l’arrière, facture n°…">${esc(n?.text ?? '')}</textarea>
-      <div class="row" style="margin-top:6px"><button class="small primary">${icon('check', 16)}Enregistrer</button>${n ? '<button class="small ghost" name="text" value="">Effacer</button>' : ''}</div></form></details>`;
+  const lotHref = (sid, date, anchor = '') => `/lot?site=${encodeURIComponent(sid)}&date=${encodeURIComponent(date)}&back=${encodeURIComponent(back)}${anchor ? `#${anchor}` : ''}`;
+  const noteLine = (sid, date) => { const n = notes[`${sid}:${date}`]; return n ? `<div class="lot-note">${icon('pencil', 14)}<span>${esc(n.text)}</span></div>` : ''; };
+  const pickupLine = (reg, date) => {
+    if (!reg || date > today) return '';
+    return reg.pickedUpOn
+      ? `<div class="lot-ret">${icon('check', 14)}Enlèvement confirmé${reg.pickedUpOn !== date ? ` le <b>${esc(formatDay(reg.pickedUpOn))}</b>` : ''}</div>`
+      : `<div class="lot-ret mut">${icon('truck', 14)}Enlèvement considéré comme fait${date === today ? ' aujourd’hui' : ''} (non confirmé)</div>`;
   };
-  const reset = (sid, date) => `<form method="post" action="/retour?${qs(sid, date)}"><input type="hidden" name="mode" value="annuler"><button class="small ghost">${icon('undo', 16)}Date prévue</button></form>`;
-  const card = (title, chipHtml, href, body, actions = '') => `<div class="lot">
-      <div class="lh"><a href="${href}" data-drawer><b>${title}</b></a>${chipHtml}</div>${body}${actions ? `<div class="row lot-acts">${actions}</div>` : ''}</div>`;
+  // Entrées du menu ⋯ communes
+  const pickupItems = (sid, date, reg) => {
+    if (!reg || date > today) return [];
+    return reg.pickedUpOn
+      ? [{ label: 'Annuler la confirmation d’enlèvement', icon: 'undo', post: `/lot/enleve?${qs(sid, date)}`, fields: [['mode', 'annuler']] }]
+      : [{ label: 'Enlèvement réalisé', icon: 'truck', post: `/lot/enleve?${qs(sid, date)}`, fields: [['mode', 'ok'], ['date', date]] },
+        { label: 'Enlevé un autre jour…', icon: 'calendar', href: lotHref(sid, date, 'enlevement'), drawer: true }];
+  };
+  const tailItems = (sid, date, smsSubject, n) => [
+    { label: 'SMS…', icon: 'send', href: smsLink(smsSubject, back) },
+    { label: n ? 'Modifier le commentaire…' : 'Commentaire…', icon: 'pencil', href: lotHref(sid, date, 'note'), drawer: true },
+  ];
+  const card = (title, chipHtml, href, body, items) => `<div class="lot">
+      <div class="lh"><a href="${href}" data-drawer><b>${title}</b></a><span class="row" style="gap:4px;flex-wrap:nowrap">${chipHtml}${agendaMenu(title.replace(/<[^>]+>/g, ''), items)}</span></div>${body}</div>`;
 
   const atLaundry = [];
   const upcoming = [];
@@ -1721,30 +1726,41 @@ function lotsHtml(state, plans, start, end, pendingSet, items, { notes = {}, bac
     const sid = plan.site.id;
     const prefix = multiSite ? `${esc(plan.site.name)} · ` : '';
     for (const r of plan.history ?? []) {
-      const title = `${prefix}Enlevé le ${esc(dmy(r.date))}`;
-      const body = stays(r.stays ?? [], plan.multi);
+      const title = `${prefix}Enlevé le ${esc(dmy(r.pickedUpOn ?? r.date))}`;
+      const n = notes[`${sid}:${r.date}`];
+      const body = stays(r.stays ?? [], plan.multi) + pickupLine(r, r.date);
+      const retItems = (r.returnedAt
+        ? [{ label: 'Reçu un autre jour…', icon: 'calendar', href: lotHref(sid, r.date, 'retour'), drawer: true },
+          { label: 'Revenir à la date prévue', icon: 'undo', post: `/retour?${qs(sid, r.date)}`, fields: [['mode', 'annuler']] }]
+        : [{ label: 'Reçu aujourd’hui', icon: 'check', post: `/retour?${qs(sid, r.date)}`, fields: [['mode', 'revenu'], ['date', today]] },
+          { label: 'Reçu un autre jour…', icon: 'calendar', href: lotHref(sid, r.date, 'retour'), drawer: true },
+          { label: 'Pas reçu…', icon: 'clock', href: lotHref(sid, r.date, 'retour'), drawer: true },
+          ...(r.returnDelayTo ? [{ label: 'Revenir à la date prévue', icon: 'undo', post: `/retour?${qs(sid, r.date)}`, fields: [['mode', 'annuler']] }] : [])]);
+      const items = [...pickupItems(sid, r.date, r), ...retItems, ...tailItems(sid, r.date, `r:${sid}:${r.date}`, n)];
       if (r.status === 'awaiting' || r.status === 'delayed') {
         const delayed = r.status === 'delayed';
-        const info = `<div class="lot-ret">${icon('undo', 14)}Retour ${delayed ? 'reporté au' : 'prévu le'} <b>${esc(formatDay(r.expectedReturn))}</b></div><div class="mut small" style="margin:2px 0 0 20px">Compté comme reçu ce jour-là, sauf si tu indiques le contraire.</div>`;
-        atLaundry.push({ sort: r.expectedReturn, html: card(title, delayed ? chip('warn', 'clock', 'reporté', '', 'reporté') : chip('info', 'truck', 'à la blanchisserie', '', 'en cours'), returnHref(sid, r.date), body + info,
-          received(sid, r.date) + notReceived(sid, r.date, today) + (delayed ? reset(sid, r.date) : '') + `<a class="btn small ghost" href="${smsLink(`r:${sid}:${r.date}`, back)}">${icon('send', 16)}SMS…</a>` + noteBlock(sid, r.date)) });
+        const info = `<div class="lot-ret">${icon('undo', 14)}Retour ${delayed ? 'reporté au' : 'prévu le'} <b>${esc(formatDay(r.expectedReturn))}</b> <span class="mut">(compté comme reçu ce jour-là sans indication contraire)</span></div>`;
+        atLaundry.push({ sort: r.expectedReturn, html: card(title, delayed ? chip('warn', 'clock', 'reporté', '', 'reporté') : chip('info', 'truck', 'à la blanchisserie', '', 'en cours'), lotHref(sid, r.date), body + info + noteLine(sid, r.date), items) });
       } else if (r.date >= addDays(today, -doneDays)) {
         const auto = r.status === 'auto';
-        const dur = r.receivedOn ? Math.round((Date.parse(r.receivedOn) - Date.parse(r.date)) / 86400000) : null;
-        const info = `<div class="lot-ret">${icon('check', 14)}${auto ? `Reçu le <b>${esc(formatDay(r.receivedOn))}</b> (date prévue, acceptée d’office)` : `Reçu le <b>${esc(formatDay(r.receivedOn))}</b> (indiqué à la main)`}${dur != null ? ` · ${dur} j de traitement` : ''}</div>`;
-        done.push({ sort: r.receivedOn ?? r.date, html: card(title, chip('ok', 'check', 'reçu', '', 'reçu'), returnHref(sid, r.date), body + info,
-          (auto ? received(sid, r.date, 'Confirmer : reçu aujourd’hui').replace(/^[\s\S]*?<\/form>\s*/, '') + notReceived(sid, r.date, today) : reset(sid, r.date)) + noteBlock(sid, r.date)) });
+        const dur = r.receivedOn ? Math.round((Date.parse(r.receivedOn) - Date.parse(r.pickedUpOn ?? r.date)) / 86400000) : null;
+        const info = `<div class="lot-ret">${icon('check', 14)}Reçu le <b>${esc(formatDay(r.receivedOn))}</b> ${auto ? '<span class="mut">(date prévue, non confirmé)</span>' : '(confirmé)'}${dur != null ? ` · ${dur} j de traitement` : ''}</div>`;
+        done.push({ sort: r.receivedOn ?? r.date, html: card(title, chip('ok', 'check', 'reçu', '', 'reçu'), lotHref(sid, r.date), body + info + noteLine(sid, r.date), items) });
       }
     }
     for (const p of plan.pickups) {
       if (!p.departures.length || !p.anchor || p.date < today || p.date >= end) continue;
       const st = pickupState(p, today, { pending: pendingSet.has(`${sid}:${p.date}`) });
+      const reg = state.registry?.get(regKey(sid, p.date)) ?? null;
+      const n = notes[`${sid}:${p.date}`];
       const ret = p.returnBy ? `Retour prévu au plus tard le <b>${esc(formatDay(p.returnBy))}</b>` : p.returnMode === 'none' ? 'Pas de date de retour demandée' : `Retour sans urgence, attendu vers le <b>${esc(formatDay(p.expectedReturn))}</b>`;
       const why = p.need ? `<details class="why"><summary>${icon('help', 14)}Pourquoi cette date ?</summary><ul>${needLines(p, { multi: plan.multi }).map((l) => `<li>${esc(l)}</li>`).join('')}</ul></details>` : '';
-      const body = stays(p.departures, plan.multi) + `<div class="lot-ret">${icon('undo', 14)}${ret}</div>${why}`
-        + (p.warnings.length ? `<div class="lm bad-t">${icon('alert', 14)}<span>${p.warnings.length > 1 ? `${p.warnings.length} alertes : ` : ''}${esc(p.warnings[0])}</span></div>` : '');
-      upcoming.push({ sort: p.date, html: card(`${prefix}Enlèvement le ${esc(dmy(p.date))}`, chip(st.tone, st.icon, st.label, '', SHORT_STATE[st.label] ?? `annonce le ${dm(p.notifyBy)}`), pickupHref(sid, p.anchor), body,
-        `<a class="btn small ghost" href="${smsLink(`p:${sid}:${p.anchor}`, back)}">${icon('send', 16)}SMS…</a>` + noteBlock(sid, p.date)) });
+      const body = stays(p.departures, plan.multi) + pickupLine(reg, p.date) + `<div class="lot-ret">${icon('undo', 14)}${ret}</div>${why}`
+        + (p.warnings.length ? `<div class="lm bad-t">${icon('alert', 14)}<span>${p.warnings.length > 1 ? `${p.warnings.length} alertes : ` : ''}${esc(p.warnings[0])}</span></div>` : '') + noteLine(sid, p.date);
+      const items = [...pickupItems(sid, p.date, reg),
+        { label: 'Détail, date, linge…', icon: 'pencil', href: pickupHref(sid, p.anchor), drawer: true },
+        ...tailItems(sid, p.date, `p:${sid}:${p.anchor}`, n)];
+      upcoming.push({ sort: p.date, html: card(`${prefix}Enlèvement le ${esc(dmy(p.date))}`, chip(st.tone, st.icon, st.label, '', SHORT_STATE[st.label] ?? `annonce le ${dm(p.notifyBy)}`), pickupHref(sid, p.anchor), body, items) });
     }
   }
   const section = (title, sub, list, desc = false) => (list.length
@@ -1752,8 +1768,72 @@ function lotsHtml(state, plans, start, end, pendingSet, items, { notes = {}, bac
     : '');
   const html = section('À la blanchisserie', 'Linge enlevé, en attente de retour.', atLaundry)
     + section('À enlever', 'Prochains ramassages et linge concerné.', upcoming)
-    + section('Revenus', `${doneDays} derniers jours. « Reçu un autre jour… » pour indiquer la vraie date de dépôt, « Pas reçu… » s’il n’est finalement pas revenu.`, done, true);
+    + section('Revenus', `${doneDays} derniers jours.`, done, true);
   return html || '<div class="card mut">Aucun lot de linge en cours ni prévu sur la période.</div>';
+}
+
+/** Panneau d'un lot : enlèvement, retour, commentaire. */
+async function pageLot(env, ctx) {
+  const state = await loadState(env).catch((err) => ({ error: err }));
+  if (state.error) return page(ctx, 'Lot', `<div class="card t-bad">${esc(lodgifyErrorText(state.error.message))}</div>`);
+  const siteId = String(ctx.url.searchParams.get('site') ?? '');
+  const date = String(ctx.url.searchParams.get('date') ?? '');
+  const rawBack = String(ctx.url.searchParams.get('back') ?? '/stock?vue=lots');
+  const back = BACK_OK.test(rawBack) ? rawBack : '/stock?vue=lots';
+  const plan = state.plans.find((pl) => pl.site.id === siteId);
+  if (!plan || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return page(ctx, 'Lot', '<h1>Lot introuvable</h1>');
+  const { today } = state;
+  const reg = state.registry.get(regKey(siteId, date)) ?? null;
+  const hist = (plan.history ?? []).find((r) => r.date === date) ?? null;
+  const notes = await loadNotes(env).catch(() => ({}));
+  const n = notes[`${siteId}:${date}`];
+  const qs = `site=${encodeURIComponent(siteId)}&date=${encodeURIComponent(date)}&back=${encodeURIComponent(back)}`;
+  const pickup = !reg ? '<p class="mut">Ramassage pas encore annoncé : l’enlèvement se confirme une fois annoncé, le jour venu.</p>'
+    : date > today ? `<p class="mut">Prévu le ${esc(formatDay(date))} : à confirmer le jour venu (sinon considéré comme fait).</p>`
+      : `<p>${reg.pickedUpOn ? `Confirmé le <b>${esc(formatDay(reg.pickedUpOn))}</b>.` : 'Considéré comme fait à la date prévue (non confirmé).'}</p>
+        <form method="post" action="/lot/enleve?${qs}" class="row" style="align-items:flex-end"><input type="hidden" name="mode" value="ok">
+          <div><label style="margin-top:0">Enlevé le</label><input type="date" name="date" value="${esc(reg.pickedUpOn ?? date)}" min="${esc(addDays(date, -3))}" max="${esc(today)}" style="width:auto"></div>
+          <button class="primary">${icon('check', 16)}Enlèvement réalisé</button></form>
+        ${reg.pickedUpOn ? `<form method="post" action="/lot/enleve?${qs}" style="margin-top:8px"><input type="hidden" name="mode" value="annuler"><button class="ghost small">${icon('undo', 16)}Annuler la confirmation</button></form>` : ''}`;
+  const retour = !hist ? '<p class="mut">Le retour s’indique une fois le linge enlevé.</p>'
+    : `<p>${hist.returnedAt ? `Reçu le <b>${esc(formatDay(hist.returnedAt))}</b> (confirmé).` : hist.status === 'auto' ? `Compté comme reçu le ${esc(formatDay(hist.receivedOn))} (date prévue, non confirmé).` : `Attendu le <b>${esc(formatDay(hist.expectedReturn))}</b>${hist.returnDelayTo ? ' (reporté)' : ''}.`}</p>
+      <form method="post" action="/retour?${qs}" class="row" style="align-items:flex-end"><input type="hidden" name="mode" value="revenu">
+        <div><label style="margin-top:0">Reçu le</label><input type="date" name="date" value="${esc(hist.returnedAt ?? today)}" min="${esc(date)}" max="${esc(today)}" style="width:auto"></div>
+        <button class="primary">${icon('check', 16)}Retour reçu</button></form>
+      <form method="post" action="/retour?${qs}" class="row" style="align-items:flex-end;margin-top:10px"><input type="hidden" name="mode" value="reporter"><input type="hidden" name="to" value="custom">
+        <div><label style="margin-top:0">Pas reçu : nouvelle date attendue</label><input type="date" name="custom" min="${esc(addDays(today, 1))}" value="${esc(addDays(today, 1))}" style="width:auto"></div>
+        <button>${icon('clock', 16)}Pas reçu</button></form>
+      ${hist.returnedAt || hist.returnDelayTo ? `<form method="post" action="/retour?${qs}" style="margin-top:8px"><input type="hidden" name="mode" value="annuler"><button class="ghost small">${icon('undo', 16)}Revenir à la date prévue</button></form>` : ''}`;
+  const body = `<h1>Lot du ${esc(formatDay(date))}</h1><p class="sub">${esc(plan.site.name)}</p>
+    <div class="section" id="enlevement"><h3>Enlèvement</h3>${pickup}</div>
+    <div class="section" id="retour"><h3>Retour</h3>${retour}</div>
+    <div class="section" id="note"><h3>Commentaire</h3>
+      <form method="post" action="/lot/note?${qs}"><textarea name="text" rows="4" maxlength="1000" placeholder="Ex. : 2 draps tachés, facture n°…">${esc(n?.text ?? '')}</textarea>
+        <div class="actions"><button class="primary">${icon('check', 16)}Enregistrer</button>${n ? '<button class="ghost" name="text" value="">Effacer</button>' : ''}</div></form></div>`;
+  return page(ctx, 'Lot', body);
+}
+
+async function postPickupDone(env, ctx, form) {
+  const siteId = String(ctx.url.searchParams.get('site') ?? '');
+  const date = String(ctx.url.searchParams.get('date') ?? '');
+  const today = todayIn(env.TZ || 'Europe/Paris');
+  const iso = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v ?? '')) ? String(v) : null);
+  try {
+    let msg;
+    if (form.get('mode') === 'annuler') {
+      await setPickupDone(env, siteId, date, { clear: true });
+      msg = `Enlèvement du ${formatDay(date)} : confirmation annulée`;
+    } else {
+      const d = iso(form.get('date')) ?? date;
+      if (d > today) return redirect('/stock?vue=lots', 'L’enlèvement ne peut pas être confirmé à l’avance', 'err');
+      await setPickupDone(env, siteId, date, { pickedUpOn: d });
+      msg = `Enlèvement du ${formatDay(date)} confirmé${d !== date ? ` (fait le ${formatDay(d)})` : ''}`;
+    }
+    await saveConfig(env, await loadConfig(env), { by: ctx.user, what: msg });
+    return redirect('/stock?vue=lots', msg);
+  } catch (err) {
+    return redirect('/stock?vue=lots', err.message, 'err');
+  }
 }
 
 /** Vue semaine : 7 jours avec un point par type d'événement, détail du jour choisi. */
@@ -2182,6 +2262,8 @@ async function handleUiRoute(request, env, _workerCtx, baseCtx) {
     case 'GET /chronologie': return pageTimeline(env, ctx);
     case 'GET /stock': return pageLinge(env, ctx);
     case 'POST /lot/note': return postLotNote(env, ctx, form);
+    case 'POST /lot/enleve': return postPickupDone(env, ctx, form);
+    case 'GET /lot': return pageLot(env, ctx);
     case 'GET /configuration': return pageConfigHub(env, ctx);
     case 'POST /stock': return postStock(env, ctx, form);
     case 'GET /logements': return pageProperties(env, ctx);

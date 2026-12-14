@@ -628,6 +628,21 @@ export async function setReturnStatus(env, siteId, date, change) {
   return entry;
 }
 
+/**
+ * Enlèvement confirmé à la main (sinon considéré fait à la date prévue).
+ * @param change { pickedUpOn } | { clear: true }
+ */
+export async function setPickupDone(env, siteId, date, change) {
+  const key = PICKUP_PREFIX + regKey(siteId, date);
+  const entry = await env.STATE.get(key, 'json');
+  if (!entry) throw new Error('Ramassage pas encore annoncé : rien à confirmer');
+  delete entry.pickedUpOn;
+  if (change.pickedUpOn) entry.pickedUpOn = change.pickedUpOn;
+  const expiration = Math.floor(Date.parse(`${addDays(entry.returnDelayTo ?? entry.date, 30)}T00:00:00Z`) / 1000);
+  await env.STATE.put(key, JSON.stringify(entry), { expiration: Math.max(expiration, Math.floor(Date.now() / 1000) + 3600) });
+  return entry;
+}
+
 // --- Alertes acquittées ---------------------------------------------------------------------
 
 export const ACK_PREFIX = 'ack:';

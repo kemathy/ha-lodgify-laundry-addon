@@ -695,7 +695,7 @@ describe('interface', () => {
     expect(html).toContain('2 adultes, 1 enfant · 1 lit double, 1 lit simple');
     expect(html).toContain('Retour prévu le <b>mardi 8 décembre</b>');
     expect(html).toContain('Jeanne Test');
-    expect(html).toContain('Reçu le <b>mercredi 25 novembre</b> (date prévue, acceptée d’office)');
+    expect(html).toContain('Reçu le <b>mercredi 25 novembre</b> <span class="mut">(date prévue, non confirmé)</span>');
     // Finalement pas reçu : nouvelle date, retour sur la vue Lots
     const res = await post(e, '/retour?site=pins&date=2026-11-20&back=%2Fstock%3Fvue%3Dlots', { mode: 'reporter', to: 'custom', custom: '2026-12-04' });
     expect(res.headers.get('location')).toMatch(/^\/stock\?vue=lots&ok=/);
@@ -709,6 +709,19 @@ describe('interface', () => {
     html = await (await get(e, '/stock?vue=lots')).text();
     expect(html).toContain('2 draps tachés');
     expect(html).toContain('1 j de traitement');
+    expect(html).toContain('Enlèvement réalisé');
+    expect(html).toContain('Enlèvement considéré comme fait');
+    // Enlèvement confirmé (fait le lendemain) : durée calculée depuis la vraie date
+    await post(e, '/lot/enleve?site=pins&date=2026-12-01&back=%2Fstock%3Fvue%3Dlots', { mode: 'ok', date: '2026-12-02' });
+    expect(JSON.parse(e.STATE.data.get('pickup:pins:2026-12-01')).pickedUpOn).toBe('2026-12-02');
+    html = await (await get(e, '/stock?vue=lots')).text();
+    expect(html).toContain('Enlèvement confirmé le <b>mercredi 2 décembre</b>');
+    expect(html).toContain('0 j de traitement');
+    const lot = await (await get(e, '/lot?site=pins&date=2026-12-01')).text();
+    expect(lot).toContain('id="enlevement"');
+    expect(lot).toContain('2 draps tachés');
+    const bad = await post(e, '/lot/enleve?site=pins&date=2026-12-01', { mode: 'ok', date: '2027-01-01' });
+    expect(decodeURIComponent(bad.headers.get('location'))).toContain('à l’avance');
     // Statistiques : archive et durée de traitement
     html = await (await get(e, '/stock?vue=stats')).text();
     expect(html).toContain('Enlèvements par mois');

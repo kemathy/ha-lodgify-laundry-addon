@@ -13,7 +13,7 @@ const enc = encodeURIComponent;
 // Icônes de flux, toujours les mêmes
 export const FLOW = { key: 'key', broom: 'broom', pickup: 'truck', ret: 'undo', closed: 'pause', sms: 'send', stock: 'stock', alert: 'alert' };
 
-function menu(title, items) {
+export function menu(title, items) {
   if (!items.length) return '';
   const entry = (a) => (a.post
     ? `<form method="post" action="${a.post}"${a.confirm ? ` data-confirm="${esc(a.confirm)}"` : ''}>${(a.fields ?? []).map(([k, v]) => `<input type="hidden" name="${k}" value="${esc(v)}">`).join('')}<button type="submit">${icon(a.icon, 18)}${esc(a.label)}</button></form>`

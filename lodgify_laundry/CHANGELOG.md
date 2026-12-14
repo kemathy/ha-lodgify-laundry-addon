@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.10.0
+
+- Linge → Lots : un menu **⋯** par lot regroupe toutes les actions : **Enlèvement réalisé** / **Enlevé un autre jour…**, **Reçu aujourd’hui** / **Reçu un autre jour…**, **Pas reçu…**, **Revenir à la date prévue**, **SMS…**, **Commentaire…**. Sans clic, enlèvement et retour sont considérés faits à leur date (« non confirmé »).
+- Nouveau panneau de lot (enlèvement, retour, commentaire). La durée de traitement part de la date d’enlèvement confirmée.
+
 ## 3.9.0
 
 - L’onglet **Stock** devient **Linge**, avec trois volets : **Stock**, **Lots** et **Statistiques**.
