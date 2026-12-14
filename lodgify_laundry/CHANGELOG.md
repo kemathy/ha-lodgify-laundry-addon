@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.10.4
+
+- Panneau d’un ramassage : la bulle d’état montre l’état réel (« Enlevé · auto » ou « Enlevé ») ; nouvelle carte **Enlèvement** (confirmer, autre jour, annuler) ; l’**Historique** inclut désormais les confirmations d’enlèvement et de retour (date, auteur), en plus des envois.
+
 ## 3.10.3
 
 - Bulle d’état d’un ramassage (Aujourd’hui, Planning, Linge → Lots) : le jour venu, « Enlevé · auto » (considéré comme fait) ou « Enlevé » une fois confirmé, à la place de « Annoncé ».

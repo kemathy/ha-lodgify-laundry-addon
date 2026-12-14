@@ -997,8 +997,9 @@ async function pageAdjust(env, ctx) {
   const next = plan.pickups.find((x) => x.date > p.date && x.anchor);
   const log = (await loadLog(env, 200).catch(() => [])).filter((e) => e.siteName === site.name && String(e.subject ?? '').includes(formatDay(p.date))).slice(0, 5);
   const canSend = !p.skipped && site.laundry.to.length && (!p.announced || pending);
+  const hist = [...log.map((e) => ({ at: e.at, text: `${e.kind} · ${e.subject}` })), ...(reg?.events ?? [])].sort((x, y) => String(y.at).localeCompare(String(x.at))).slice(0, 10);
   const body = `
-  <div class="row" style="gap:6px">${pickupChip(p, state.today, { pending })}${p.mergeId ? chip('neutral', 'merge', 'Fusionné') : ''}${p.skipped && p.announced ? chip('neutral', 'hand', 'Manuel') : ''}</div>
+  <div class="row" style="gap:6px">${pickupDoneChip(reg, p.date, state.today) || pickupChip(p, state.today, { pending })}${p.mergeId ? chip('neutral', 'merge', 'Fusionné') : ''}${p.skipped && p.announced ? chip('neutral', 'hand', 'Manuel') : ''}</div>
   <h1 style="margin-top:8px">Ramassage du ${esc(formatDay(p.date))}</h1>
   <p class="sub">${esc(site.name)}${p.dateForced ? ` · prévu initialement le ${esc(formatDay(p.originalDate))}` : ''} · ${reg ? `annoncé le ${esc(dt(reg.notifiedAt, state.tz))}` : p.skipped ? 'géré à la main' : `annonce le ${esc(formatDay(p.notifyBy))}`}</p>
   <div class="grid" style="margin-top:12px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
@@ -1006,6 +1007,12 @@ async function pageAdjust(env, ctx) {
     <div class="kpi" style="min-height:0"><span>Retour limite</span><b style="font-size:16px">${p.returnBy ? esc(formatDay(p.returnBy)) : p.returnMode === 'none' ? 'aucune date' : 'sans urgence'}</b></div>
   </div>
   ${p.warnings.length ? `<div class="card t-bad" style="margin-top:12px"><ul style="margin:0">${p.warnings.map((w) => `<li>${esc(w)}</li>`).join('')}</ul></div>` : ''}
+  ${reg && (p.date <= state.today || reg.pickedUpOn) ? `<div class="card" id="enlevement" style="margin-top:12px"><h3 style="margin:0 0 6px">Enlèvement</h3>
+    <p style="margin:0 0 8px">${reg.pickedUpOn ? `${icon('check', 14)} Confirmé${reg.pickedUpOn !== p.date ? ` : fait le <b>${esc(formatDay(reg.pickedUpOn))}</b>` : ''}.` : `${icon('truck', 14)} Considéré comme fait à la date prévue <span class="mut">(non confirmé)</span>.`}</p>
+    <div class="row" style="gap:8px;flex-wrap:wrap">${reg.pickedUpOn
+      ? `<form method="post" action="/lot/enleve?${`site=${encodeURIComponent(site.id)}&date=${encodeURIComponent(p.date)}&back=${encodeURIComponent(`/ramassage?${qs}&back=${encodeURIComponent(back)}`)}`}"><input type="hidden" name="mode" value="annuler"><button class="ghost small">${icon('undo', 16)}Annuler la confirmation</button></form>`
+      : `<form method="post" action="/lot/enleve?${`site=${encodeURIComponent(site.id)}&date=${encodeURIComponent(p.date)}&back=${encodeURIComponent(`/ramassage?${qs}&back=${encodeURIComponent(back)}`)}`}"><input type="hidden" name="mode" value="ok"><input type="hidden" name="date" value="${esc(p.date)}"><button class="small primary">${icon('truck', 16)}Enlèvement réalisé</button></form>`}
+      <a class="btn small ghost" href="/lot?${`site=${encodeURIComponent(site.id)}&date=${encodeURIComponent(p.date)}&back=${encodeURIComponent(`/ramassage?${qs}&back=${encodeURIComponent(back)}`)}`}#enlevement">${icon('calendar', 16)}Enlevé un autre jour…</a></div></div>` : ''}
   <div class="card" id="date" style="margin-top:12px"><h3 style="margin:0 0 6px">Date du ramassage</h3>
     <p class="${p.dateForced ? '' : 'mut'}" style="margin:0 0 8px">${p.dateForced ? `Choisie à la main · <b>prévu initialement le ${esc(formatDay(p.originalDate))}</b>` : 'Date calculée (premier jour ouvré après les départs).'}</p>
     <form method="post" action="/ramassage/date?${qs}" class="row" style="gap:8px;flex-wrap:wrap"><input type="hidden" name="back" value="${esc(back)}">
@@ -1039,7 +1046,7 @@ async function pageAdjust(env, ctx) {
     <input type="hidden" name="skip" value="${o.skip ? 'on' : ''}">
     <div class="actions"><button class="primary">${icon('check', 16)}Enregistrer</button><button formaction="/ramassage/retablir?${qs}" class="ghost">Tout rétablir</button></div>
   </form>
-  ${log.length ? `<div class="section"><h3>Historique</h3><ul>${log.map((e) => `<li><span class="mut">${esc(dt(e.at, state.tz))}</span> · ${esc(e.kind)} · ${esc(e.subject)}</li>`).join('')}</ul></div>` : ''}`;
+  ${hist.length ? `<div class="section"><h3>Historique</h3><ul>${hist.map((e) => `<li><span class="mut">${esc(dt(e.at, state.tz))}</span> · ${esc(e.text)}${e.by ? ` <span class="mut">(${esc(e.by)})</span>` : ''}</li>`).join('')}</ul></div>` : ''}`;
   return page(ctx, `Ramassage du ${formatDay(p.date)}`, body);
 }
 
@@ -1663,12 +1670,12 @@ async function postReturn(env, ctx, form) {
     let msg;
     if (mode === 'revenu') {
       const d = iso(form.get('date')) ?? todayIn(env.TZ || 'Europe/Paris');
-      await setReturnStatus(env, siteId, date, { returnedAt: d });
+      await setReturnStatus(env, siteId, date, { returnedAt: d }, ctx.user);
       msg = `Linge du ${formatDay(date)} revenu le ${formatDay(d)}`;
     } else if (mode === 'reporter') {
       const to = form.get('to') === 'custom' ? iso(form.get('custom')) : iso(form.get('to'));
       if (!to) return redirect('/', 'Choisis une date', 'err');
-      await setReturnStatus(env, siteId, date, { returnDelayTo: to });
+      await setReturnStatus(env, siteId, date, { returnDelayTo: to }, ctx.user);
       msg = `Retour du linge du ${formatDay(date)} reporté au ${formatDay(to)}`;
     } else {
       await setReturnStatus(env, siteId, date, { clear: true });
@@ -1804,13 +1811,13 @@ async function postPickupDone(env, ctx, form) {
   try {
     let msg;
     if (form.get('mode') === 'annuler') {
-      await setPickupDone(env, siteId, date, { clear: true });
+      await setPickupDone(env, siteId, date, { clear: true }, ctx.user);
       msg = `Enlèvement du ${formatDay(date)} : confirmation annulée`;
     } else {
       const d = iso(form.get('date')) ?? (date > today ? today : date);
       if (d > today) return redirect('/stock?vue=lots', 'L’enlèvement ne peut pas être confirmé à l’avance', 'err');
       if (d < addDays(date, -PICKUP_SLACK) || d > addDays(date, 60)) return redirect('/stock?vue=lots', `Date trop éloignée du ramassage prévu (${formatDay(date)})`, 'err');
-      await setPickupDone(env, siteId, date, { pickedUpOn: d });
+      await setPickupDone(env, siteId, date, { pickedUpOn: d }, ctx.user);
       msg = `Enlèvement du ${formatDay(date)} confirmé${d !== date ? ` (fait le ${formatDay(d)})` : ''}`;
     }
     await saveConfig(env, await loadConfig(env), { by: ctx.user, what: msg });
@@ -2209,7 +2216,7 @@ async function postForget(env, ctx, form) {
 export const DEFAULT_DOCS_URL = 'https://github.com/kemathy/ha-lodgify-laundry-addon/blob/main/lodgify_laundry/DOCS.md';
 
 /** Pages où une action peut renvoyer (« back ») après un POST : on y revient avec le message. */
-const BACK_OK = /^\/(planning(\?[\w=&%.,:-]*)?|menage|stock(\?vue=(lots|stats|stock))?)?$/;
+const BACK_OK = /^\/(planning(\?[\w=&%.,:-]*)?|menage|stock(\?vue=(lots|stats|stock))?|ramassage\?[\w=&%.,:-]*)?$/;
 
 export async function handleUi(request, env, workerCtx, baseCtx) {
   const res = await handleUiRoute(request, env, workerCtx, baseCtx);

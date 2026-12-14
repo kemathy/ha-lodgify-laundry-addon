@@ -615,7 +615,10 @@ export async function loadState(env, now = new Date(), { fresh = false, maxAgeMs
  * date attendue). Aucun mail : c'est une information pour le stock.
  * @param change { returnedAt } | { returnDelayTo } | { clear: true }
  */
-export async function setReturnStatus(env, siteId, date, change) {
+/** Trace d'une action manuelle sur un ramassage (historique du panneau). */
+const pushEvent = (entry, text, by) => { entry.events = [...(entry.events ?? []), { at: new Date().toISOString(), text, by: by || '' }].slice(-20); };
+
+export async function setReturnStatus(env, siteId, date, change, by = '') {
   const key = PICKUP_PREFIX + regKey(siteId, date);
   const entry = await env.STATE.get(key, 'json');
   if (!entry) throw new Error('Ramassage introuvable dans le registre');
@@ -623,6 +626,7 @@ export async function setReturnStatus(env, siteId, date, change) {
   delete entry.returnDelayTo;
   if (change.returnedAt) entry.returnedAt = change.returnedAt;
   if (change.returnDelayTo) entry.returnDelayTo = change.returnDelayTo;
+  pushEvent(entry, change.returnedAt ? `Retour confirmé : reçu le ${formatDay(change.returnedAt)}` : change.returnDelayTo ? `Pas reçu : retour attendu le ${formatDay(change.returnDelayTo)}` : 'Retour remis à la date prévue', by);
   const expiration = Math.floor(Date.parse(`${addDays(entry.returnDelayTo ?? entry.date, 30)}T00:00:00Z`) / 1000);
   await env.STATE.put(key, JSON.stringify(entry), { expiration });
   return entry;
@@ -632,12 +636,13 @@ export async function setReturnStatus(env, siteId, date, change) {
  * Enlèvement confirmé à la main (sinon considéré fait à la date prévue).
  * @param change { pickedUpOn } | { clear: true }
  */
-export async function setPickupDone(env, siteId, date, change) {
+export async function setPickupDone(env, siteId, date, change, by = '') {
   const key = PICKUP_PREFIX + regKey(siteId, date);
   const entry = await env.STATE.get(key, 'json');
   if (!entry) throw new Error('Ramassage pas encore annoncé : rien à confirmer');
   delete entry.pickedUpOn;
   if (change.pickedUpOn) entry.pickedUpOn = change.pickedUpOn;
+  pushEvent(entry, change.pickedUpOn ? `Enlèvement confirmé${change.pickedUpOn !== date ? ` (fait le ${formatDay(change.pickedUpOn)})` : ''}` : 'Confirmation d’enlèvement annulée', by);
   const expiration = Math.floor(Date.parse(`${addDays(entry.returnDelayTo ?? entry.date, 30)}T00:00:00Z`) / 1000);
   await env.STATE.put(key, JSON.stringify(entry), { expiration: Math.max(expiration, Math.floor(Date.now() / 1000) + 3600) });
   return entry;

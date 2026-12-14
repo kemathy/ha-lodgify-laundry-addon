@@ -721,6 +721,7 @@ describe('interface', () => {
     expect(html).toContain('0 j de traitement');
     const lot = await (await get(e, '/lot?site=pins&date=2026-12-01')).text();
     expect(lot).toContain('id="enlevement"');
+    expect(JSON.parse(e.STATE.data.get('pickup:pins:2026-12-01')).events.map((x) => x.text)).toContain('Enlèvement confirmé (fait le mercredi 2 décembre)');
     expect(lot).toContain('2 draps tachés');
     // Confirmé longtemps après : enlevé 4 jours avant la date prévue, accepté ; trop loin, refusé
     await post(e, '/lot/enleve?site=pins&date=2026-12-01', { mode: 'ok', date: '2026-11-27' });
@@ -897,6 +898,11 @@ describe('interface', () => {
     expect(html).toContain('Ramassage du mercredi 9 décembre');
     expect(html).toContain('prévu initialement le lundi 7 décembre');
     expect(html).toContain('Envoyer le correctif');
+    // Retour sur le panneau du ramassage après une action d'enlèvement, trace dans l'historique
+    const res = await post(e, `/lot/enleve?site=pins&date=2026-12-09&back=${encodeURIComponent('/ramassage?site=pins&anchor=1')}`, { mode: 'annuler' });
+    expect(res.headers.get('location')).toMatch(/^\/ramassage\?site=pins&anchor=1&ok=/);
+    const panel = await (await get(e, '/ramassage?site=pins&anchor=1')).text();
+    expect(panel).toContain('Confirmation d’enlèvement annulée');
   });
 
   it('ajuste un ramassage depuis sa page', async () => {
