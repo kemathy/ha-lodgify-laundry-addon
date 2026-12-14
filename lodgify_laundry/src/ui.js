@@ -51,7 +51,7 @@ import { clearCalendarCache, createToken, listTokens, revokeToken } from './cale
 import { cleaningRoute } from './uiCleaning.js';
 import { hookRoute } from './uiHook.js';
 import { archiveLots, loadArchive, loadNotes, lotStats, saveNote } from './lots.js';
-import { menu as agendaMenu, dayEvents as agendaEvents, dayHtml as agendaDay, dayKinds } from './agenda.js';
+import { lotMenuItems, menu as agendaMenu, dayEvents as agendaEvents, dayHtml as agendaDay, dayKinds } from './agenda.js';
 import { loadManualSms, smsLink, smsRoute } from './uiSms.js';
 import { cleaningView } from './cleaningRun.js';
 import { CONFIG_NAV, chip, icon, layout, pickupChip, pickupState, sparkSvg } from './uikit.js';
@@ -383,6 +383,7 @@ async function pageState(env, ctx) {
   }
   const openItems = items.filter((a) => !a.acked);
   state.pendingSet = new Set(plans.flatMap((pl) => classifyChanges(pl, registry).corrections.map((p) => `${pl.site.id}:${p.date}`)));
+  state.lotNotes = await loadNotes(env).catch(() => ({}));
   state.manualSms = state.manualSms ?? await loadManualSms(env, addDays(today, -60)).catch(() => []);
   state.stockAlerts = stockAlertsOf(state, 14);
   const urgent = openItems.filter((a) => a.tone !== 'neutral');
@@ -1391,6 +1392,7 @@ async function pagePlanning2(env, ctx, state, view) {
   const q = ctx.url.searchParams;
   await withCleaning(env, state);
   state.pendingSet = new Set(plans.flatMap((pl) => classifyChanges(pl, registry).corrections.map((p) => `${pl.site.id}:${p.date}`)));
+  state.lotNotes = await loadNotes(env).catch(() => ({}));
   const offset = Math.max(0, Math.min(365, Number.parseInt(q.get('debut'), 10) || 0));
   const span = Math.max(7, Math.min(120, Number.parseInt(q.get('jours'), 10) || 14));
   const mondayOf = (d) => addDays(d, -((new Date(`${d}T12:00:00Z`).getUTCDay() + 6) % 7));
@@ -1704,19 +1706,6 @@ function lotsHtml(state, plans, start, end, pendingSet, items, { notes = {}, bac
       ? `<div class="lot-ret">${icon('check', 14)}Enlèvement confirmé${reg.pickedUpOn !== date ? ` le <b>${esc(formatDay(reg.pickedUpOn))}</b>` : ''}</div>`
       : `<div class="lot-ret mut">${icon('truck', 14)}Enlèvement considéré comme fait${date === today ? ' aujourd’hui' : ''} (non confirmé)</div>`;
   };
-  // Entrées du menu ⋯ communes
-  const pickupItems = (sid, date, reg) => {
-    if (!reg) return [];
-    if (date > today) return [{ label: 'Déjà enlevé (en avance)…', icon: 'calendar', href: lotHref(sid, date, 'enlevement'), drawer: true }];
-    return reg.pickedUpOn
-      ? [{ label: 'Annuler la confirmation d’enlèvement', icon: 'undo', post: `/lot/enleve?${qs(sid, date)}`, fields: [['mode', 'annuler']] }]
-      : [{ label: 'Enlèvement réalisé', icon: 'truck', post: `/lot/enleve?${qs(sid, date)}`, fields: [['mode', 'ok'], ['date', date]] },
-        { label: 'Enlevé un autre jour…', icon: 'calendar', href: lotHref(sid, date, 'enlevement'), drawer: true }];
-  };
-  const tailItems = (sid, date, smsSubject, n) => [
-    { label: 'SMS…', icon: 'send', href: smsLink(smsSubject, back) },
-    { label: n ? 'Modifier le commentaire…' : 'Commentaire…', icon: 'pencil', href: lotHref(sid, date, 'note'), drawer: true },
-  ];
   const card = (title, chipHtml, href, body, items) => `<div class="lot">
       <div class="lh"><a href="${href}" data-drawer><b>${title}</b></a><span class="row" style="gap:4px;flex-wrap:nowrap">${chipHtml}${agendaMenu(title.replace(/<[^>]+>/g, ''), items)}</span></div>${body}</div>`;
 
@@ -1730,14 +1719,7 @@ function lotsHtml(state, plans, start, end, pendingSet, items, { notes = {}, bac
       const title = `${prefix}Enlevé le ${esc(dmy(r.pickedUpOn ?? r.date))}`;
       const n = notes[`${sid}:${r.date}`];
       const body = stays(r.stays ?? [], plan.multi) + pickupLine(r, r.date);
-      const retItems = (r.returnedAt
-        ? [{ label: 'Reçu un autre jour…', icon: 'calendar', href: lotHref(sid, r.date, 'retour'), drawer: true },
-          { label: 'Revenir à la date prévue', icon: 'undo', post: `/retour?${qs(sid, r.date)}`, fields: [['mode', 'annuler']] }]
-        : [{ label: 'Reçu aujourd’hui', icon: 'check', post: `/retour?${qs(sid, r.date)}`, fields: [['mode', 'revenu'], ['date', today]] },
-          { label: 'Reçu un autre jour…', icon: 'calendar', href: lotHref(sid, r.date, 'retour'), drawer: true },
-          { label: 'Pas reçu…', icon: 'clock', href: lotHref(sid, r.date, 'retour'), drawer: true },
-          ...(r.returnDelayTo ? [{ label: 'Revenir à la date prévue', icon: 'undo', post: `/retour?${qs(sid, r.date)}`, fields: [['mode', 'annuler']] }] : [])]);
-      const items = [...pickupItems(sid, r.date, r), ...retItems, ...tailItems(sid, r.date, `r:${sid}:${r.date}`, n)];
+      const items = lotMenuItems({ sid, date: r.date, today, reg: r, hist: r, back, note: n });
       if (r.status === 'awaiting' || r.status === 'delayed') {
         const delayed = r.status === 'delayed';
         const info = `<div class="lot-ret">${icon('undo', 14)}Retour ${delayed ? 'reporté au' : 'prévu le'} <b>${esc(formatDay(r.expectedReturn))}</b> <span class="mut">(compté comme reçu ce jour-là sans indication contraire)</span></div>`;
@@ -1758,9 +1740,7 @@ function lotsHtml(state, plans, start, end, pendingSet, items, { notes = {}, bac
       const why = p.need ? `<details class="why"><summary>${icon('help', 14)}Pourquoi cette date ?</summary><ul>${needLines(p, { multi: plan.multi }).map((l) => `<li>${esc(l)}</li>`).join('')}</ul></details>` : '';
       const body = stays(p.departures, plan.multi) + pickupLine(reg, p.date) + `<div class="lot-ret">${icon('undo', 14)}${ret}</div>${why}`
         + (p.warnings.length ? `<div class="lm bad-t">${icon('alert', 14)}<span>${p.warnings.length > 1 ? `${p.warnings.length} alertes : ` : ''}${esc(p.warnings[0])}</span></div>` : '') + noteLine(sid, p.date);
-      const items = [...pickupItems(sid, p.date, reg),
-        { label: 'Détail, date, linge…', icon: 'pencil', href: pickupHref(sid, p.anchor), drawer: true },
-        ...tailItems(sid, p.date, `p:${sid}:${p.anchor}`, n)];
+      const items = lotMenuItems({ sid, date: p.date, today, reg, anchor: p.anchor, back, note: n });
       upcoming.push({ sort: p.date, html: card(`${prefix}Enlèvement le ${esc(dmy(p.date))}`, chip(st.tone, st.icon, st.label, '', SHORT_STATE[st.label] ?? `annonce le ${dm(p.notifyBy)}`), pickupHref(sid, p.anchor), body, items) });
     }
   }

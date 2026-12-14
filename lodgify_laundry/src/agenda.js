@@ -28,6 +28,41 @@ function primary(a) {
   return `<a class="btn small primary" href="${a.href}"${a.drawer ? ' data-drawer' : ''}>${icon(a.icon, 16)}${esc(a.label)}</a>`;
 }
 
+const encq = encodeURIComponent;
+
+/**
+ * Menu ⋯ d'un lot, identique partout (Aujourd'hui, Planning, Linge → Lots) :
+ * enlèvement, retour, détail, SMS, commentaire.
+ * @param reg entrée du registre (ramassage annoncé) ou null
+ * @param hist lot déjà enlevé (historique) ou null
+ */
+export function lotMenuItems({ sid, date, today, reg = null, hist = null, anchor = null, back = '/stock?vue=lots', note = null }) {
+  const qs = `site=${encq(sid)}&date=${encq(date)}&back=${encq(back)}`;
+  const lotHref = (a = '') => `/lot?${qs}${a ? `#${a}` : ''}`;
+  const items = [];
+  if (reg) {
+    if (date > today && !reg.pickedUpOn) items.push({ label: 'Déjà enlevé (en avance)…', icon: 'calendar', href: lotHref('enlevement'), drawer: true });
+    else if (reg.pickedUpOn) items.push({ label: 'Annuler la confirmation d’enlèvement', icon: 'undo', post: `/lot/enleve?${qs}`, fields: [['mode', 'annuler']] });
+    else items.push({ label: 'Enlèvement réalisé', icon: 'truck', post: `/lot/enleve?${qs}`, fields: [['mode', 'ok'], ['date', date]] },
+      { label: 'Enlevé un autre jour…', icon: 'calendar', href: lotHref('enlevement'), drawer: true });
+  }
+  if (hist) {
+    if (hist.returnedAt) items.push({ label: 'Reçu un autre jour…', icon: 'calendar', href: lotHref('retour'), drawer: true },
+      { label: 'Revenir à la date prévue', icon: 'undo', post: `/retour?${qs}`, fields: [['mode', 'annuler']] });
+    else {
+      items.push({ label: 'Reçu aujourd’hui', icon: 'check', post: `/retour?${qs}`, fields: [['mode', 'revenu'], ['date', today]] },
+        { label: 'Reçu un autre jour…', icon: 'calendar', href: lotHref('retour'), drawer: true },
+        { label: 'Pas reçu…', icon: 'clock', href: lotHref('retour'), drawer: true });
+      if (hist.returnDelayTo) items.push({ label: 'Revenir à la date prévue', icon: 'undo', post: `/retour?${qs}`, fields: [['mode', 'annuler']] });
+    }
+  }
+  if (anchor) items.push({ label: 'Détail, date, linge…', icon: 'pencil', href: `/ramassage?site=${encq(sid)}&anchor=${encq(anchor)}&back=${encq(back)}`, drawer: true });
+  const subject = anchor ? `p:${sid}:${anchor}` : `r:${sid}:${date}`;
+  items.push({ label: 'SMS…', icon: 'send', href: `/sms?${new URLSearchParams({ etape: '2', sujet: subject, retour: back })}` },
+    { label: note ? 'Modifier le commentaire…' : 'Commentaire…', icon: 'pencil', href: lotHref('note'), drawer: true });
+  return items;
+}
+
 /** Une ligne d'agenda. */
 function row(ev) {
   const main = ev.href ? `<a class="ag-main" href="${ev.href}"${ev.drawer ? ' data-drawer' : ''}>` : '<div class="ag-main">';
@@ -115,28 +150,22 @@ export function dayEvents(state, date, { flux = 'tout', stays = true, sms = true
           href, drawer: true,
           primary: canAnnounce && p.notifyBy <= addDays(today, 1) ? { label: 'Annoncer', icon: 'send', post: `/actions/envoyer?site=${enc(sid)}&anchor=${enc(p.anchor)}&back=${enc(back)}`, confirm: 'Envoyer l’annonce à la blanchisserie maintenant ?' } : null,
           more: [
-            { label: 'Détail et date de retour', icon: 'pencil', href, drawer: true },
-            { label: 'Changer la date…', icon: 'clock', href: `${href}#date`, drawer: true },
+            ...lotMenuItems({ sid, date: p.date, today, reg: state.registry?.get(`${sid}:${p.date}`) ?? null, anchor: p.anchor, back, note: state.lotNotes?.[`${sid}:${p.date}`] }),
             ...(canAnnounce && p.notifyBy > addDays(today, 1) ? [{ label: 'Annoncer maintenant', icon: 'send', post: `/actions/envoyer?site=${enc(sid)}&anchor=${enc(p.anchor)}&back=${enc(back)}`, confirm: 'Envoyer l’annonce à la blanchisserie maintenant ?' }] : []),
             { label: p.skipped ? 'Reprendre l’envoi automatique' : 'Gérer à la main', icon: 'hand', post: `/ramassage/manuel?site=${enc(sid)}&anchor=${enc(p.anchor)}&back=${enc(back)}` },
-            { label: 'SMS exceptionnel…', icon: 'send', href: `/sms?${new URLSearchParams({ etape: '2', sujet: `p:${sid}:${p.anchor}`, retour: back })}` },
           ],
         });
       }
       // Retours de linge propre attendus
       for (const r of (plan.awaiting ?? []).filter((x) => x.expectedReturn === date)) {
-        const retHref = `/retour?site=${enc(sid)}&date=${enc(r.date)}`;
+        const retHref = `/lot?site=${enc(sid)}&date=${enc(r.date)}&back=${enc(back)}`;
         const qs = `site=${enc(sid)}&date=${enc(r.date)}&back=${enc(back)}`;
         out.push({
           sort: 9001, icon: FLOW.ret, tone: r.returnDelayTo ? 'warn' : 'info',
           title: 'Retour du linge', sub: `lot du ${formatDay(r.date)}${tag}`,
           status: r.returnDelayTo ? chip('warn', 'clock', 'Reporté', '', 'reporté') : '', href: retHref, drawer: true,
           primary: date <= today ? { label: 'Reçu', icon: 'check', post: `/retour?${qs}`, fields: [['mode', 'revenu'], ['date', today]] } : null,
-          more: [
-            ...(date > today ? [{ label: 'Reçu (plus tôt que prévu)', icon: 'check', post: `/retour?${qs}`, fields: [['mode', 'revenu'], ['date', today]] }] : []),
-            { label: 'Pas reçu : nouvelle date…', icon: 'clock', href: retHref, drawer: true },
-            { label: 'Relancer la blanchisserie (SMS)…', icon: 'send', href: `/sms?${new URLSearchParams({ etape: '2', sujet: `r:${sid}:${r.date}`, retour: back })}` },
-          ],
+          more: lotMenuItems({ sid, date: r.date, today, reg: state.registry?.get(`${sid}:${r.date}`) ?? r, hist: r, back, note: state.lotNotes?.[`${sid}:${r.date}`] }),
         });
       }
     }

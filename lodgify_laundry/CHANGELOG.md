@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.10.2
+
+- Le menu ⋯ d’un ramassage ou d’un retour est le même partout : Aujourd’hui, Planning (Agenda) et Linge → Lots (enlèvement réalisé / autre jour, reçu aujourd’hui / autre jour, pas reçu, détail, SMS, commentaire). L’Agenda garde en plus « Annoncer maintenant » et « Gérer à la main ». Toucher un retour attendu ouvre le panneau du lot.
+
 ## 3.10.1
 
 - Enlèvement : date réelle plus souple. Jusqu’à 30 jours avant la date prévue (et n’importe quel jour après, jusqu’à aujourd’hui), même si tu confirmes plusieurs jours plus tard ; un ramassage annoncé parti en avance peut aussi être indiqué (« Déjà enlevé (en avance)… »).

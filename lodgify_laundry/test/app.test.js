@@ -557,6 +557,8 @@ describe('interface', () => {
     const ag = await (await get(makeEnv(), '/planning')).text(); // agenda par défaut
     expect(ag).toContain('À annoncer');
     expect(ag).toContain('Ramassage · linge de 2 départs');
+    expect(ag).toContain('Détail, date, linge…');
+    expect(ag).toContain('Commentaire…');
     expect(ag).not.toContain('pièces');
     expect(ag).toContain('Détails du stock');
     expect(ag).toContain('Lits possibles');
