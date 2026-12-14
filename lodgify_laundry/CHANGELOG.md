@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.10.1
+
+- Enlèvement : date réelle plus souple. Jusqu’à 30 jours avant la date prévue (et n’importe quel jour après, jusqu’à aujourd’hui), même si tu confirmes plusieurs jours plus tard ; un ramassage annoncé parti en avance peut aussi être indiqué (« Déjà enlevé (en avance)… »).
+
 ## 3.10.0
 
 - Linge → Lots : un menu **⋯** par lot regroupe toutes les actions : **Enlèvement réalisé** / **Enlevé un autre jour…**, **Reçu aujourd’hui** / **Reçu un autre jour…**, **Pas reçu…**, **Revenir à la date prévue**, **SMS…**, **Commentaire…**. Sans clic, enlèvement et retour sont considérés faits à leur date (« non confirmé »).

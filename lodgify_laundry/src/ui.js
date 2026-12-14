@@ -1699,14 +1699,15 @@ function lotsHtml(state, plans, start, end, pendingSet, items, { notes = {}, bac
   const lotHref = (sid, date, anchor = '') => `/lot?site=${encodeURIComponent(sid)}&date=${encodeURIComponent(date)}&back=${encodeURIComponent(back)}${anchor ? `#${anchor}` : ''}`;
   const noteLine = (sid, date) => { const n = notes[`${sid}:${date}`]; return n ? `<div class="lot-note">${icon('pencil', 14)}<span>${esc(n.text)}</span></div>` : ''; };
   const pickupLine = (reg, date) => {
-    if (!reg || date > today) return '';
+    if (!reg || (date > today && !reg.pickedUpOn)) return '';
     return reg.pickedUpOn
       ? `<div class="lot-ret">${icon('check', 14)}Enlèvement confirmé${reg.pickedUpOn !== date ? ` le <b>${esc(formatDay(reg.pickedUpOn))}</b>` : ''}</div>`
       : `<div class="lot-ret mut">${icon('truck', 14)}Enlèvement considéré comme fait${date === today ? ' aujourd’hui' : ''} (non confirmé)</div>`;
   };
   // Entrées du menu ⋯ communes
   const pickupItems = (sid, date, reg) => {
-    if (!reg || date > today) return [];
+    if (!reg) return [];
+    if (date > today) return [{ label: 'Déjà enlevé (en avance)…', icon: 'calendar', href: lotHref(sid, date, 'enlevement'), drawer: true }];
     return reg.pickedUpOn
       ? [{ label: 'Annuler la confirmation d’enlèvement', icon: 'undo', post: `/lot/enleve?${qs(sid, date)}`, fields: [['mode', 'annuler']] }]
       : [{ label: 'Enlèvement réalisé', icon: 'truck', post: `/lot/enleve?${qs(sid, date)}`, fields: [['mode', 'ok'], ['date', date]] },
@@ -1772,6 +1773,9 @@ function lotsHtml(state, plans, start, end, pendingSet, items, { notes = {}, bac
   return html || '<div class="card mut">Aucun lot de linge en cours ni prévu sur la période.</div>';
 }
 
+/** Écart admis entre l'enlèvement réel et la date prévue (jours, avant). */
+const PICKUP_SLACK = 30;
+
 /** Panneau d'un lot : enlèvement, retour, commentaire. */
 async function pageLot(env, ctx) {
   const state = await loadState(env).catch((err) => ({ error: err }));
@@ -1789,10 +1793,9 @@ async function pageLot(env, ctx) {
   const n = notes[`${siteId}:${date}`];
   const qs = `site=${encodeURIComponent(siteId)}&date=${encodeURIComponent(date)}&back=${encodeURIComponent(back)}`;
   const pickup = !reg ? '<p class="mut">Ramassage pas encore annoncé : l’enlèvement se confirme une fois annoncé, le jour venu.</p>'
-    : date > today ? `<p class="mut">Prévu le ${esc(formatDay(date))} : à confirmer le jour venu (sinon considéré comme fait).</p>`
-      : `<p>${reg.pickedUpOn ? `Confirmé le <b>${esc(formatDay(reg.pickedUpOn))}</b>.` : 'Considéré comme fait à la date prévue (non confirmé).'}</p>
+      : `<p>${date > today && !reg.pickedUpOn ? `Prévu le ${esc(formatDay(date))}. S’il est déjà parti en avance, indique la date :` : ''}${date > today && !reg.pickedUpOn ? '' : reg.pickedUpOn ? `Confirmé le <b>${esc(formatDay(reg.pickedUpOn))}</b>.` : 'Considéré comme fait à la date prévue (non confirmé).'}</p>
         <form method="post" action="/lot/enleve?${qs}" class="row" style="align-items:flex-end"><input type="hidden" name="mode" value="ok">
-          <div><label style="margin-top:0">Enlevé le</label><input type="date" name="date" value="${esc(reg.pickedUpOn ?? date)}" min="${esc(addDays(date, -3))}" max="${esc(today)}" style="width:auto"></div>
+          <div><label style="margin-top:0">Enlevé le</label><input type="date" name="date" value="${esc(reg.pickedUpOn ?? (date > today ? today : date))}" min="${esc(addDays(date, -PICKUP_SLACK))}" max="${esc(today)}" style="width:auto"></div>
           <button class="primary">${icon('check', 16)}Enlèvement réalisé</button></form>
         ${reg.pickedUpOn ? `<form method="post" action="/lot/enleve?${qs}" style="margin-top:8px"><input type="hidden" name="mode" value="annuler"><button class="ghost small">${icon('undo', 16)}Annuler la confirmation</button></form>` : ''}`;
   const retour = !hist ? '<p class="mut">Le retour s’indique une fois le linge enlevé.</p>'
@@ -1824,8 +1827,9 @@ async function postPickupDone(env, ctx, form) {
       await setPickupDone(env, siteId, date, { clear: true });
       msg = `Enlèvement du ${formatDay(date)} : confirmation annulée`;
     } else {
-      const d = iso(form.get('date')) ?? date;
+      const d = iso(form.get('date')) ?? (date > today ? today : date);
       if (d > today) return redirect('/stock?vue=lots', 'L’enlèvement ne peut pas être confirmé à l’avance', 'err');
+      if (d < addDays(date, -PICKUP_SLACK) || d > addDays(date, 60)) return redirect('/stock?vue=lots', `Date trop éloignée du ramassage prévu (${formatDay(date)})`, 'err');
       await setPickupDone(env, siteId, date, { pickedUpOn: d });
       msg = `Enlèvement du ${formatDay(date)} confirmé${d !== date ? ` (fait le ${formatDay(d)})` : ''}`;
     }

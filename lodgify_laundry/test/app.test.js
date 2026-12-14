@@ -720,6 +720,11 @@ describe('interface', () => {
     const lot = await (await get(e, '/lot?site=pins&date=2026-12-01')).text();
     expect(lot).toContain('id="enlevement"');
     expect(lot).toContain('2 draps tachés');
+    // Confirmé longtemps après : enlevé 4 jours avant la date prévue, accepté ; trop loin, refusé
+    await post(e, '/lot/enleve?site=pins&date=2026-12-01', { mode: 'ok', date: '2026-11-27' });
+    expect(JSON.parse(e.STATE.data.get('pickup:pins:2026-12-01')).pickedUpOn).toBe('2026-11-27');
+    const far = await post(e, '/lot/enleve?site=pins&date=2026-12-01', { mode: 'ok', date: '2026-09-01' });
+    expect(decodeURIComponent(far.headers.get('location'))).toContain('trop éloignée');
     const bad = await post(e, '/lot/enleve?site=pins&date=2026-12-01', { mode: 'ok', date: '2027-01-01' });
     expect(decodeURIComponent(bad.headers.get('location'))).toContain('à l’avance');
     // Statistiques : archive et durée de traitement
