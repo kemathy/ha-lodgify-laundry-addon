@@ -13,6 +13,7 @@ import { loadConfig, saveConfig, siteProperties } from './config.js';
 import { addDays, formatDay, hourIn, isLaundryDay, laundryDaysAfter, normalizeBooking, todayIn } from './linen.js';
 import { afterRun, haNotify, notifyRunFailed } from './homeassistant.js';
 import { smsHookParams } from './brevoHook.js';
+import { archiveLots, moveNote } from './lots.js';
 import { duePickups, isNeedWarning, needLines, pickupOverride, planSite, renderPickupCancellation, renderPickups } from './planning.js';
 import { handleUi } from './ui.js';
 
@@ -557,6 +558,7 @@ export async function movePickup(env, { siteId, anchor, date, by = '' }) {
   if (meaningful) adjust.overrides[key] = { ...o, at: new Date().toISOString(), by };
   else delete adjust.overrides[key];
   await saveAdjust(env, siteId, adjust);
+  await moveNote(env, siteId, p.date, target).catch(() => {});
   await saveConfig(env, await loadConfig(env), { by, what: reset ? `Ramassage remis à sa date calculée (${formatDay(target)})` : `Ramassage déplacé du ${formatDay(p.date)} au ${formatDay(target)}` });
   await clearCalendarCache(env).catch(() => {});
   return { from: p.date, to: target, reset };
@@ -904,6 +906,7 @@ export async function runScheduled(env, now = new Date()) {
     }
     await ping(env, '', summarize(report));
     await refreshDeliveries(env).catch(() => {});
+    await loadState(env, now).then((st) => archiveLots(env, st)).catch(() => {});
     return report;
   } catch (err) {
     await ping(env, '/fail', String(err?.stack || err));

@@ -19,6 +19,7 @@ const PATHS = {
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/>',
   check: '<path d="M5 12l5 5L20 7"/>',
   pencil: '<path d="M4 20h4L18.5 9.5a2.8 2.8 0 0 0-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
+  chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
   truck: '<path d="M3 6h11v10H3zM14 9h4l3 3v4h-7z"/><circle cx="7" cy="17.5" r="1.5"/><circle cx="17" cy="17.5" r="1.5"/>',
   alert: '<path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9L2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>',
   hand: '<path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V12M11 11.5v-7a1.5 1.5 0 0 1 3 0V12M14 6.5a1.5 1.5 0 0 1 3 0V12M17 8.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-2a6 6 0 0 1-5-2.7l-3-4.6a1.5 1.5 0 0 1 2.4-1.8L8 13"/>',
@@ -220,7 +221,7 @@ code{font:12px ui-monospace,Menlo,monospace;background:var(--t-neutral-bg);paddi
 .why{margin-top:6px;font-size:13px}.why summary{cursor:pointer;color:var(--ll-accent-text,var(--ll-accent));display:inline-flex;gap:4px;align-items:center;list-style:none}.why summary::-webkit-details-marker{display:none}.why ul,.why-card ul{margin:6px 0 0;padding-left:18px;color:var(--ll-text)}.why li,.why-card li{margin:2px 0}.why-card{font-size:14px}
 .lots .lot{display:block;padding:12px 16px;border-top:1px solid var(--ll-line);color:inherit}.lots .lot:first-child{border-top:0}.lots .lot .lh a{color:inherit;text-decoration:none;min-width:0}.lots .lot .lh a:hover b{text-decoration:underline}
 .lots-h{font-size:16px;margin:18px 0 8px}.lots-h .mut{font-weight:400}.lot-stays{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:3px;font-size:13px}.lot-stays li{padding-left:12px;position:relative}.lot-stays li:before{content:'';position:absolute;left:0;top:7px;width:5px;height:5px;border-radius:50%;background:var(--ll-muted)}
-.lot-ret{font-size:13px;margin-top:8px;display:flex;gap:6px;align-items:baseline;flex-wrap:wrap}.lot-acts{margin-top:10px;gap:6px;flex-wrap:wrap;align-items:flex-start}.lot-nr summary{list-style:none}.lot-nr summary::-webkit-details-marker{display:none}.lot-nr[open]{flex-basis:100%}.lot-nr form{margin-top:8px;gap:6px;flex-wrap:wrap;align-items:center}
+.lot-note{display:flex;gap:6px;align-items:flex-start;margin:6px 0 0;padding:6px 8px;border-radius:8px;background:var(--ll-soft,rgba(127,127,127,.08));font-size:13px;white-space:pre-wrap}.lot-note svg{flex:none;margin-top:2px}.lot-nr textarea{width:100%;margin-top:6px}.lot-ret{font-size:13px;margin-top:8px;display:flex;gap:6px;align-items:baseline;flex-wrap:wrap}.lot-acts{margin-top:10px;gap:6px;flex-wrap:wrap;align-items:flex-start}.lot-nr summary{list-style:none}.lot-nr summary::-webkit-details-marker{display:none}.lot-nr[open]{flex-basis:100%}.lot-nr form{margin-top:8px;gap:6px;flex-wrap:wrap;align-items:center}
 .lh{display:flex;justify-content:space-between;align-items:center;gap:8px}.lh b{font-weight:600;min-width:0}
 .track{position:relative;display:grid;grid-template-columns:repeat(3,1fr);margin:12px 0 2px}
 .track:before{content:'';position:absolute;left:16.6%;right:16.6%;top:10px;height:2px;background:var(--ll-line)}
@@ -374,7 +375,7 @@ document.querySelectorAll('.sms-tpl').forEach(function(box){
 export const NAV = [
   { href: '/', label: 'Aujourd’hui', icon: 'today', key: '1' },
   { href: '/planning', label: 'Planning', icon: 'planning', key: '2' },
-  { href: '/stock', label: 'Stock', icon: 'stock', key: '3' },
+  { href: '/stock', label: 'Linge', icon: 'stock', key: '3' },
   { href: '/menage', label: 'Ménage', icon: 'broom', key: '4' },
   { href: '/configuration', label: 'Configuration', icon: 'settings', key: '5' },
 ];

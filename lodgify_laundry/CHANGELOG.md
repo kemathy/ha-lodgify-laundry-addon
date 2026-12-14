@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.9.0
+
+- L’onglet **Stock** devient **Linge**, avec trois volets : **Stock**, **Lots** et **Statistiques**.
+- **Lots** (déplacés depuis le Planning) : à la blanchisserie, à enlever, revenus (60 jours), avec date d’enlèvement, retour prévu, séjours concernés. Nouveau : **Reçu un autre jour…** pour indiquer la vraie date de dépôt, **commentaire** libre par lot (suit le lot si sa date est changée), durée de traitement affichée pour chaque lot revenu.
+- **Statistiques** : enlèvements par mois sur 12 mois, durée de traitement (moyenne, médiane, min–max), durée sur les retours confirmés à la main, part des lots revenus dans les délais. Un résumé de chaque lot est archivé ~13 mois (le registre s’efface 30 jours après le retour).
+
 ## 3.8.0
 
 - Suivi des SMS en direct : **Configurer automatiquement**. Le module lit l’adresse d’accès à distance Nabu Casa dans Home Assistant, crée lui-même l’automatisation de relais (API de configuration de HA), teste de bout en bout et active. Régénérer l’identifiant met l’automatisation à jour. La configuration manuelle (YAML) reste disponible en repli.

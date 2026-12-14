@@ -49,6 +49,7 @@ import {
 import { clearCalendarCache, createToken, listTokens, revokeToken } from './calendar.js';
 import { cleaningRoute } from './uiCleaning.js';
 import { hookRoute } from './uiHook.js';
+import { archiveLots, loadArchive, loadNotes, lotStats, saveNote } from './lots.js';
 import { dayEvents as agendaEvents, dayHtml as agendaDay, dayKinds } from './agenda.js';
 import { loadManualSms, smsLink, smsRoute } from './uiSms.js';
 import { cleaningView } from './cleaningRun.js';
@@ -434,10 +435,72 @@ async function pageState(env, ctx) {
 
 // --- Stock -------------------------------------------------------------------------
 
+/** Onglet Linge : stock, lots (blanchisserie) et statistiques. */
+function lingeTabs(view) {
+  const tab = (v, label, ic) => `<a href="/stock${v === 'stock' ? '' : `?vue=${v}`}" class="${view === v ? 'on' : ''}"${view === v ? ' aria-current="page"' : ''}>${icon(ic, 16)}${label}</a>`;
+  return `<div class="row" style="margin-bottom:12px"><div class="seg">${tab('stock', 'Stock', 'stock')}${tab('lots', 'Lots', 'truck')}${tab('stats', 'Statistiques', 'chart')}</div></div>`;
+}
+
+async function pageLinge(env, ctx) {
+  const vue = ctx.url.searchParams.get('vue');
+  if (vue === 'lots') return pageLots(env, ctx);
+  if (vue === 'stats') return pageLotStats(env, ctx);
+  return pageStock(env, ctx);
+}
+
+async function pageLots(env, ctx) {
+  const state = await loadState(env).catch((err) => ({ error: err }));
+  const head = `<div class="head"><div><h1>Linge</h1><p class="sub">Lots enlevés ou prévus pour la blanchisserie.</p></div>${refreshButton('/stock?vue=lots')}</div>${lingeTabs('lots')}`;
+  if (state.error) return page(ctx, 'Linge', `${head}<div class="card t-bad">${esc(lodgifyErrorText(state.error.message))}</div>`);
+  const { plans, registry, today, config } = state;
+  await archiveLots(env, state).catch(() => {});
+  const pendingSet = new Set(plans.flatMap((pl) => classifyChanges(pl, registry).corrections.map((p) => `${pl.site.id}:${p.date}`)));
+  const notes = await loadNotes(env).catch(() => ({}));
+  const html = lotsHtml(state, plans, today, addDays(today, 60), pendingSet, config.items, { notes, back: '/stock?vue=lots', doneDays: 60 });
+  return page(ctx, 'Linge', `${head}${html}
+    <p class="mut small">Un lot à la blanchisserie est compté comme revenu à sa date prévue, sauf si tu indiques « Pas reçu… ». Quand la blanchisserie te dit qu’elle a déposé, « Reçu aujourd’hui » ou « Reçu un autre jour… » enregistre la vraie date, qui sert aux statistiques.</p>`);
+}
+
+async function pageLotStats(env, ctx) {
+  const state = await loadState(env).catch(() => null);
+  const config = state?.config ?? await loadConfig(env);
+  const today = state?.today ?? todayIn(env.TZ || 'Europe/Paris');
+  if (state) await archiveLots(env, state).catch(() => {});
+  const archive = await loadArchive(env);
+  const head = `<div class="head"><div><h1>Linge</h1><p class="sub">Enlèvements et durée de traitement par la blanchisserie.</p></div></div>${lingeTabs('stats')}`;
+  const blocks = config.sites.map((site) => {
+    const st = lotStats(archive, { today, siteId: site.id });
+    if (!st.total) return `${config.sites.length > 1 ? `<h2>${esc(site.name)}</h2>` : ''}<div class="card mut">Pas encore de lot enlevé à analyser.</div>`;
+    const f1 = (x) => (x == null ? '—' : `${Math.round(x * 10) / 10} j`.replace('.', ','));
+    const kpi = (label, value, sub = '') => `<div class="kpi"><span>${esc(label)}</span><b>${value}</b>${sub ? `<small class="mut">${sub}</small>` : ''}</div>`;
+    const months = st.perMonth;
+    const maxC = Math.max(1, ...months.map((m) => m.count));
+    const MON = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
+    const ml = (m) => `${MON[Number(m.slice(5)) - 1]}${m.slice(5) === '01' ? ` ${m.slice(2, 4)}` : ''}`;
+    const W = 28;
+    const H = 90;
+    const bars = months.map((m, i) => {
+      const h = Math.round((m.count / maxC) * (H - 18));
+      return `<g><title>${esc(ml(m.month))} : ${m.count} enlèvement(s)${m.mean != null ? `, ${f1(m.mean)} en moyenne` : ''}</title><rect x="${i * W + 4}" y="${H - 14 - h}" width="${W - 8}" height="${h}" rx="3" class="bar"/>
+        ${m.count ? `<text x="${i * W + W / 2}" y="${H - 17 - h}" text-anchor="middle" class="bl">${m.count}</text>` : ''}<text x="${i * W + W / 2}" y="${H - 2}" text-anchor="middle" class="bx">${esc(ml(m.month))}</text></g>`;
+    }).join('');
+    const rows = [...months].reverse().filter((m) => m.count).map((m) => `<tr><td>${esc(ml(m.month))} ${m.month.slice(0, 4)}</td><td class="n">${m.count}</td><td class="n">${m.returned}</td><td class="n">${f1(m.mean)}</td><td class="n">${f1(m.median)}</td><td class="n">${m.confirmed ? `${f1(m.confirmedMean)} <span class="mut small">(${m.confirmed})</span>` : '—'}</td><td class="n">${m.late || '—'}</td></tr>`).join('');
+    return `${config.sites.length > 1 ? `<h2>${esc(site.name)}</h2>` : ''}
+      <div class="grid kpis">${kpi('Enlèvements (12 mois)', String(months.reduce((a, m) => a + m.count, 0)), `ce mois-ci : ${months.at(-1).count}`)}
+        ${kpi('Durée de traitement', f1(st.mean), `médiane ${f1(st.median)} · de ${st.min ?? '—'} à ${st.max ?? '—'} j`)}
+        ${kpi('Retours confirmés', st.confirmed ? f1(st.confirmedMean) : '—', `${st.confirmed} lot(s) indiqués à la main`)}
+        ${kpi('Dans les délais', st.onTime == null ? '—' : `${Math.round(st.onTime * 100)} %`, st.withLimit ? `${st.withLimit} lot(s) avec date limite` : 'aucune date limite')}</div>
+      <div class="card"><h3 style="margin-top:0">Enlèvements par mois</h3><svg class="lotbars" viewBox="0 0 ${months.length * W} ${H}" role="img" aria-label="Enlèvements par mois">${bars}</svg></div>
+      <div class="card flat"><div class="scroll"><table><tr><th>Mois</th><th class="n">Enlèvements</th><th class="n">Revenus</th><th class="n">Durée moy.</th><th class="n">Médiane</th><th class="n">Confirmés</th><th class="n">En retard</th></tr>${rows}</table></div></div>
+      <p class="mut small">Durée : jours calendaires entre l’enlèvement et le retour. Un lot non confirmé compte pour sa date de retour prévue (acceptée d’office) ; la colonne Confirmés ne retient que les retours indiqués à la main. Données depuis le ${esc(formatDay(st.first))} (l’historique commence avec cette version, plus les lots encore en mémoire).</p>`;
+  }).join('');
+  return page(ctx, 'Linge', `${head}${blocks}<style>.grid.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:12px}.grid.kpis .kpi{margin:0}.lotbars{width:100%;height:auto;max-height:180px}.lotbars .bar{fill:var(--ll-accent,#0b6bcb)}.lotbars .bl{font-size:10px;font-weight:600;fill:var(--ll-fg,currentColor)}.lotbars .bx{font-size:8px;fill:var(--ll-muted,#888)}</style>`);
+}
+
 async function pageStock(env, ctx) {
   const state = await loadState(env).catch(() => null);
   const config = state?.config ?? await loadConfig(env);
-  if (!config.sites.length) return page(ctx, 'Stock', '<div class="head"><h1>Stock</h1></div><div class="card mut">Crée d’abord un <a href="/lieux">lieu</a>.</div>');
+  if (!config.sites.length) return page(ctx, 'Linge', '<div class="head"><h1>Linge</h1></div><div class="card mut">Crée d’abord un <a href="/lieux">lieu</a>.</div>');
   const labels = Object.fromEntries(config.items.map((i) => [i.key, i.label]));
   const body = config.sites.map((site) => {
     const plan = state?.plans.find((p) => p.site.id === site.id);
@@ -469,7 +532,7 @@ async function pageStock(env, ctx) {
       <div style="padding:0 16px 16px"><div class="fields"><div><label>Motif de la modification</label><input name="reason" placeholder="Achat de 6 torchons, inventaire du 1er du mois…"></div></div>
       <div class="actions"><button class="primary">${icon('check', 16)}Enregistrer le stock</button></div></div></form>`;
   }).join('');
-  return page(ctx, 'Stock', `<div class="head"><div><h1>Stock de linge</h1><p class="sub">Seule la colonne Total se modifie, après un achat, une perte ou un inventaire. Le reste est calculé.</p></div></div>
+  return page(ctx, 'Linge', `<div class="head"><div><h1>Linge</h1><p class="sub">Stock : seule la colonne Total se modifie, après un achat, une perte ou un inventaire. Le reste est calculé.</p></div></div>${lingeTabs('stock')}
     ${state ? '' : '<div class="card t-warn">Lodgify ne répond pas : colonnes calculées indisponibles.</div>'}${body}
     <p class="mut small">Sorti : dans les lits, sale ou à la blanchisserie. Propre : au placard. Dispo : propre moins la réserve. Min. 30 j et projection : stock propre en fin de journée sur les 30 prochains jours (touche une projection pour l’explorer en grand).</p>
     <style>${EXPLORER_CSS}</style><script>${EXPLORER_JS}</script>`);
@@ -1314,9 +1377,10 @@ function dayEvents(plan, d, items, today, show = new Set(DEFAULT_SHOW), state = 
 /** Onglets du Planning : Agenda (par défaut), Frise, Stock ; les anciennes vues restent accessibles. */
 function planningTabs(view) {
   const tab = (v, label, ic) => `<a href="/planning?vue=${v}" class="${view === v ? 'on' : ''}">${icon(ic, 16)}${label}</a>`;
-  const old = [['lots', 'Lots'], ['semaine', 'Semaine'], ['liste', 'Liste'], ['tableau', 'Tableau']];
+  const old = [['semaine', 'Semaine'], ['liste', 'Liste'], ['tableau', 'Tableau']];
   return `<div class="row" style="margin-bottom:10px;gap:8px;flex-wrap:wrap"><div class="seg">${tab('agenda', 'Agenda', 'list')}${tab('frise', 'Frise', 'planning')}${tab('stock', 'Stock', 'stock')}</div>
     <details class="menu"><summary class="btn small ghost">${icon('dots', 16)}<span>Autres vues</span></summary><div class="menu-pop" role="menu">
+      <a href="/stock?vue=lots">Lots (onglet Linge)</a>
       ${old.map(([v, l]) => `<a href="/planning?vue=${v}"${view === v ? ' aria-current="page"' : ''}>${esc(l)}${view === v ? ' ✓' : ''}</a>`).join('')}</div></details></div>`;
 }
 
@@ -1465,6 +1529,7 @@ async function pageTimeline(env, ctx) {
   let offset = Math.max(0, Math.min(365, Number.parseInt(q.get('debut'), 10) || 0));
   const view = ['agenda', 'stock', 'lots', 'semaine', 'frise', 'tableau', 'liste'].includes(q.get('vue')) ? q.get('vue') : 'agenda';
   if (view === 'agenda' || view === 'stock') return pagePlanning2(env, ctx, state, view);
+  if (view === 'lots') return redirect('/stock?vue=lots');
   const siteFilter = q.get('site');
   const shown = siteFilter ? plans.filter((pl) => pl.site.id === siteFilter) : plans;
   const voir = q.has('voir') ? q.get('voir').split(',').filter((k) => FILTERS.some((f) => f[0] === k)) : DEFAULT_SHOW;
@@ -1577,6 +1642,15 @@ async function pageReturn(env, ctx) {
   return page(ctx, 'Retour du linge', body);
 }
 
+async function postLotNote(env, ctx, form) {
+  const siteId = String(ctx.url.searchParams.get('site') ?? '');
+  const date = String(ctx.url.searchParams.get('date') ?? '');
+  const config = await loadConfig(env);
+  if (!config.sites.some((s) => s.id === siteId) || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return redirect('/stock?vue=lots', 'Lot inconnu', 'err');
+  const note = await saveNote(env, siteId, date, form.get('text'), ctx.user);
+  return redirect('/stock?vue=lots', note ? `Commentaire du lot du ${formatDay(date)} enregistré` : `Commentaire du lot du ${formatDay(date)} effacé`);
+}
+
 async function postReturn(env, ctx, form) {
   const siteId = ctx.url.searchParams.get('site');
   const date = ctx.url.searchParams.get('date');
@@ -1610,10 +1684,9 @@ async function postReturn(env, ctx, form) {
 /** Vue par lot de linge : sale → ramassé → retour, avec l'étape en cours. */
 const shortDay = (d) => { const x = new Date(`${d}T12:00:00Z`); return `${DOW_SHORT[x.getUTCDay()]} ${x.getUTCDate()} ${MONTHS[x.getUTCMonth()]}`; };
 
-function lotsHtml(state, plans, start, end, pendingSet, items) {
+function lotsHtml(state, plans, start, end, pendingSet, items, { notes = {}, back = '/stock?vue=lots', doneDays = 30 } = {}) {
   const { today } = state;
   const multiSite = plans.length > 1 && state.plans.length > 1;
-  const back = '/planning?vue=lots';
   const dmy = (d) => shortDay(d);
   const stayLine = (s, multi) => {
     const who = s.setup ? setupText(s.setup) : null;
@@ -1626,7 +1699,17 @@ function lotsHtml(state, plans, start, end, pendingSet, items) {
     <form method="post" action="/retour?${qs(sid, date)}" class="row"><input type="hidden" name="mode" value="reporter"><input type="hidden" name="to" value="custom">
       <label class="small mut" style="margin:0">Nouvelle date attendue</label><input type="date" name="custom" required min="${esc(min)}" value="${esc(addDays(today, 1))}" style="width:auto">
       <button class="small primary">${icon('check', 16)}Enregistrer</button></form></details>`;
-  const received = (sid, date, label = 'Reçu') => `<form method="post" action="/retour?${qs(sid, date)}"><input type="hidden" name="mode" value="revenu"><input type="hidden" name="date" value="${esc(today)}"><button class="small">${icon('check', 16)}${esc(label)}</button></form>`;
+  const received = (sid, date, label = 'Reçu aujourd’hui') => `<form method="post" action="/retour?${qs(sid, date)}"><input type="hidden" name="mode" value="revenu"><input type="hidden" name="date" value="${esc(today)}"><button class="small">${icon('check', 16)}${esc(label)}</button></form>
+    <details class="lot-nr"><summary class="btn small ghost">${icon('calendar', 16)}Reçu un autre jour…</summary>
+    <form method="post" action="/retour?${qs(sid, date)}" class="row"><input type="hidden" name="mode" value="revenu">
+      <label class="small mut" style="margin:0">Date de retour</label><input type="date" name="date" required min="${esc(date)}" max="${esc(today)}" value="${esc(addDays(today, -1) < date ? date : addDays(today, -1))}" style="width:auto">
+      <button class="small primary">${icon('check', 16)}Enregistrer</button></form></details>`;
+  const noteBlock = (sid, date) => {
+    const n = notes[`${sid}:${date}`];
+    return `${n ? `<div class="lot-note">${icon('pencil', 14)}<span>${esc(n.text)}</span></div>` : ''}<details class="lot-nr"><summary class="btn small ghost">${icon('pencil', 16)}${n ? 'Modifier le commentaire' : 'Commentaire…'}</summary>
+    <form method="post" action="/lot/note?${qs(sid, date)}"><textarea name="text" rows="3" maxlength="1000" placeholder="Ex. : 2 draps tachés, livré par l’arrière, facture n°…">${esc(n?.text ?? '')}</textarea>
+      <div class="row" style="margin-top:6px"><button class="small primary">${icon('check', 16)}Enregistrer</button>${n ? '<button class="small ghost" name="text" value="">Effacer</button>' : ''}</div></form></details>`;
+  };
   const reset = (sid, date) => `<form method="post" action="/retour?${qs(sid, date)}"><input type="hidden" name="mode" value="annuler"><button class="small ghost">${icon('undo', 16)}Date prévue</button></form>`;
   const card = (title, chipHtml, href, body, actions = '') => `<div class="lot">
       <div class="lh"><a href="${href}" data-drawer><b>${title}</b></a>${chipHtml}</div>${body}${actions ? `<div class="row lot-acts">${actions}</div>` : ''}</div>`;
@@ -1644,12 +1727,13 @@ function lotsHtml(state, plans, start, end, pendingSet, items) {
         const delayed = r.status === 'delayed';
         const info = `<div class="lot-ret">${icon('undo', 14)}Retour ${delayed ? 'reporté au' : 'prévu le'} <b>${esc(formatDay(r.expectedReturn))}</b></div><div class="mut small" style="margin:2px 0 0 20px">Compté comme reçu ce jour-là, sauf si tu indiques le contraire.</div>`;
         atLaundry.push({ sort: r.expectedReturn, html: card(title, delayed ? chip('warn', 'clock', 'reporté', '', 'reporté') : chip('info', 'truck', 'à la blanchisserie', '', 'en cours'), returnHref(sid, r.date), body + info,
-          received(sid, r.date) + notReceived(sid, r.date, today) + (delayed ? reset(sid, r.date) : '') + `<a class="btn small ghost" href="${smsLink(`r:${sid}:${r.date}`, back)}">${icon('send', 16)}SMS…</a>`) });
-      } else if (r.date >= addDays(today, -30)) {
+          received(sid, r.date) + notReceived(sid, r.date, today) + (delayed ? reset(sid, r.date) : '') + `<a class="btn small ghost" href="${smsLink(`r:${sid}:${r.date}`, back)}">${icon('send', 16)}SMS…</a>` + noteBlock(sid, r.date)) });
+      } else if (r.date >= addDays(today, -doneDays)) {
         const auto = r.status === 'auto';
-        const info = `<div class="lot-ret">${icon('check', 14)}${auto ? `Reçu le <b>${esc(formatDay(r.receivedOn))}</b> (date prévue, acceptée d’office)` : `Reçu le <b>${esc(formatDay(r.receivedOn))}</b> (indiqué à la main)`}</div>`;
+        const dur = r.receivedOn ? Math.round((Date.parse(r.receivedOn) - Date.parse(r.date)) / 86400000) : null;
+        const info = `<div class="lot-ret">${icon('check', 14)}${auto ? `Reçu le <b>${esc(formatDay(r.receivedOn))}</b> (date prévue, acceptée d’office)` : `Reçu le <b>${esc(formatDay(r.receivedOn))}</b> (indiqué à la main)`}${dur != null ? ` · ${dur} j de traitement` : ''}</div>`;
         done.push({ sort: r.receivedOn ?? r.date, html: card(title, chip('ok', 'check', 'reçu', '', 'reçu'), returnHref(sid, r.date), body + info,
-          auto ? notReceived(sid, r.date, today) : reset(sid, r.date)) });
+          (auto ? received(sid, r.date, 'Confirmer : reçu aujourd’hui').replace(/^[\s\S]*?<\/form>\s*/, '') + notReceived(sid, r.date, today) : reset(sid, r.date)) + noteBlock(sid, r.date)) });
       }
     }
     for (const p of plan.pickups) {
@@ -1660,7 +1744,7 @@ function lotsHtml(state, plans, start, end, pendingSet, items) {
       const body = stays(p.departures, plan.multi) + `<div class="lot-ret">${icon('undo', 14)}${ret}</div>${why}`
         + (p.warnings.length ? `<div class="lm bad-t">${icon('alert', 14)}<span>${p.warnings.length > 1 ? `${p.warnings.length} alertes : ` : ''}${esc(p.warnings[0])}</span></div>` : '');
       upcoming.push({ sort: p.date, html: card(`${prefix}Enlèvement le ${esc(dmy(p.date))}`, chip(st.tone, st.icon, st.label, '', SHORT_STATE[st.label] ?? `annonce le ${dm(p.notifyBy)}`), pickupHref(sid, p.anchor), body,
-        `<a class="btn small ghost" href="${smsLink(`p:${sid}:${p.anchor}`, back)}">${icon('send', 16)}SMS…</a>`) });
+        `<a class="btn small ghost" href="${smsLink(`p:${sid}:${p.anchor}`, back)}">${icon('send', 16)}SMS…</a>` + noteBlock(sid, p.date)) });
     }
   }
   const section = (title, sub, list, desc = false) => (list.length
@@ -1668,7 +1752,7 @@ function lotsHtml(state, plans, start, end, pendingSet, items) {
     : '');
   const html = section('À la blanchisserie', 'Linge enlevé, en attente de retour.', atLaundry)
     + section('À enlever', 'Prochains ramassages et linge concerné.', upcoming)
-    + section('Revenus', '30 derniers jours. « Pas reçu… » si le linge n’est finalement pas revenu.', done, true);
+    + section('Revenus', `${doneDays} derniers jours. « Reçu un autre jour… » pour indiquer la vraie date de dépôt, « Pas reçu… » s’il n’est finalement pas revenu.`, done, true);
   return html || '<div class="card mut">Aucun lot de linge en cours ni prévu sur la période.</div>';
 }
 
@@ -2061,7 +2145,7 @@ async function postForget(env, ctx, form) {
 export const DEFAULT_DOCS_URL = 'https://github.com/kemathy/ha-lodgify-laundry-addon/blob/main/lodgify_laundry/DOCS.md';
 
 /** Pages où une action peut renvoyer (« back ») après un POST : on y revient avec le message. */
-const BACK_OK = /^\/(planning(\?[\w=&%.,:-]*)?|menage|stock)?$/;
+const BACK_OK = /^\/(planning(\?[\w=&%.,:-]*)?|menage|stock(\?vue=(lots|stats|stock))?)?$/;
 
 export async function handleUi(request, env, workerCtx, baseCtx) {
   const res = await handleUiRoute(request, env, workerCtx, baseCtx);
@@ -2096,7 +2180,8 @@ async function handleUiRoute(request, env, _workerCtx, baseCtx) {
     case 'GET /': return pageState(env, ctx);
     case 'GET /planning': return pageTimeline(env, ctx);
     case 'GET /chronologie': return pageTimeline(env, ctx);
-    case 'GET /stock': return pageStock(env, ctx);
+    case 'GET /stock': return pageLinge(env, ctx);
+    case 'POST /lot/note': return postLotNote(env, ctx, form);
     case 'GET /configuration': return pageConfigHub(env, ctx);
     case 'POST /stock': return postStock(env, ctx, form);
     case 'GET /logements': return pageProperties(env, ctx);

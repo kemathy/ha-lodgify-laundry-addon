@@ -296,8 +296,8 @@ Trois vues principales :
   la réserve), triée du plus critique au plus sûr, avec la date de passage sous
   la réserve ; lien vers le détail jour par jour.
 
-Les anciennes vues **Lots**, **Semaine**, **Liste** et **Tableau** restent dans
-**⋯ Autres vues**.
+Les anciennes vues **Semaine**, **Liste** et **Tableau** restent dans
+**⋯ Autres vues** ; les **Lots** sont passés dans l'onglet **Linge**.
 
 **Détails du stock** (sous chaque jour de l’Agenda, et sous les périodes sans
 rien de prévu) : avec le linge propre au placard en fin de journée, réserve
@@ -370,7 +370,25 @@ journée.
 Hypothèse de la projection : chaque lot revient à sa date limite, sinon à la
 fin du délai convenu avec la blanchisserie, sinon 7 jours après le ramassage.
 
-## 7. Stock
+## 7. Linge (stock, lots, statistiques)
+
+L'onglet **Linge** a trois volets : **Stock**, **Lots** et **Statistiques**.
+
+**Lots** : les lots **à la blanchisserie** (enlevés, retour attendu), **à
+enlever** (prochains ramassages) et **revenus** (60 derniers jours). Pour
+chaque lot : date d'enlèvement, date de retour prévue, séjours concernés
+(nom, dates, voyageurs, lits) et un **commentaire** libre (taches, facture…).
+Quand la blanchisserie te dit qu'elle a déposé le linge : **Reçu aujourd'hui**
+ou **Reçu un autre jour…** (date réelle). Sans indication, le lot est compté
+revenu à sa date prévue ; **Pas reçu…** fixe une nouvelle date attendue.
+
+**Statistiques** : enlèvements par mois (12 mois), durée de traitement
+(moyenne, médiane, extrêmes, en jours calendaires de l'enlèvement au retour),
+durée sur les seuls retours confirmés à la main, et part des lots revenus
+avant leur date limite. Un résumé de chaque lot est gardé environ 13 mois ;
+l'historique commence avec la version 3.9.0 (plus les lots encore en mémoire).
+
+### Stock
 
 ![Stock](https://raw.githubusercontent.com/kemathy/ha-lodgify-laundry-addon/main/docs/captures/stock.png)
 

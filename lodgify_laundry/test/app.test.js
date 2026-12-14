@@ -688,7 +688,8 @@ describe('interface', () => {
     const stay = { id: '9', guestName: 'Paul Essai', propertyName: 'Gîte Test', arrival: '2026-11-27', departure: '2026-11-29', setup: { guests: 3, adults: 2, children: 1, infants: 0, doubles: 1, singles: 1, sofa: 0, assumed: false } };
     e.STATE.data.set('pickup:pins:2026-12-01', JSON.stringify({ siteId: 'pins', date: '2026-12-01', departures: ['9'], stays: [stay], items: { torchon: 3 }, returnBy: '2026-12-08', notifiedAt: '2026-11-27T09:00:00Z' }));
     e.STATE.data.set('pickup:pins:2026-11-20', JSON.stringify({ siteId: 'pins', date: '2026-11-20', departures: ['8'], items: { torchon: 2 }, returnBy: '2026-11-25', notifiedAt: '2026-11-18T09:00:00Z' }));
-    let html = await (await get(e, '/planning?vue=lots')).text();
+    expect((await get(e, '/planning?vue=lots')).headers.get('location')).toBe('/stock?vue=lots');
+    let html = await (await get(e, '/stock?vue=lots')).text();
     expect(html).toContain('À la blanchisserie');
     expect(html).toContain('Paul Essai');
     expect(html).toContain('2 adultes, 1 enfant · 1 lit double, 1 lit simple');
@@ -696,11 +697,25 @@ describe('interface', () => {
     expect(html).toContain('Jeanne Test');
     expect(html).toContain('Reçu le <b>mercredi 25 novembre</b> (date prévue, acceptée d’office)');
     // Finalement pas reçu : nouvelle date, retour sur la vue Lots
-    const res = await post(e, '/retour?site=pins&date=2026-11-20&back=%2Fplanning%3Fvue%3Dlots', { mode: 'reporter', to: 'custom', custom: '2026-12-04' });
-    expect(res.headers.get('location')).toMatch(/^\/planning\?vue=lots&ok=/);
+    const res = await post(e, '/retour?site=pins&date=2026-11-20&back=%2Fstock%3Fvue%3Dlots', { mode: 'reporter', to: 'custom', custom: '2026-12-04' });
+    expect(res.headers.get('location')).toMatch(/^\/stock\?vue=lots&ok=/);
     expect(JSON.parse(e.STATE.data.get('pickup:pins:2026-11-20')).returnDelayTo).toBe('2026-12-04');
-    html = await (await get(e, '/planning?vue=lots')).text();
+    html = await (await get(e, '/stock?vue=lots')).text();
     expect(html).toContain('Retour reporté au <b>vendredi 4 décembre</b>');
+    // Retour à une date précise (dépôt annoncé par la blanchisserie), commentaire
+    await post(e, '/retour?site=pins&date=2026-12-01&back=%2Fstock%3Fvue%3Dlots', { mode: 'revenu', date: '2026-12-02' });
+    expect(JSON.parse(e.STATE.data.get('pickup:pins:2026-12-01')).returnedAt).toBe('2026-12-02');
+    await post(e, '/lot/note?site=pins&date=2026-12-01', { text: '2 draps tachés' });
+    html = await (await get(e, '/stock?vue=lots')).text();
+    expect(html).toContain('2 draps tachés');
+    expect(html).toContain('1 j de traitement');
+    // Statistiques : archive et durée de traitement
+    html = await (await get(e, '/stock?vue=stats')).text();
+    expect(html).toContain('Enlèvements par mois');
+    expect(e.STATE.data.has('lotarch:pins:2026-12-01')).toBe(true);
+    expect(html).toContain('Retours confirmés');
+    await post(e, '/lot/note?site=pins&date=2026-12-01', { text: '' });
+    expect(e.STATE.data.has('lotnote:pins:2026-12-01')).toBe(false);
   });
 
   it('marque un retour comme revenu ou le reporte', async () => {
@@ -815,7 +830,7 @@ describe('interface', () => {
     const table = await (await get(makeEnv(), '/planning?jours=7&vue=tableau')).text();
     expect((table.match(/<tr><td style/g) || []).length).toBe(7);
     expect((await get(makeEnv(), '/chronologie')).status).toBe(200);
-    const lots = await (await get(makeEnv(), '/planning?vue=lots')).text();
+    const lots = await (await get(makeEnv(), '/stock?vue=lots')).text();
     expect(lots).toContain('Enlèvement le lun. 7 déc.');
     expect(lots).toContain('À enlever');
     expect(lots).toMatch(/4 adultes · \d+ lits? /);
