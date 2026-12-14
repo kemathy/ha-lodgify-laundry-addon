@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.10.3
+
+- Bulle d’état d’un ramassage (Aujourd’hui, Planning, Linge → Lots) : le jour venu, « Enlevé · auto » (considéré comme fait) ou « Enlevé » une fois confirmé, à la place de « Annoncé ».
+
 ## 3.10.2
 
 - Le menu ⋯ d’un ramassage ou d’un retour est le même partout : Aujourd’hui, Planning (Agenda) et Linge → Lots (enlèvement réalisé / autre jour, reçu aujourd’hui / autre jour, pas reçu, détail, SMS, commentaire). L’Agenda garde en plus « Annoncer maintenant » et « Gérer à la main ». Toucher un retour attendu ouvre le panneau du lot.

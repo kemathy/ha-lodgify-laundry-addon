@@ -30,6 +30,14 @@ function primary(a) {
 
 const encq = encodeURIComponent;
 
+/** Bulle d'état d'un ramassage annoncé dont le jour est venu : enlevé (confirmé) ou enlevé (auto). */
+export function pickupDoneChip(reg, date, today) {
+  if (!reg || (date > today && !reg.pickedUpOn)) return '';
+  return reg.pickedUpOn
+    ? chip('ok', 'check', 'Enlevé', `Enlèvement confirmé le ${formatDay(reg.pickedUpOn)}`, 'enlevé')
+    : chip('ok', 'truck', 'Enlevé · auto', 'Considéré comme enlevé à la date prévue (non confirmé)', 'enlevé (auto)');
+}
+
 /**
  * Menu ⋯ d'un lot, identique partout (Aujourd'hui, Planning, Linge → Lots) :
  * enlèvement, retour, détail, SMS, commentaire.
@@ -141,7 +149,7 @@ export function dayEvents(state, date, { flux = 'tout', stays = true, sms = true
         out.push({
           sort: 9000, icon: FLOW.pickup, tone: st.tone === 'warn' ? 'warn' : st.tone === 'bad' ? 'bad' : 'neutral',
           title: `Ramassage · linge de ${p.departures.length} départ${p.departures.length > 1 ? 's' : ''}`, sub: `${p.dateForced ? `prévu initialement le ${formatDay(p.originalDate)} · ` : ''}${p.returnBy ? `retour avant le ${formatDay(p.returnBy)}` : 'retour sans urgence'}${tag}`,
-          status: [st.label === 'Annoncé' ? chip('info', 'check', 'Annoncé', '', 'annoncé') : chip(st.tone, st.icon, st.label.replace(/^Prévu · /, ''), '', st.label === 'À annoncer' ? 'à annoncer' : ''),
+          status: [pickupDoneChip(state.registry?.get(`${sid}:${p.date}`), p.date, today) || (st.label === 'Annoncé' ? chip('info', 'check', 'Annoncé', '', 'annoncé') : chip(st.tone, st.icon, st.label.replace(/^Prévu · /, ''), '', st.label === 'À annoncer' ? 'à annoncer' : '')),
             p.mergeId ? chip('neutral', 'merge', 'Fusionné') : '',
             p.dateForced ? chip('neutral', 'clock', 'Date modifiée') : '',
             p.override && ((p.override.items && Object.keys(p.override.items).length) || (p.override.returnMode && p.override.returnMode !== 'auto') || p.override.mailNote || p.override.mailText) ? chip('neutral', 'pencil', 'Ajusté') : '',

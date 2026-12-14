@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { lotStats } from '../src/lots.js';
+import { pickupDoneChip } from '../src/agenda.js';
 
 describe('statistiques des lots', () => {
   it('compte les enlèvements par mois et la durée de traitement', () => {
@@ -20,5 +21,14 @@ describe('statistiques des lots', () => {
     expect(st.onTime).toBe(0.5);
     expect(st.atLaundry).toBe(1);
     expect(st.perMonth).toHaveLength(12);
+  });
+});
+
+describe('bulle d’état d’un ramassage', () => {
+  it('enlevé (auto) le jour venu, enlevé une fois confirmé, rien avant ou sans annonce', () => {
+    expect(pickupDoneChip({ date: '2026-12-14' }, '2026-12-14', '2026-12-14')).toContain('Enlevé · auto');
+    expect(pickupDoneChip({ date: '2026-12-14', pickedUpOn: '2026-12-14' }, '2026-12-14', '2026-12-14')).toMatch(/>Enlevé</);
+    expect(pickupDoneChip({ date: '2026-12-21' }, '2026-12-21', '2026-12-14')).toBe('');
+    expect(pickupDoneChip(null, '2026-12-14', '2026-12-14')).toBe('');
   });
 });

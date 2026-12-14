@@ -51,7 +51,7 @@ import { clearCalendarCache, createToken, listTokens, revokeToken } from './cale
 import { cleaningRoute } from './uiCleaning.js';
 import { hookRoute } from './uiHook.js';
 import { archiveLots, loadArchive, loadNotes, lotStats, saveNote } from './lots.js';
-import { lotMenuItems, menu as agendaMenu, dayEvents as agendaEvents, dayHtml as agendaDay, dayKinds } from './agenda.js';
+import { lotMenuItems, pickupDoneChip, menu as agendaMenu, dayEvents as agendaEvents, dayHtml as agendaDay, dayKinds } from './agenda.js';
 import { loadManualSms, smsLink, smsRoute } from './uiSms.js';
 import { cleaningView } from './cleaningRun.js';
 import { CONFIG_NAV, chip, icon, layout, pickupChip, pickupState, sparkSvg } from './uikit.js';
@@ -1741,7 +1741,7 @@ function lotsHtml(state, plans, start, end, pendingSet, items, { notes = {}, bac
       const body = stays(p.departures, plan.multi) + pickupLine(reg, p.date) + `<div class="lot-ret">${icon('undo', 14)}${ret}</div>${why}`
         + (p.warnings.length ? `<div class="lm bad-t">${icon('alert', 14)}<span>${p.warnings.length > 1 ? `${p.warnings.length} alertes : ` : ''}${esc(p.warnings[0])}</span></div>` : '') + noteLine(sid, p.date);
       const items = lotMenuItems({ sid, date: p.date, today, reg, anchor: p.anchor, back, note: n });
-      upcoming.push({ sort: p.date, html: card(`${prefix}Enlèvement le ${esc(dmy(p.date))}`, chip(st.tone, st.icon, st.label, '', SHORT_STATE[st.label] ?? `annonce le ${dm(p.notifyBy)}`), pickupHref(sid, p.anchor), body, items) });
+      upcoming.push({ sort: p.date, html: card(`${prefix}Enlèvement le ${esc(dmy(p.date))}`, pickupDoneChip(reg, p.date, today) || chip(st.tone, st.icon, st.label, '', SHORT_STATE[st.label] ?? `annonce le ${dm(p.notifyBy)}`), pickupHref(sid, p.anchor), body, items) });
     }
   }
   const section = (title, sub, list, desc = false) => (list.length
