@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.11.0
+
+- **Retour d’un lot enlevé aujourd’hui** : dès le jour du ramassage (enlevé confirmé ou d’office), le lot passe dans « À la blanchisserie » et son menu ⋯ propose Reçu aujourd’hui / Reçu un autre jour / Pas reçu ; le panneau du lot aussi.
+- **Planning (Agenda) : retours de lots** prévus et effectifs. « Retour prévu » pour les lots pas encore enlevés (avec la date limite), « Retour du linge » pour les lots à la blanchisserie, « Linge revenu » (Reçu ou Reçu · auto) pour les retours faits ; enlèvements passés affichés avec leur état.
+- Agenda : ← permet de remonter jusqu’à 9 semaines en arrière (d’abord les jours passés de la semaine en cours).
+
 ## 3.10.4
 
 - Panneau d’un ramassage : la bulle d’état montre l’état réel (« Enlevé · auto » ou « Enlevé ») ; nouvelle carte **Enlèvement** (confirmer, autre jour, annuler) ; l’**Historique** inclut désormais les confirmations d’enlèvement et de retour (date, auteur), en plus des envois.

@@ -1393,6 +1393,9 @@ function planningTabs(view) {
       ${old.map(([v, l]) => `<a href="/planning?vue=${v}"${view === v ? ' aria-current="page"' : ''}>${esc(l)}${view === v ? ' ✓' : ''}</a>`).join('')}</div></details></div>`;
 }
 
+/** Semaines passées consultables dans l'Agenda (jours). */
+const PAST_DAYS = 63;
+
 /** Planning : agenda unifié groupé par jour (par défaut) et vue Stock. */
 async function pagePlanning2(env, ctx, state, view) {
   const { today, plans, config, registry } = state;
@@ -1400,14 +1403,15 @@ async function pagePlanning2(env, ctx, state, view) {
   await withCleaning(env, state);
   state.pendingSet = new Set(plans.flatMap((pl) => classifyChanges(pl, registry).corrections.map((p) => `${pl.site.id}:${p.date}`)));
   state.lotNotes = await loadNotes(env).catch(() => ({}));
-  const offset = Math.max(0, Math.min(365, Number.parseInt(q.get('debut'), 10) || 0));
+  const offset = Math.max(-PAST_DAYS, Math.min(365, Number.parseInt(q.get('debut'), 10) || 0));
   const span = Math.max(7, Math.min(120, Number.parseInt(q.get('jours'), 10) || 14));
   const mondayOf = (d) => addDays(d, -((new Date(`${d}T12:00:00Z`).getUTCDay() + 6) % 7));
   // Semaines du lundi au dimanche : aujourd'hui en premier, les semaines suivantes depuis leur lundi
-  const start = offset ? (mondayOf(addDays(today, offset)) <= today ? today : mondayOf(addDays(today, offset))) : today;
+  const start = offset < 0 ? mondayOf(addDays(today, offset)) : offset ? (mondayOf(addDays(today, offset)) <= today ? today : mondayOf(addDays(today, offset))) : today;
   const weekStart = mondayOf(start);
   const nextOffset = Math.round((Date.parse(addDays(weekStart, 7)) - Date.parse(today)) / 86400000);
-  const prevOffset = Math.max(0, Math.round((Date.parse(addDays(weekStart, -7)) - Date.parse(today)) / 86400000));
+  // Depuis la semaine en cours (commencée aujourd'hui), ← montre d'abord ses jours passés, depuis lundi
+  const prevOffset = Math.max(-PAST_DAYS, Math.round((Date.parse(start > weekStart ? weekStart : addDays(weekStart, -7)) - Date.parse(today)) / 86400000));
   const siteFilter = plans.some((pl) => pl.site.id === q.get('site')) ? q.get('site') : '';
   const shown = { ...state, plans: siteFilter ? plans.filter((pl) => pl.site.id === siteFilter) : plans };
   shown.stockAlerts = stockAlertsOf(shown, offset + span);
@@ -1743,12 +1747,13 @@ function lotsHtml(state, plans, start, end, pendingSet, items, { notes = {}, bac
       const st = pickupState(p, today, { pending: pendingSet.has(`${sid}:${p.date}`) });
       const reg = state.registry?.get(regKey(sid, p.date)) ?? null;
       const n = notes[`${sid}:${p.date}`];
+      const gone = Boolean(reg) && p.date <= today; // enlevé aujourd'hui (confirmé ou d'office) : le retour peut déjà s'indiquer
       const ret = p.returnBy ? `Retour prévu au plus tard le <b>${esc(formatDay(p.returnBy))}</b>` : p.returnMode === 'none' ? 'Pas de date de retour demandée' : `Retour sans urgence, attendu vers le <b>${esc(formatDay(p.expectedReturn))}</b>`;
       const why = p.need ? `<details class="why"><summary>${icon('help', 14)}Pourquoi cette date ?</summary><ul>${needLines(p, { multi: plan.multi }).map((l) => `<li>${esc(l)}</li>`).join('')}</ul></details>` : '';
-      const body = stays(p.departures, plan.multi) + pickupLine(reg, p.date) + `<div class="lot-ret">${icon('undo', 14)}${ret}</div>${why}`
+      const body = stays(p.departures, plan.multi) + pickupLine(reg, p.date) + (gone && reg.returnedAt ? `<div class="lot-ret">${icon('check', 14)}Reçu le <b>${esc(formatDay(reg.returnedAt))}</b> (confirmé)</div>` : `<div class="lot-ret">${icon('undo', 14)}${ret}</div>${why}`)
         + (p.warnings.length ? `<div class="lm bad-t">${icon('alert', 14)}<span>${p.warnings.length > 1 ? `${p.warnings.length} alertes : ` : ''}${esc(p.warnings[0])}</span></div>` : '') + noteLine(sid, p.date);
-      const items = lotMenuItems({ sid, date: p.date, today, reg, anchor: p.anchor, back, note: n });
-      upcoming.push({ sort: p.date, html: card(`${prefix}Enlèvement le ${esc(dmy(p.date))}`, pickupDoneChip(reg, p.date, today) || chip(st.tone, st.icon, st.label, '', SHORT_STATE[st.label] ?? `annonce le ${dm(p.notifyBy)}`), pickupHref(sid, p.anchor), body, items) });
+      const items = lotMenuItems({ sid, date: p.date, today, reg, hist: gone ? reg : null, anchor: p.anchor, back, note: n });
+      (gone ? atLaundry : upcoming).push({ sort: gone ? (reg.returnedAt ?? p.expectedReturn ?? p.date) : p.date, html: card(`${prefix}Enlèvement le ${esc(dmy(p.date))}`, pickupDoneChip(reg, p.date, today) || chip(st.tone, st.icon, st.label, '', SHORT_STATE[st.label] ?? `annonce le ${dm(p.notifyBy)}`), pickupHref(sid, p.anchor), body, items) });
     }
   }
   const section = (title, sub, list, desc = false) => (list.length
@@ -1775,7 +1780,9 @@ async function pageLot(env, ctx) {
   if (!plan || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return page(ctx, 'Lot', '<h1>Lot introuvable</h1>');
   const { today } = state;
   const reg = state.registry.get(regKey(siteId, date)) ?? null;
-  const hist = (plan.history ?? []).find((r) => r.date === date) ?? null;
+  const upc = plan.pickups.find((x) => x.date === date);
+  const hist = (plan.history ?? []).find((r) => r.date === date)
+    ?? (reg && date <= today ? { ...reg, expectedReturn: upc?.expectedReturn ?? upc?.returnBy ?? date, status: reg.returnedAt ? 'received' : 'awaiting' } : null);
   const notes = await loadNotes(env).catch(() => ({}));
   const n = notes[`${siteId}:${date}`];
   const qs = `site=${encodeURIComponent(siteId)}&date=${encodeURIComponent(date)}&back=${encodeURIComponent(back)}`;

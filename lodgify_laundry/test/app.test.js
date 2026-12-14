@@ -559,6 +559,8 @@ describe('interface', () => {
     expect(ag).toContain('Ramassage · linge de 2 départs');
     expect(ag).toContain('Détail, date, linge…');
     expect(ag).toContain('Commentaire…');
+    expect(ag).toContain('Retour prévu');
+    expect(ag).toContain('lot du lundi 7 décembre (pas encore enlevé)');
     expect(ag).not.toContain('pièces');
     expect(ag).toContain('Détails du stock');
     expect(ag).toContain('Lits possibles');

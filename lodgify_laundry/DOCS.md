@@ -287,6 +287,9 @@ Trois vues principales :
   sous les jours chargés, orange ou rouge s'il y a quelque chose à traiter ;
   touche un jour pour y aller), la ligne « maintenant », et les jours sans
   rien replié en une ligne. Mêmes lignes et mêmes actions que sur Aujourd'hui.
+  Les retours de lots y figurent : « Retour prévu » (lot pas encore enlevé),
+  « Retour du linge » (lot à la blanchisserie), « Linge revenu » (reçu, confirmé
+  ou d’office). ← remonte jusqu’à 9 semaines en arrière.
   Filtres **Tout / Linge / Ménage** ; le bouton de réglage affiche ou masque
   départs et arrivées, SMS manuels, et choisit le lieu. **Charger 14 jours de
   plus** en bas ; flèches pour avancer d'une semaine.

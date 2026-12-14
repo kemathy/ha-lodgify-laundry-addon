@@ -158,7 +158,7 @@ export function dayEvents(state, date, { flux = 'tout', stays = true, sms = true
           href, drawer: true,
           primary: canAnnounce && p.notifyBy <= addDays(today, 1) ? { label: 'Annoncer', icon: 'send', post: `/actions/envoyer?site=${enc(sid)}&anchor=${enc(p.anchor)}&back=${enc(back)}`, confirm: 'Envoyer l’annonce à la blanchisserie maintenant ?' } : null,
           more: [
-            ...lotMenuItems({ sid, date: p.date, today, reg: state.registry?.get(`${sid}:${p.date}`) ?? null, anchor: p.anchor, back, note: state.lotNotes?.[`${sid}:${p.date}`] }),
+            ...lotMenuItems({ sid, date: p.date, today, reg: state.registry?.get(`${sid}:${p.date}`) ?? null, hist: p.date <= today ? state.registry?.get(`${sid}:${p.date}`) ?? null : null, anchor: p.anchor, back, note: state.lotNotes?.[`${sid}:${p.date}`] }),
             ...(canAnnounce && p.notifyBy > addDays(today, 1) ? [{ label: 'Annoncer maintenant', icon: 'send', post: `/actions/envoyer?site=${enc(sid)}&anchor=${enc(p.anchor)}&back=${enc(back)}`, confirm: 'Envoyer l’annonce à la blanchisserie maintenant ?' }] : []),
             { label: p.skipped ? 'Reprendre l’envoi automatique' : 'Gérer à la main', icon: 'hand', post: `/ramassage/manuel?site=${enc(sid)}&anchor=${enc(p.anchor)}&back=${enc(back)}` },
           ],
@@ -174,6 +174,43 @@ export function dayEvents(state, date, { flux = 'tout', stays = true, sms = true
           status: r.returnDelayTo ? chip('warn', 'clock', 'Reporté', '', 'reporté') : '', href: retHref, drawer: true,
           primary: date <= today ? { label: 'Reçu', icon: 'check', post: `/retour?${qs}`, fields: [['mode', 'revenu'], ['date', today]] } : null,
           more: lotMenuItems({ sid, date: r.date, today, reg: state.registry?.get(`${sid}:${r.date}`) ?? r, hist: r, back, note: state.lotNotes?.[`${sid}:${r.date}`] }),
+        });
+      }
+      // Enlèvements passés (lots déjà partis)
+      for (const r of (plan.history ?? []).filter((x) => (x.pickedUpOn ?? x.date) === date)) {
+        out.push({
+          sort: 9000, icon: FLOW.pickup, tone: 'neutral',
+          title: `Ramassage · linge de ${(r.stays ?? []).length || 1} départ${(r.stays ?? []).length > 1 ? 's' : ''}`, sub: `${r.pickedUpOn && r.pickedUpOn !== r.date ? `prévu le ${formatDay(r.date)} · ` : ''}${r.expectedReturn ? `retour ${r.receivedOn ? 'le' : 'attendu le'} ${formatDay(r.receivedOn ?? r.expectedReturn)}` : ''}${tag}`,
+          status: pickupDoneChip({ ...r }, r.date, today),
+          href: `/lot?site=${enc(sid)}&date=${enc(r.date)}&back=${enc(back)}`, drawer: true,
+          more: lotMenuItems({ sid, date: r.date, today, reg: r, hist: r, back, note: state.lotNotes?.[`${sid}:${r.date}`] }),
+        });
+      }
+      // Retours effectifs (confirmés, ou comptés d'office à la date prévue)
+      const awaitingDates = new Set((plan.awaiting ?? []).map((x) => x.date));
+      for (const r of (plan.history ?? []).filter((x) => x.receivedOn === date && !awaitingDates.has(x.date) && (x.status === 'received' || x.status === 'auto'))) {
+        const confirmed = Boolean(r.returnedAt);
+        out.push({
+          sort: 9001, icon: FLOW.ret, tone: 'ok',
+          title: 'Linge revenu', sub: `lot du ${formatDay(r.date)}${tag}`,
+          status: confirmed ? chip('ok', 'check', 'Reçu', '', 'reçu') : chip('neutral', 'check', 'Reçu · auto', 'Compté comme reçu à la date prévue (non confirmé)', 'reçu (auto)'),
+          href: `/lot?site=${enc(sid)}&date=${enc(r.date)}&back=${enc(back)}`, drawer: true,
+          more: lotMenuItems({ sid, date: r.date, today, reg: state.registry?.get(`${sid}:${r.date}`) ?? r, hist: r, back, note: state.lotNotes?.[`${sid}:${r.date}`] }),
+        });
+      }
+      // Lots pas encore à la blanchisserie (ou enlevés aujourd'hui) : retour prévu, ou déjà confirmé
+      for (const p of plan.pickups.filter((x) => x.anchor && x.departures.length)) {
+        const reg = state.registry?.get(`${sid}:${p.date}`) ?? null;
+        const gone = Boolean(reg) && p.date <= today;
+        const when = gone && reg.returnedAt ? reg.returnedAt : (p.expectedReturn ?? p.returnBy);
+        if (!when || when !== date || when < p.date) continue;
+        const done = gone && reg.returnedAt;
+        out.push({
+          sort: 9001, icon: FLOW.ret, tone: done ? 'ok' : 'neutral',
+          title: done ? 'Linge revenu' : 'Retour prévu', sub: `lot du ${formatDay(p.date)}${gone ? '' : ' (pas encore enlevé)'}${p.returnBy && !done ? ` · au plus tard le ${formatDay(p.returnBy)}` : ''}${tag}`,
+          status: done ? chip('ok', 'check', 'Reçu', '', 'reçu') : '',
+          href: gone ? `/lot?site=${enc(sid)}&date=${enc(p.date)}&back=${enc(back)}` : `/ramassage?site=${enc(sid)}&anchor=${enc(p.anchor)}&back=${enc(back)}`, drawer: true,
+          more: lotMenuItems({ sid, date: p.date, today, reg, hist: gone ? reg : null, anchor: p.anchor, back, note: state.lotNotes?.[`${sid}:${p.date}`] }),
         });
       }
     }
