@@ -837,6 +837,16 @@ describe('interface', () => {
     expect(storedConfig(e).sites[0].closures).toEqual([]);
   });
 
+  it('Aujourd’hui : annonce blanchisserie prévue, envoyée ou aucune', async () => {
+    const e = makeEnv();
+    let html = await (await get(e, '/')).text();
+    expect(html).toMatch(/Annonce prévue[^<]*· <a[^>]*>ramassage du lundi 7 décembre/);
+    expect(html).toContain('Pas d’annonce blanchisserie'); // demain
+    await runScheduled(e, THURSDAY_9H);
+    html = await (await get(e, '/')).text();
+    expect(html).toMatch(/Annonce envoyée à \d\d:\d\d · <a[^>]*>ramassage du lundi 7 décembre/);
+  });
+
   it('affiche la chronologie', async () => {
     const html = await (await get(makeEnv(), '/planning?jours=14&vue=frise')).text();
     expect(html).toContain('<h1>Planning</h1>');

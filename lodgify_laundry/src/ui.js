@@ -313,6 +313,33 @@ function depCount(p) {
   return n ? `${n} départ${n > 1 ? 's' : ''} · ` : '';
 }
 
+/** Ligne « annonce blanchisserie » d'un jour : envoyée, prévue, à faire à la main, ou aucune. */
+function announceLine(state, d) {
+  const { today, plans } = state;
+  const tz = state.tz || 'Europe/Paris';
+  const dayOf = (iso) => new Date(iso).toLocaleDateString('sv-SE', { timeZone: tz });
+  const multi = plans.length > 1;
+  const parts = [];
+  for (const plan of plans) {
+    const sid = plan.site.id;
+    const tag = multi ? ` · ${plan.site.name}` : '';
+    for (const p of plan.pickups.filter((x) => x.anchor && x.departures.length)) {
+      const reg = state.registry?.get(`${sid}:${p.date}`);
+      const href = `/ramassage?site=${encodeURIComponent(sid)}&anchor=${encodeURIComponent(p.anchor)}&back=%2F`;
+      const link = (t) => `<a href="${href}" data-drawer>${esc(t)}</a>`;
+      if (reg?.notifiedAt && dayOf(reg.notifiedAt) === d) {
+        parts.push({ tone: 'ok', ic: 'check', html: `Annonce envoyée à ${esc(new Date(reg.notifiedAt).toLocaleTimeString('fr-FR', { timeZone: tz, hour: '2-digit', minute: '2-digit' }))} · ${link(`ramassage du ${formatDay(p.date)}`)}${esc(tag)}` });
+      } else if (!p.announced && (p.notifyBy === d || (d === today && p.notifyBy < today))) {
+        const manual = p.skipped || !plan.site.laundry.to.length;
+        parts.push({ tone: manual ? 'warn' : 'info', ic: manual ? 'hand' : 'send',
+          html: `${manual ? 'Annonce à faire à la main' : d === today ? 'Annonce prévue aujourd’hui (envoi automatique)' : 'Annonce prévue (envoi automatique)'} · ${link(`ramassage du ${formatDay(p.date)}`)}${esc(tag)}` });
+      }
+    }
+  }
+  if (!parts.length) return `<div class="ag-ann mut">${icon('send', 14)}<span>Pas d’annonce blanchisserie</span></div>`;
+  return parts.map((x) => `<div class="ag-ann t-${x.tone}">${icon(x.ic, 14)}<span>${x.html}</span></div>`).join('');
+}
+
 function stockAlertsOf(state, horizon = 14) {
   const labels = Object.fromEntries(state.config.items.map((i) => [i.key, i.label]));
   return state.plans.flatMap((plan) => dailyProjection(plan, state.today, horizon, labels)
@@ -400,7 +427,7 @@ async function pageState(env, ctx) {
     : `<div class="ag-banner t-ok">${icon('check', 20)}<span>Tout est en ordre${nextEv ? `<small>Prochain : ${esc(nextEv)}</small>` : ''}</span></div>`;
   const dayBlock = (d, label) => {
     const html = agendaDay(state, d, { back: '/' });
-    return `<section class="ag-day"><h2 class="ag-h${d === today ? ' today' : ''}">${label} · ${esc(formatDay(d))}</h2>${html ? `<div class="ag-list">${html}</div>` : '<div class="card mut">Rien de prévu.</div>'}</section>`;
+    return `<section class="ag-day"><h2 class="ag-h${d === today ? ' today' : ''}">${label} · ${esc(formatDay(d))}</h2>${announceLine(state, d)}${html ? `<div class="ag-list">${html}</div>` : '<div class="card mut">Rien de prévu.</div>'}</section>`;
   };
   // Résumé des 5 jours suivants
   const week = { menage: 0, ramassage: 0, retour: 0 };

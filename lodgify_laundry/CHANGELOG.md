@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.12.0
+
+- Aujourd’hui : sous « Aujourd’hui » et « Demain », une ligne dit si une **annonce à la blanchisserie** est prévue (envoi automatique), déjà envoyée (avec l’heure), à faire à la main, ou s’il n’y en a pas ; elle ouvre le ramassage concerné.
+
 ## 3.11.0
 
 - **Retour d’un lot enlevé aujourd’hui** : dès le jour du ramassage (enlevé confirmé ou d’office), le lot passe dans « À la blanchisserie » et son menu ⋯ propose Reçu aujourd’hui / Reçu un autre jour / Pas reçu ; le panneau du lot aussi.
