@@ -810,8 +810,8 @@ date et le nombre de pièces.
 | `sensor.blanchisserie_retours_attendus` | nombre de lots | prochain retour, pièces |
 | `sensor.blanchisserie_stock_marge` | marge minimale au-dessus de la réserve sur 14 j | article, stock propre, date, lieu |
 
-Ces capteurs sont recréés à chaque passage : après un redémarrage de Home
-Assistant, ils réapparaissent au passage suivant (au plus une heure).
+Home Assistant oublie ces capteurs quand il redémarre : le module renvoie leurs
+dernières valeurs dès qu'il s'y reconnecte, en moins d'une minute en général.
 
 Exemple d'automatisation : allumer une lampe en orange quand une alerte
 apparaît.

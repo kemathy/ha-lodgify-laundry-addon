@@ -14,6 +14,7 @@ import { addDays, formatDay } from './linen.js';
 
 const DEDUP_PREFIX = 'notified:';
 const ACTION = 'LL';
+const SENSOR_PREFIX = 'hasensor:';
 
 export const haAvailable = (env) => Boolean(env.SUPERVISOR_TOKEN);
 const base = (env) => env.HA_URL || 'http://supervisor/core';
@@ -127,7 +128,23 @@ export async function haEvent(env, type, data) {
 
 export async function haState(env, entity, state, attributes) {
   if (!haAvailable(env)) return;
-  await ha(env, `/states/${entity}`, { state: String(state), attributes });
+  const body = { state: String(state), attributes };
+  // Gardé de côté : Home Assistant oublie ces capteurs à chaque redémarrage.
+  await env.STATE?.put(SENSOR_PREFIX + entity, JSON.stringify(body));
+  await ha(env, `/states/${entity}`, body);
+}
+
+/** Renvoie les dernières valeurs des capteurs, sans relancer de passage (donc sans mail). */
+export async function republishSensors(env) {
+  if (!haAvailable(env)) return 0;
+  const { keys } = await env.STATE.list({ prefix: SENSOR_PREFIX });
+  const sent = await Promise.allSettled(keys.map(async ({ name }) => {
+    const body = JSON.parse(await env.STATE.get(name));
+    await ha(env, `/states/${name.slice(SENSOR_PREFIX.length)}`, body);
+  }));
+  const failed = sent.find((r) => r.status === 'rejected');
+  if (failed) console.error('Capteurs Home Assistant :', failed.reason.message);
+  return sent.filter((r) => r.status === 'fulfilled').length;
 }
 
 /** Une seule notification par clé (alerte, retour du jour…), pendant `ttl` secondes. */
@@ -295,7 +312,7 @@ export function parseAction(action) {
  * Écoute les boutons touchés dans l'application mobile (WebSocket de Home Assistant).
  * Reconnexion automatique. Renvoie une fonction d'arrêt.
  */
-export function listenActions(env, handler, { WebSocketImpl = globalThis.WebSocket, onSmsEvent = null } = {}) {
+export function listenActions(env, handler, { WebSocketImpl = globalThis.WebSocket, onSmsEvent = null, onConnect = null } = {}) {
   if (!haAvailable(env) || !WebSocketImpl) return () => {};
   let ws = null;
   let stopped = false;
@@ -310,6 +327,7 @@ export function listenActions(env, handler, { WebSocketImpl = globalThis.WebSock
       else if (msg.type === 'auth_ok') {
         ws.send(JSON.stringify({ id: 1, type: 'subscribe_events', event_type: 'mobile_app_notification_action' }));
         if (onSmsEvent) ws.send(JSON.stringify({ id: 2, type: 'subscribe_events', event_type: 'lodgify_laundry_brevo_sms' }));
+        if (onConnect) Promise.resolve().then(onConnect).catch((err) => console.error('Reconnexion à Home Assistant :', err.message));
       } else if (msg.type === 'event' && msg.id === 2 && onSmsEvent) {
         try { await onSmsEvent(msg.event?.data ?? {}); } catch (err) { console.error('Suivi SMS (webhook) en échec :', err.message); }
       } else if (msg.type === 'event') {
