@@ -54,7 +54,7 @@ import { archiveLots, loadArchive, loadNotes, lotStats, saveNote } from './lots.
 import { lotMenuItems, pickupDoneChip, menu as agendaMenu, dayEvents as agendaEvents, dayHtml as agendaDay, dayKinds } from './agenda.js';
 import { loadManualSms, smsLink, smsRoute } from './uiSms.js';
 import { cleaningView } from './cleaningRun.js';
-import { CONFIG_NAV, chip, icon, layout, pickupChip, pickupState, sparkSvg } from './uikit.js';
+import { CONFIG_NAV, chip, fold, icon, layout, pickupChip, pickupState, sparkSvg } from './uikit.js';
 import { haAvailable, haNotify, notifyServices, resolvePanelUrl, publishSensors } from './homeassistant.js';
 import { addDays, closureOn, esc, formatDay, isLaundryDay, laundryDaysAfter, todayIn } from './linen.js';
 import { SMS_VARS, TEMPLATE_VARS, bedCapacity, dailyProjection, pluralLabel, stockPhrase, isNeedWarning, itemLines, needLines, planSite, setupText, renderPickups, stayItems, staySetup } from './planning.js';
@@ -520,7 +520,7 @@ async function pageLotStats(env, ctx) {
         ${kpi('Retours confirmés', st.confirmed ? f1(st.confirmedMean) : '—', `${st.confirmed} lot(s) indiqués à la main`)}
         ${kpi('Dans les délais', st.onTime == null ? '—' : `${Math.round(st.onTime * 100)} %`, st.withLimit ? `${st.withLimit} lot(s) avec date limite` : 'aucune date limite')}</div>
       <div class="card"><h3 style="margin-top:0">Enlèvements par mois</h3><svg class="lotbars" viewBox="0 0 ${months.length * W} ${H}" role="img" aria-label="Enlèvements par mois">${bars}</svg></div>
-      <div class="card flat"><div class="scroll"><table><tr><th>Mois</th><th class="n">Enlèvements</th><th class="n">Revenus</th><th class="n">Durée moy.</th><th class="n">Médiane</th><th class="n">Confirmés</th><th class="n">En retard</th></tr>${rows}</table></div></div>
+      ${fold('Détail par mois', 'enlèvements, revenus, durées, retards', `<div class="scroll"><table><tr><th>Mois</th><th class="n">Enlèvements</th><th class="n">Revenus</th><th class="n">Durée moy.</th><th class="n">Médiane</th><th class="n">Confirmés</th><th class="n">En retard</th></tr>${rows}</table></div>`)}
       <p class="mut small">Durée : jours calendaires entre l’enlèvement et le retour. Un lot non confirmé compte pour sa date de retour prévue (acceptée d’office) ; la colonne Confirmés ne retient que les retours indiqués à la main. Données depuis le ${esc(formatDay(st.first))} (l’historique commence avec cette version, plus les lots encore en mémoire).</p>`;
   }).join('');
   return page(ctx, 'Linge', `${head}${blocks}<style>.grid.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:12px}.grid.kpis .kpi{margin:0}.lotbars{width:100%;height:auto;max-height:180px}.lotbars .bar{fill:var(--ll-accent,#0b6bcb)}.lotbars .bl{font-size:10px;font-weight:600;fill:var(--ll-fg,currentColor)}.lotbars .bx{font-size:8px;fill:var(--ll-muted,#888)}</style>`);
@@ -555,11 +555,27 @@ async function pageStock(env, ctx) {
       }
       return `<tr><td><b>${esc(i.label)}</b></td><td class="n">${num(`q_${i.key}`, site.stock[i.key] ?? 0, `aria-label="Total ${esc(i.label)}"`)}</td>${live}</tr>`;
     }).join('');
-    return `${explorer}<form method="post" action="/stock?site=${encodeURIComponent(site.id)}" class="card flat">
-      <div class="row between" style="padding:14px 16px 0"><h3>${esc(site.name)}</h3><span class="mut small">réserve : ${site.reserveSets} jeu(x) du plus grand logement</span></div>
+    // Vue courte : une ligne par article ; le tableau (saisie) et l'explorateur se déplient
+    const shortRows = s ? config.items.map((i) => {
+      const values = days.map((d) => d.clean[i.key] ?? 0);
+      const min = Math.min(...values);
+      const minDay = days[values.indexOf(min)];
+      const neg = days.find((d) => (d.clean[i.key] ?? 0) < 0);
+      const tone = neg ? 'bad' : min < s.reserve[i.key] ? 'warn' : 'ok';
+      return { tone, html: `<li class="stk-l"><span class="dot t-${tone}"></span><span><b>${esc(i.label)}</b><br><span class="mut small">${esc(stockPhrase(s.clean[i.key], i.label, s.reserve[i.key]))} au placard · ${s.out[i.key]} sorti${s.out[i.key] > 1 ? 's' : ''}${neg ? ` · <b class="negc">rupture le ${esc(formatDay(neg.date))}</b>` : min < s.reserve[i.key] ? ` · sous la réserve le ${esc(formatDay(minDay.date))}` : ''}</span></span></li>` };
+    }) : [];
+    const attention = shortRows.filter((r) => r.tone !== 'ok');
+    const fine = shortRows.filter((r) => r.tone === 'ok');
+    const short = attention.map((r) => r.html).join('')
+      + (fine.length ? (attention.length ? `<li class="stk-more"><details><summary>${fine.length} autre${fine.length > 1 ? 's' : ''} article${fine.length > 1 ? 's' : ''} sans souci</summary><ul class="stk-list">${fine.map((r) => r.html).join('')}</ul></details></li>` : fine.map((r) => r.html).join('')) : '');
+    const worstN = s ? config.items.filter((i) => days.some((d) => (d.clean[i.key] ?? 0) < (s.reserve[i.key] ?? 0))).length : 0;
+    return `<div class="card" style="margin-bottom:0"><div class="row between"><h3 style="margin:0">${esc(site.name)}</h3><span class="mut small">${s ? (worstN ? `${worstN} article${worstN > 1 ? 's' : ''} sous la réserve d’ici 30 j` : 'stock suffisant sur 30 j') : ''}</span></div>${short ? `<ul class="stk-list">${short}</ul>` : ''}</div>
+      ${explorer ? fold('Explorer dans le temps', 'graphique jour par jour sur 60 jours', explorer, { id: `fx-${sxId}`, open: Boolean(jour) }) : ''}
+      ${fold('Détail et saisie du stock', 'total, sorti, propre, réserve, minimum sur 30 j · modifier après un achat ou un inventaire', `<form method="post" action="/stock?site=${encodeURIComponent(site.id)}" class="card flat" style="margin:0">
+      <div class="row between" style="padding:14px 16px 0"><span class="mut small">réserve : ${site.reserveSets} jeu(x) du plus grand logement</span></div>
       <div class="scroll"><table class="stock-t"><tr><th>Article</th><th class="n">Total</th><th class="n">Sorti</th><th class="n">Propre</th><th class="n">Réserve</th><th class="n">Dispo</th><th class="n">Min. 30 j</th><th>Rupture prévue</th><th>Projection 30 j</th></tr>${rows}</table></div>
       <div style="padding:0 16px 16px"><div class="fields"><div><label>Motif de la modification</label><input name="reason" placeholder="Achat de 6 torchons, inventaire du 1er du mois…"></div></div>
-      <div class="actions"><button class="primary">${icon('check', 16)}Enregistrer le stock</button></div></div></form>`;
+      <div class="actions"><button class="primary">${icon('check', 16)}Enregistrer le stock</button></div></div></form>`, { id: `fs-${sxId}` })}`;
   }).join('');
   return page(ctx, 'Linge', `<div class="head"><div><h1>Linge</h1><p class="sub">Stock : seule la colonne Total se modifie, après un achat, une perte ou un inventaire. Le reste est calculé.</p></div></div>${lingeTabs('stock')}
     ${state ? '' : '<div class="card t-warn">Lodgify ne répond pas : colonnes calculées indisponibles.</div>'}${body}
@@ -617,8 +633,9 @@ async function pageProperties(env, ctx) {
       ...config.sites.map((s) => `<option value="${esc(s.id)}" ${s.id === p.siteId ? 'selected' : ''}>${esc(s.name)}</option>`)].join('');
     const qty = config.items.map((i) => `<tr><td>${esc(i.label)}</td><td class="mut">${esc(BASES[i.basis])}</td>
       <td class="n">${num(`q_${i.key}`, p.qty[i.key] ?? '', `placeholder="${i.qty}"`)}</td></tr>`).join('');
-    return `<form method="post" action="/logements?id=${encodeURIComponent(id)}" class="card">
-      <div class="row"><h3>${esc(name)}</h3>${state}${gone}<span class="mut">#${esc(id)}</span></div>
+    const siteName = config.sites.find((x) => x.id === p.siteId)?.name;
+    const custom = Object.keys(p.qty ?? {}).length;
+    return fold(`${esc(name)} ${state}${gone}`, `${p.enabled && siteName ? esc(siteName) : 'non suivi'} · ${p.bedsDouble} lit${p.bedsDouble > 1 ? 's' : ''} double${p.bedsDouble > 1 ? 's' : ''}, ${p.bedsSingle} simple${p.bedsSingle > 1 ? 's' : ''}${custom ? ` · ${custom} quantité${custom > 1 ? 's' : ''} propre${custom > 1 ? 's' : ''}` : ''} · #${esc(id)}`, `<form method="post" action="/logements?id=${encodeURIComponent(id)}">
       <input type="hidden" name="name" value="${esc(name)}">
       <div class="fields">
         <div><label>Lieu</label><select name="siteId">${options}</select></div>
@@ -628,7 +645,7 @@ async function pageProperties(env, ctx) {
       <label class="inline" style="margin-top:12px"><input type="checkbox" name="enabled" ${p.enabled ? 'checked' : ''}> Suivre ce logement (calcul du linge et annonces)</label>
       <details><summary>Linge par séjour (vide = valeur par défaut de l’article)</summary>
         <div class="scroll"><table><tr><th>Article</th><th>Règle</th><th class="n">Quantité</th></tr>${qty}</table></div></details>
-      <div class="actions"><button class="primary">Enregistrer</button></div></form>`;
+      <div class="actions"><button class="primary">Enregistrer</button></div></form>`, { id: `logement-${esc(id)}` });
   }).join('');
   return page(ctx, 'Logements', `<h1>Logements</h1><p class="sub">Liste récupérée depuis Lodgify. Rattache chaque logement à un lieu pour le suivre.</p>
     ${err ? `<div class="card bad">${esc(err)}</div>` : ''}
@@ -659,11 +676,11 @@ async function postProperty(env, ctx, form) {
 
 // --- Lieux ----------------------------------------------------------------------------
 
-function siteForm(site, config) {
+function siteForm(site, config, { single = false } = {}) {
   const props = Object.entries(config.properties).filter(([, p]) => p.siteId === site.id);
   const days = [1, 2, 3, 4, 5, 6, 0].map((d) => `<label class="inline"><input type="checkbox" name="wd_${d}" ${site.workdays.includes(d) ? 'checked' : ''}> ${WEEKDAYS[d]}</label>`).join('');
-  return `<form method="post" action="/lieux?id=${encodeURIComponent(site.id)}" class="card">
-    <div class="row"><h3>${esc(site.name)}</h3><span class="mut">${props.length} logement(s) rattaché(s)</span></div>
+  const summary = `${props.length} logement${props.length > 1 ? 's' : ''} · ${site.laundry.to.length ? esc(site.laundry.to.join(', ')) : 'aucun mail de blanchisserie'} · préavis ${site.noticeDays} j ouvré${site.noticeDays > 1 ? 's' : ''} · réserve ${site.reserveSets} jeu${site.reserveSets > 1 ? 'x' : ''}`;
+  return `${fold(esc(site.name), summary, `<form method="post" action="/lieux?id=${encodeURIComponent(site.id)}">
     <div class="fields">
       <div><label>Nom du lieu (apparaît dans les mails)</label><input name="name" value="${esc(site.name)}" required></div>
       <div><label>Mail(s) de la blanchisserie</label><input name="to" value="${esc(site.laundry.to.join(', '))}" placeholder="contact@blanchisserie.fr"></div>
@@ -694,7 +711,7 @@ function siteForm(site, config) {
     ${smsTemplateHtml(site)}
     <div class="actions"><button class="primary">Enregistrer</button>
       <button class="danger" formaction="/lieux/supprimer?id=${encodeURIComponent(site.id)}" ${props.length ? 'disabled title="Détache d’abord ses logements"' : ''}>Supprimer</button></div>
-  </form>
+  </form>`, { id: `lieu-${esc(site.id)}`, open: single })}
   ${closuresCard(site)}`;
 }
 
@@ -703,14 +720,15 @@ function closuresCard(site, today = new Date().toISOString().slice(0, 10)) {
   const rows = site.closures.map((c, i) => `<tr${c.to < today ? ' class="mut"' : ''}><td>${esc(formatDay(c.from))}</td><td>${esc(formatDay(c.to))}</td><td>${esc(c.label || '—')}</td>
     <td>${c.to < today ? '<span class="mut">passée</span>' : c.from <= today ? badge('warn', 'en cours') : ''}</td>
     <td><form method="post" action="/lieux/fermeture/supprimer?id=${id}&i=${i}"><button class="danger">Supprimer</button></form></td></tr>`).join('');
-  return `<div class="card" style="margin-top:-6px"><h3>${esc(site.name)} : indisponibilités de la blanchisserie</h3>
-    <p class="mut" style="margin:4px 0 8px">Vacances, fermeture exceptionnelle… Ces jours comptent comme non ouvrés dans tous les calculs : pas de ramassage ni de retour, dates limites, préavis, délai convenu et stock projeté.</p>
+  const upcoming = site.closures.filter((c) => c.to >= today);
+  return fold(`${esc(site.name)} : indisponibilités de la blanchisserie`, upcoming.length ? `${upcoming.length} période${upcoming.length > 1 ? 's' : ''} à venir · prochaine du ${esc(formatDay(upcoming[0].from))} au ${esc(formatDay(upcoming[0].to))}` : 'aucune période à venir', `
+    <p class="mut" style="margin:0 0 8px">Vacances, fermeture exceptionnelle… Ces jours comptent comme non ouvrés dans tous les calculs : pas de ramassage ni de retour, dates limites, préavis, délai convenu et stock projeté.</p>
     ${rows ? `<div class="scroll"><table><tr><th>Du</th><th>Au (inclus)</th><th>Motif</th><th></th><th></th></tr>${rows}</table></div>` : '<p class="mut">Aucune période.</p>'}
     <form method="post" action="/lieux/fermeture/ajouter?id=${id}"><div class="fields">
       <div><label>Du</label><input type="date" name="from" required></div>
       <div><label>Au (inclus)</label><input type="date" name="to" required></div>
       <div><label>Motif (facultatif)</label><input name="label" placeholder="Congés d’été"></div>
-    </div><div class="actions"><button class="primary">Ajouter la période</button></div></form></div>`;
+    </div><div class="actions"><button class="primary">Ajouter la période</button></div></form>`, { id: `fermetures-${esc(site.id)}` });
 }
 
 async function postAddClosure(env, ctx, form) {
@@ -739,9 +757,9 @@ async function postDeleteClosure(env, ctx) {
 async function pageSites(env, ctx) {
   const config = await loadConfig(env);
   return page(ctx, 'Lieux', `<h1>Lieux</h1><p class="sub">Un lieu = une adresse : un stock de linge, une blanchisserie, des ramassages communs à ses logements.</p>
-    ${config.sites.map((s) => siteForm(s, config)).join('')}
-    <form method="post" action="/lieux/nouveau" class="card"><h3>Nouveau lieu</h3><label>Nom</label><input name="name" required placeholder="Gîte des Pins">
-      <div class="actions"><button class="primary">Créer</button></div></form>`);
+    ${config.sites.map((s) => siteForm(s, config, { single: config.sites.length === 1 })).join('')}
+    ${fold(`${icon('plus', 14)} Nouveau lieu`, 'une autre adresse, avec son stock et sa blanchisserie', `<form method="post" action="/lieux/nouveau"><label style="margin-top:0">Nom</label><input name="name" required placeholder="Gîte des Pins">
+      <div class="actions"><button class="primary">Créer</button></div></form>`, { open: !config.sites.length })}`);
 }
 
 async function postSite(env, ctx, form) {
@@ -894,7 +912,7 @@ async function pageCalc(env, ctx) {
     const setup = staySetup({ adults: comp[0], children: comp[1], infants: comp[2] }, chosen, c);
     const linen = itemLines(stayItems(setup, chosen, config.items), config.items);
     return `<tr${mark ? ' class="info"' : ''}><td>${esc(label)}${setup.assumed ? '<br><span class="mut">nombre inconnu</span>' : ''}</td><td>${esc(beds(setup))}</td>
-      <td class="mut">${esc(linen.join(' ; ') || '—')}</td></tr>`;
+      <td>${linen.length ? `<details class="why" style="margin:0"><summary>${linen.length} article${linen.length > 1 ? 's' : ''}</summary><ul>${linen.map((l) => `<li>${esc(l)}</li>`).join('')}</ul></details>` : '<span class="mut">—</span>'}</td></tr>`;
   };
   const table = [tested ? line(tested, `${who(tested)} (test)`, true) : '', ...rows.map((r) => line(r)), line([0, 0, 0], 'Voyageurs inconnus')].join('');
   const opts = [...props.map((p) => `<option value="${esc(p.id)}" ${p.id === chosen.id ? 'selected' : ''}>${esc(p.name)} (${p.bedsDouble} doubles, ${p.bedsSingle} simples)</option>`),
@@ -903,7 +921,7 @@ async function pageCalc(env, ctx) {
     `<label class="inline"><input type="radio" name="${name}" value="${k}" ${value === k ? 'checked' : ''}> ${esc(label)}</label>`).join('<br>');
   return page(ctx, 'Calculs', `<h1>Calculs du linge</h1>
     <p class="sub">Comment les voyageurs d’une réservation sont répartis dans les lits. Le linge de chaque séjour en découle, avec les règles de la page <a href="/articles">Articles</a> et les quantités propres à chaque logement.</p>
-    <form method="post" action="/calculs" class="card"><h3>Règles de répartition</h3>
+    ${fold('Règles de répartition', esc([c.pairAdults ? 'adultes par deux' : 'adultes seuls', FILL_ORDERS[c.fillOrder] ? `surplus : ${FILL_ORDERS[c.fillOrder]}` : '', c.unknownGuests ? `inconnu = ${c.unknownGuests} adulte(s)` : 'inconnu = logement plein'].filter(Boolean).join(' · ')), `<form method="post" action="/calculs">
       <label class="inline" style="margin-top:12px"><input type="checkbox" name="pairAdults" ${c.pairAdults ? 'checked' : ''}> Les adultes dorment par deux dans les lits doubles</label><br>
       <label class="inline"><input type="checkbox" name="smallGroupOneDouble" ${c.smallGroupOneDouble ? 'checked' : ''}> Une ou deux personnes n’occupent qu’un lit double (même un adulte et un enfant)</label>
       <label>Personnes restantes après ces règles (surplus) : d’abord les…</label>${radio('fillOrder', FILL_ORDERS, c.fillOrder)}
@@ -914,7 +932,7 @@ async function pageCalc(env, ctx) {
       <label>Bébés</label>${radio('infants', INFANT_MODES, c.infants)}
       <label>Nombre de voyageurs inconnu (blocage, canal qui ne le transmet pas)</label>
       <div class="row">${num('unknownGuests', c.unknownGuests, 'max="40"')}<span class="mut">adulte(s) — 0 = logement plein, tous les lits faits (prudent)</span></div>
-      <div class="actions"><button class="primary">Enregistrer</button><button name="reset" value="1">Revenir aux valeurs par défaut</button></div></form>
+      <div class="actions"><button class="primary">Enregistrer</button><button name="reset" value="1">Revenir aux valeurs par défaut</button></div></form>`)}
     <h2>Simulation</h2>
     <form method="get" action="/calculs" class="card"><div class="fields">
       <div><label>Logement</label><select name="logement">${opts}</select></div>
@@ -1024,6 +1042,8 @@ async function pageAdjust(env, ctx) {
   const next = plan.pickups.find((x) => x.date > p.date && x.anchor);
   const log = (await loadLog(env, 200).catch(() => [])).filter((e) => e.siteName === site.name && String(e.subject ?? '').includes(formatDay(p.date))).slice(0, 5);
   const canSend = !p.skipped && site.laundry.to.length && (!p.announced || pending);
+  const changedN = items.filter((i) => (p.items[i.key] ?? 0) !== (p.computedItems[i.key] ?? 0)).length;
+  const retSummary = mode === 'auto' ? `automatique · ${p.computedReturnBy ? `avant le ${formatDay(p.computedReturnBy)}` : 'sans urgence'}` : mode === 'none' ? 'aucune date demandée' : mode === 'days' ? `J+${o.returnDays} ouvrés` : `le ${formatDay(o.returnDate)}`;
   const hist = [...log.map((e) => ({ at: e.at, text: `${e.kind} · ${e.subject}` })), ...(reg?.events ?? [])].sort((x, y) => String(y.at).localeCompare(String(x.at))).slice(0, 10);
   const body = `
   <div class="row" style="gap:6px">${pickupDoneChip(reg, p.date, state.today) || pickupChip(p, state.today, { pending })}${p.mergeId ? chip('neutral', 'merge', 'Fusionné') : ''}${p.skipped && p.announced ? chip('neutral', 'hand', 'Manuel') : ''}</div>
@@ -1033,21 +1053,22 @@ async function pageAdjust(env, ctx) {
     <div class="kpi" style="min-height:0"><span>Départs</span><b>${p.departures?.length ?? 0}</b></div>
     <div class="kpi" style="min-height:0"><span>Retour limite</span><b style="font-size:16px">${p.returnBy ? esc(formatDay(p.returnBy)) : p.returnMode === 'none' ? 'aucune date' : 'sans urgence'}</b></div>
   </div>
-  ${p.warnings.length ? `<div class="card t-bad" style="margin-top:12px"><ul style="margin:0">${p.warnings.map((w) => `<li>${esc(w)}</li>`).join('')}</ul></div>` : ''}
+  ${p.warnings.length === 1 ? `<div class="card t-bad" style="margin-top:12px">${icon('alert', 14)} ${esc(p.warnings[0])}</div>` : ''}
+  ${p.warnings.length > 1 ? fold(`${icon('alert', 14)} ${p.warnings.length} alertes`, esc(p.warnings[0]), `<ul>${p.warnings.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>`, { cls: 'card t-bad' }) : ''}
   ${reg && (p.date <= state.today || reg.pickedUpOn) ? `<div class="card" id="enlevement" style="margin-top:12px"><h3 style="margin:0 0 6px">Enlèvement</h3>
     <p style="margin:0 0 8px">${reg.pickedUpOn ? `${icon('check', 14)} Confirmé${reg.pickedUpOn !== p.date ? ` : fait le <b>${esc(formatDay(reg.pickedUpOn))}</b>` : ''}.` : `${icon('truck', 14)} Considéré comme fait à la date prévue <span class="mut">(non confirmé)</span>.`}</p>
     <div class="row" style="gap:8px;flex-wrap:wrap">${reg.pickedUpOn
       ? `<form method="post" action="/lot/enleve?${`site=${encodeURIComponent(site.id)}&date=${encodeURIComponent(p.date)}&back=${encodeURIComponent(`/ramassage?${qs}&back=${encodeURIComponent(back)}`)}`}"><input type="hidden" name="mode" value="annuler"><button class="ghost small">${icon('undo', 16)}Annuler la confirmation</button></form>`
       : `<form method="post" action="/lot/enleve?${`site=${encodeURIComponent(site.id)}&date=${encodeURIComponent(p.date)}&back=${encodeURIComponent(`/ramassage?${qs}&back=${encodeURIComponent(back)}`)}`}"><input type="hidden" name="mode" value="ok"><input type="hidden" name="date" value="${esc(p.date)}"><button class="small primary">${icon('truck', 16)}Enlèvement réalisé</button></form>`}
       <a class="btn small ghost" href="/lot?${`site=${encodeURIComponent(site.id)}&date=${encodeURIComponent(p.date)}&back=${encodeURIComponent(`/ramassage?${qs}&back=${encodeURIComponent(back)}`)}`}#enlevement">${icon('calendar', 16)}Enlevé un autre jour…</a></div></div>` : ''}
-  <div class="card" id="date" style="margin-top:12px"><h3 style="margin:0 0 6px">Date du ramassage</h3>
+  ${fold('Date du ramassage', `${esc(formatDay(p.date))}${p.dateForced ? ` · choisie à la main (prévu le ${esc(formatDay(p.originalDate))})` : ' · calculée'}`, `
     <p class="${p.dateForced ? '' : 'mut'}" style="margin:0 0 8px">${p.dateForced ? `Choisie à la main · <b>prévu initialement le ${esc(formatDay(p.originalDate))}</b>` : 'Date calculée (premier jour ouvré après les départs).'}</p>
     <form method="post" action="/ramassage/date?${qs}" class="row" style="gap:8px;flex-wrap:wrap"><input type="hidden" name="back" value="${esc(back)}">
       <input type="date" name="date" value="${esc(p.date)}" min="${esc([state.today, p.departures.reduce((m, s) => (s.departure > m ? s.departure : m), '')].sort().at(-1))}" style="width:auto" aria-label="Nouvelle date du ramassage">
       <button>${icon('clock', 16)}Changer la date</button>
       ${p.dateForced ? `<button name="date" value="" class="ghost">${icon('undo', 16)}Revenir au ${esc(formatDay(p.originalDate))}</button>` : ''}</form>
-    ${p.announced ? '<p class="mut small" style="margin:8px 0 0">Déjà annoncé : un correctif partira à la blanchisserie avec la nouvelle date.</p>' : ''}</div>
-  ${p.need ? `<div class="card why-card" style="margin-top:12px"><h3 style="margin:0 0 6px">Pourquoi un retour avant le ${esc(formatDay(p.need.prepDate))} ?</h3><ul>${needLines(p, { multi }).map((l) => `<li>${esc(l)}</li>`).join('')}</ul></div>` : ''}
+    ${p.announced ? '<p class="mut small" style="margin:8px 0 0">Déjà annoncé : un correctif partira à la blanchisserie avec la nouvelle date.</p>' : ''}`, { id: 'date', open: ctx.url.hash === '#date' })}
+  ${p.need ? fold(`Pourquoi un retour avant le ${esc(formatDay(p.need.prepDate))} ?`, `arrivée le ${esc(formatDay(p.need.arrival ?? p.need.prepDate))} · lits à faire dès le ${esc(formatDay(p.need.prepDate))}`, `<ul>${needLines(p, { multi }).map((l) => `<li>${esc(l)}</li>`).join('')}</ul>`, { id: 'pourquoi', cls: 'why-card' }) : ''}
   <div class="actions" style="margin-top:12px">
     ${canSend ? `<form method="post" action="/actions/envoyer?${qs}" data-confirm="Envoyer ce mail à la blanchisserie maintenant ?"><button class="primary">${icon('send', 16)}${p.announced ? 'Envoyer le correctif' : 'Envoyer l’annonce'}</button></form>` : ''}
     <form method="post" action="/ramassage/manuel?${qs}"><button>${icon(p.skipped ? 'undo' : 'hand', 16)}${p.skipped ? 'Reprendre l’envoi auto' : 'Gérer à la main'}</button></form>
@@ -1056,24 +1077,24 @@ async function pageAdjust(env, ctx) {
     <a class="btn" href="${smsLink(`p:${site.id}:${p.anchor}`, '/planning')}">${icon('send', 16)}SMS…</a>
     ${reg ? `<form method="post" action="/actions/forget" data-confirm="L’annonce sera renvoyée au prochain passage. Continuer ?"><input type="hidden" name="key" value="${esc(regKey(site.id, p.date))}"><button class="ghost">${icon('undo', 16)}Oublier l’annonce</button></form>` : ''}
   </div>
-  <div class="section"><h3>Départs</h3><ul>${deps}</ul></div>
+  ${fold('Départs', esc(p.departures.map((x) => formatDay(x.departure)).join(' · ')), `<ul>${deps}</ul>`)}
   <form method="post" action="/ramassage?${qs}">
     <input type="hidden" name="back" value="${esc(back)}">
-    <div class="section"><h3>Linge à reprendre</h3><p class="mut" style="margin:4px 0 6px">Les lignes modifiées sont surlignées ; les autres suivent le calcul.</p>
-      <div class="scroll"><table><tr><th>Article</th><th class="n">Calcul</th><th class="n">À reprendre</th></tr>${rows}</table></div></div>
-    <div class="section"><h3>Retour du linge propre</h3><p class="mut" style="margin:4px 0 6px">Chaque choix indique son effet sur le stock des 30 prochains jours.</p>
+    ${fold('Linge à reprendre', changedN ? `${changedN} article${changedN > 1 ? 's' : ''} ajusté${changedN > 1 ? 's' : ''} à la main` : 'estimé d’après les voyageurs (non modifié)', `<p class="mut" style="margin:0 0 6px">Les lignes modifiées sont surlignées ; les autres suivent le calcul.</p>
+      <div class="scroll"><table><tr><th>Article</th><th class="n">Calcul</th><th class="n">À reprendre</th></tr>${rows}</table></div>`, { id: 'linge' })}
+    ${fold('Retour du linge propre', esc(retSummary), `<p class="mut" style="margin:0 0 6px">Chaque choix indique son effet sur le stock des 30 prochains jours.</p>
       <div class="chips">${chipsHtml}</div>
       <div class="chips"><label><input type="radio" name="ret" value="date" ${ret === 'date' ? 'checked' : ''}><span>Date précise</span><small>choisir ci-contre</small></label>
         <input type="date" name="retDate" value="${esc(o.returnDate ?? '')}" min="${esc(p.date)}" style="width:auto" aria-label="Date de retour"></div>
-      ${p.earliestReturn ? `<p class="mut">Délai convenu : retour possible à partir du ${esc(formatDay(p.earliestReturn))}.</p>` : ''}</div>
-    <div class="section"><h3>Mail</h3>
+      ${p.earliestReturn ? `<p class="mut">Délai convenu : retour possible à partir du ${esc(formatDay(p.earliestReturn))}.</p>` : ''}`, { id: 'retour' })}
+    ${fold('Mail', o.mailText ? 'texte personnalisé' : o.mailNote ? `note : ${esc(o.mailNote.slice(0, 60))}` : 'texte par défaut · aperçu', `
       <label>Note ajoutée pour ce ramassage</label><textarea name="mailNote" rows="2" placeholder="Merci de passer avant 11 h.">${esc(o.mailNote ?? '')}</textarea>
       <label>Texte personnalisé (remplace le bloc ; variables {date}, {linge}, {retour}…)</label><textarea name="mailText" rows="3">${esc(o.mailText ?? '')}</textarea>
-      <details${pending ? ' open' : ''}><summary>Aperçu du mail</summary><pre>${esc(preview.subject)}\n\n${esc(preview.text)}</pre></details></div>
+      <details${pending ? ' open' : ''}><summary>Aperçu du mail</summary><pre>${esc(preview.subject)}\n\n${esc(preview.text)}</pre></details>`, { id: 'mail' })}
     <input type="hidden" name="skip" value="${o.skip ? 'on' : ''}">
     <div class="actions"><button class="primary">${icon('check', 16)}Enregistrer</button><button formaction="/ramassage/retablir?${qs}" class="ghost">Tout rétablir</button></div>
   </form>
-  ${hist.length ? `<div class="section"><h3>Historique</h3><ul>${hist.map((e) => `<li><span class="mut">${esc(dt(e.at, state.tz))}</span> · ${esc(e.text)}${e.by ? ` <span class="mut">(${esc(e.by)})</span>` : ''}</li>`).join('')}</ul></div>` : ''}`;
+  ${hist.length ? fold('Historique', `${hist.length} événement${hist.length > 1 ? 's' : ''} · dernier : ${esc(hist[0].text)}`, `<ul>${hist.map((e) => `<li><span class="mut">${esc(dt(e.at, state.tz))}</span> · ${esc(e.text)}${e.by ? ` <span class="mut">(${esc(e.by)})</span>` : ''}</li>`).join('')}</ul>`, { id: 'historique' }) : ''}`;
   return page(ctx, `Ramassage du ${formatDay(p.date)}`, body);
 }
 
@@ -1734,7 +1755,8 @@ function lotsHtml(state, plans, start, end, pendingSet, items, { notes = {}, bac
     const name = s.guestName || `Réservation ${s.id}`;
     return `<li><b>${esc(name)}</b>${multi && s.propertyName ? ` · ${esc(s.propertyName)}` : ''}${s.arrival ? ` · ${esc(dm(s.arrival))} → ${esc(dm(s.departure))}` : ''}${who ? `<span class="mut"> · ${esc(who.who)} · ${esc(who.beds)}</span>` : ''}</li>`;
   };
-  const stays = (list, multi) => (list.length ? `<ul class="lot-stays">${list.map((s) => stayLine(s, multi)).join('')}</ul>` : '');
+  const stays = (list, multi) => (!list.length ? '' : list.length <= 2 ? `<ul class="lot-stays">${list.map((s) => stayLine(s, multi)).join('')}</ul>`
+    : `<ul class="lot-stays">${list.slice(0, 2).map((s) => stayLine(s, multi)).join('')}</ul><details class="why" style="margin:0 0 4px"><summary>${list.length - 2} autre${list.length > 3 ? 's' : ''} séjour${list.length > 3 ? 's' : ''}</summary><ul class="lot-stays">${list.slice(2).map((s) => stayLine(s, multi)).join('')}</ul></details>`);
   const qs = (sid, date) => `site=${encodeURIComponent(sid)}&date=${encodeURIComponent(date)}&back=${encodeURIComponent(back)}`;
   const lotHref = (sid, date, anchor = '') => `/lot?site=${encodeURIComponent(sid)}&date=${encodeURIComponent(date)}&back=${encodeURIComponent(back)}${anchor ? `#${anchor}` : ''}`;
   const noteLine = (sid, date) => { const n = notes[`${sid}:${date}`]; return n ? `<div class="lot-note">${icon('pencil', 14)}<span>${esc(n.text)}</span></div>` : ''; };
@@ -1994,14 +2016,14 @@ function brevoCard(g, result) {
     out = `<div class="card t-ok" style="margin-top:12px"><div class="row">${icon('send', 18)}<b>Mail de test accepté par Brevo</b></div>
       <p style="margin:6px 0 0">Envoyé à ${esc(result.sent.to)}${result.sent.messageId ? ` · identifiant ${esc(result.sent.messageId)}` : ''}. Vérifie ta boîte (et les indésirables) dans quelques instants.</p></div>`;
   }
-  return `<div class="card" id="brevo"><h3>Tester Brevo</h3>
-    <p class="mut" style="margin:4px 0 8px">Vérifie la clé API et l’expéditeur sans rien envoyer, ou envoie un vrai mail de test (enregistré dans le Journal).</p>
+  return fold('Tester Brevo', 'vérifier la clé API et l’expéditeur, ou envoyer un mail de test', `
+    <p class="mut" style="margin:0 0 8px">Vérifie la clé API et l’expéditeur sans rien envoyer, ou envoie un vrai mail de test (enregistré dans le Journal).</p>
     <div class="row" style="align-items:flex-end">
       <form method="post" action="/reglages/brevo/verifier"><button>${icon('check', 16)}Vérifier la connexion</button></form>
       <form method="post" action="/reglages/brevo/test" class="row grow" style="align-items:flex-end">
         <div class="grow" style="min-width:220px"><label style="margin-top:0">Envoyer un mail de test à</label><input type="email" name="to" required value="${esc(result?.sent?.to ?? g.alertTo[0] ?? g.mailFrom ?? '')}" placeholder="toi@exemple.fr"></div>
         <button class="primary">${icon('send', 16)}Envoyer le test</button></form>
-    </div>${out}</div>`;
+    </div>${out}`, { id: 'brevo', open: Boolean(out) });
 }
 
 async function haCard(env, g, result) {
@@ -2014,8 +2036,9 @@ async function haCard(env, g, result) {
   try { services = await notifyServices(env); } catch (e) { err = e.message; }
   if (h.service && !services.includes(h.service)) services.unshift(h.service);
   const res = result?.ha;
-  return `<form method="post" action="/reglages/ha" class="card" id="ha"><h3>Home Assistant</h3>
-    <p class="mut" style="margin:4px 0 8px">Notifications sur ton téléphone (avec boutons : envoyer le correctif, acquitter, linge revenu…), événements <code>lodgify_laundry_*</code> pour tes automatisations et capteurs <code>sensor.blanchisserie_*</code> pour tes tableaux de bord.</p>
+  const nOn = Object.keys(HA_NOTIFY).filter((k) => h.notify[k]).length;
+  return fold('Home Assistant', h.service ? `${esc(h.service)} · ${nOn} notification${nOn > 1 ? 's' : ''} activée${nOn > 1 ? 's' : ''}` : 'aucune notification', `<form method="post" action="/reglages/ha">
+    <p class="mut" style="margin:0 0 8px">Notifications sur ton téléphone (avec boutons : envoyer le correctif, acquitter, linge revenu…), événements <code>lodgify_laundry_*</code> pour tes automatisations et capteurs <code>sensor.blanchisserie_*</code> pour tes tableaux de bord.</p>
     ${err ? `<div class="card t-warn">${esc(err)}</div>` : ''}
     ${res ? `<div class="card ${res.ok ? 't-ok' : 't-bad'}" style="margin:8px 0">${icon(res.ok ? 'check' : 'alert', 16)} ${esc(res.message)}</div>` : ''}
     <div class="fields"><div><label>Service de notification</label><select name="service"><option value="">Aucun (pas de notification)</option>
@@ -2028,13 +2051,13 @@ async function haCard(env, g, result) {
     <label class="inline"><input type="checkbox" name="events" ${h.events ? 'checked' : ''}> Événements <code>lodgify_laundry_*</code></label><br>
     <label class="inline"><input type="checkbox" name="sensors" ${h.sensors ? 'checked' : ''}> Capteurs <code>sensor.blanchisserie_*</code></label>
     <div class="actions"><button class="primary">${icon('check', 16)}Enregistrer</button><button formaction="/reglages/ha/test" ${h.service ? '' : 'disabled title="Choisis et enregistre d’abord un service"'}>${icon('send', 16)}Envoyer une notification de test</button></div>
-  </form>`;
+  </form>`, { id: 'ha', open: Boolean(res) });
 }
 
 async function pageSettings(env, ctx, result = null) {
   const { general: g } = await loadConfig(env);
   return page(ctx, 'Réglages', `<h1>Réglages généraux</h1>${brevoCard(g, result)}${await haCard(env, g, result)}
-    <form method="post" action="/reglages" class="card"><div class="fields">
+    ${fold('Mails et correctifs', `${esc(g.mailFrom || 'expéditeur non renseigné')} · annonces de ${g.sendFrom} h à ${g.sendUntil} h · correctifs ${g.correctionMode === 'review' ? 'à valider' : 'automatiques'}`, `<form method="post" action="/reglages"><div class="fields">
       <div><label>Adresse d’expédition (domaine authentifié chez Brevo)</label><input name="mailFrom" value="${esc(g.mailFrom)}" required></div>
       <div><label>Nom d’expéditeur</label><input name="mailFromName" value="${esc(g.mailFromName)}"></div>
       <div><label>Alertes (« point à vérifier ») envoyées à</label><input name="alertTo" value="${esc(g.alertTo.join(', '))}"></div>
@@ -2045,7 +2068,7 @@ async function pageSettings(env, ctx, result = null) {
     <h3 style="margin-top:18px">Correctifs</h3><p class="mut" style="margin:4px 0">Quand un ramassage déjà annoncé change (réservation, ajustement, fusion).</p>
     <label class="inline"><input type="radio" name="correctionMode" value="auto" ${g.correctionMode !== 'review' ? 'checked' : ''}> Envoyés automatiquement au passage suivant</label><br>
     <label class="inline"><input type="radio" name="correctionMode" value="review" ${g.correctionMode === 'review' ? 'checked' : ''}> À valider : ils attendent dans « À faire » jusqu’à ce que tu cliques sur « Envoyer le correctif » (les annulations restent automatiques)</label>
-    <div class="actions"><button class="primary">Enregistrer</button></div></form>`);
+    <div class="actions"><button class="primary">Enregistrer</button></div></form>`, { id: 'mails' })}`);
 }
 
 async function postHa(env, ctx, form) {
@@ -2138,7 +2161,7 @@ async function pageJournal(env, ctx) {
     ${configLog.map((c) => `<tr><td>${esc(dt(c.at, tz))}</td><td>${esc(c.by)}</td><td>${esc(c.what)}${c.details?.changes
       ? `<br><span class="mut">${Object.entries(c.details.changes).map(([k, [a, b]]) => `${esc(k)} : ${a} → ${b}`).join(' · ')}${c.details.reason ? ` — ${esc(c.details.reason)}` : ''}</span>` : ''}</td></tr>`).join('')}
     </table></div>` : '<div class="card mut">Aucune modification.</div>';
-  return page(ctx, 'Journal', `<div class="head"><h1>Journal</h1>${smsButton}</div><h2>Envois (90 jours ; SMS : 12 mois)</h2>${sent}<h2>Modifications de configuration</h2>${changes}`);
+  return page(ctx, 'Journal', `<div class="head"><h1>Journal</h1>${smsButton}</div><h2>Envois (90 jours ; SMS : 12 mois)</h2>${sent}${configLog.length ? fold('Modifications de configuration', `${configLog.length} · dernière le ${esc(dt(configLog[0].at, tz))} : ${esc(configLog[0].what)}`, changes) : `<h2>Modifications de configuration</h2>${changes}`}`);
 }
 
 /** Suivi d'un envoi : parcours chez Brevo (accepté, délivré, ouvert, rejeté…). */

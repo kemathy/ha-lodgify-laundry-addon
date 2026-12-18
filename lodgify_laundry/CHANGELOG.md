@@ -1,5 +1,16 @@
 # Changelog
 
+## 3.13.0
+
+Interface épurée : les gros blocs se replient, avec un titre et un résumé d’une ligne, et se déplient à la demande (aucune information retirée).
+
+- **Panneau d’un ramassage** : « Pourquoi un retour avant… », date du ramassage, départs, linge à reprendre, retour du linge propre, mail et historique sont repliés avec leur résumé ; plusieurs alertes se replient derrière la première.
+- **Linge → Stock** : une ligne par article (au placard, dont réserve, sorti, rupture ou passage sous la réserve) ; les articles sans souci se replient ; l’explorateur et le tableau de saisie se déplient.
+- **Linge → Lots** : au-delà de 2 séjours, les autres se replient ; statistiques : détail par mois replié.
+- **Ménage** : rotations des 14 prochains jours visibles, les suivantes repliées ; réglages ménage (horaires, libellés, modèles, variables) repliés.
+- **Configuration** : lieux, indisponibilités, nouveau lieu, logements, règles de calcul, réglages (Brevo, Home Assistant, mails et correctifs) en blocs repliables résumés ; dans la simulation, le linge de chaque cas se déplie ; Journal : modifications de configuration repliées.
+- Un lien vers une section (ex. « Changer la date… ») ouvre le bloc correspondant.
+
 ## 3.12.0
 
 - Aujourd’hui : sous « Aujourd’hui » et « Demain », une ligne dit si une **annonce à la blanchisserie** est prévue (envoi automatique), déjà envoyée (avec l’heure), à faire à la main, ou s’il n’y en a pas ; elle ouvre le ramassage concerné.

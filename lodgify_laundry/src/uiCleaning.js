@@ -12,7 +12,7 @@ import { loadConfig, saveConfig } from './config.js';
 import { addDays, esc, formatDay } from './linen.js';
 import { smsLength } from './planning.js';
 import { loadManualSms } from './uiSms.js';
-import { chip, icon, layout } from './uikit.js';
+import { chip, fold, icon, layout } from './uikit.js';
 
 export const CLEANING_NAV = [
   { href: '/menage', label: 'Rotations' },
@@ -102,7 +102,14 @@ async function pageRotations(env, ctx) {
     ${setupWarnings(c, view.staff, state.config)}
     ${unc.length ? `<h2 class="lots-h">Non couvertes <span class="mut">${unc.length}</span></h2><div class="card flat rots">${unc.map(row).join('')}</div>` : ''}
     <h2 class="lots-h">À venir</h2>
-    ${byDate.size ? `<div class="card flat rots">${[...byDate.values()].map((rs) => rs.map(row).join('')).join('')}</div>` : '<div class="card mut">Aucun départ dans les 60 prochains jours.</div>'}
+    ${byDate.size ? (() => {
+    const groups = [...byDate.entries()];
+    const soon = groups.filter(([d]) => d <= addDays(state.today, 14));
+    const later = groups.filter(([d]) => d > addDays(state.today, 14));
+    const html = (gs) => gs.map(([, rs]) => rs.map(row).join('')).join('');
+    return `${soon.length ? `<div class="card flat rots">${html(soon)}</div>` : '<div class="card mut">Aucun départ dans les 14 prochains jours.</div>'}
+      ${later.length ? fold(`Plus tard <span class="mut">${later.reduce((n, [, rs]) => n + rs.length, 0)}</span>`, `du ${esc(formatDay(later[0][0]))} au ${esc(formatDay(later.at(-1)[0]))}`, `<div class="card flat rots" style="margin:0">${html(later)}</div>`) : ''}`;
+  })() : '<div class="card mut">Aucun départ dans les 60 prochains jours.</div>'}
     <p class="mut small">Une rotation = un départ de voyageurs. Choisir un intervenant la passe en manuel : le calcul automatique ne la change plus. « Auto » la rend au calcul (titulaire, puis remplaçants disponibles).</p>`;
   return page(ctx, 'Ménage', body);
 }
@@ -405,19 +412,19 @@ async function pageSettings(env, ctx) {
       <div><label>Numéro du gérant</label><input name="managerPhone" inputmode="tel" value="${esc(c.managerPhone)}" placeholder="06 … ou +33 …"><span class="mut small">Cité dans les SMS ; reçoit tous les SMS en rodage.</span></div>
       <div><label>Expéditeur SMS (Brevo)</label><input name="sender" maxlength="11" value="${esc(c.sender)}" placeholder="11 caractères, lettres et chiffres"></div></div>
       <label class="inline"><input type="checkbox" name="ascii" ${c.ascii ? 'checked' : ''}> Retirer les accents (un SMS reste à 160 caractères au lieu de 70)</label></div>
-    <div class="card"><h2 style="margin-top:0">Horaires par lieu</h2>
+    ${fold('Horaires par lieu', esc(config.sites.map((s) => `${s.name} : ${c.sites?.[s.id]?.departTime ?? '11h'} / ${c.sites?.[s.id]?.arriveTime ?? '16h'}`).join(' · ')), `<div>
       ${config.sites.map((s) => `<div class="row" style="gap:8px;align-items:center;margin:6px 0"><b style="min-width:140px">${esc(s.name)}</b><label class="small mut" style="margin:0">départ</label><input name="dep_${esc(s.id)}" value="${esc(c.sites[s.id]?.departTime ?? '11h')}" style="width:80px"><label class="small mut" style="margin:0">arrivée</label><input name="arr_${esc(s.id)}" value="${esc(c.sites[s.id]?.arriveTime ?? '16h')}" style="width:80px"></div>`).join('')}
-      <p class="mut small">Heures habituelles de départ et d’arrivée des voyageurs, reprises dans les SMS.</p></div>
-    ${props.length ? `<div class="card"><h2 style="margin-top:0">Libellés courts des logements</h2>
+      <p class="mut small">Heures habituelles de départ et d’arrivée des voyageurs, reprises dans les SMS.</p></div>`)}
+    ${props.length ? fold('Libellés courts des logements', 'nom des logements dans les SMS', `<div>
       ${props.map(([id, p]) => `<div class="row" style="gap:8px;align-items:center;margin:6px 0"><span style="min-width:180px">${esc(p.name || `Logement ${id}`)}</span><input name="label_${esc(id)}" maxlength="30" value="${esc(c.labels[id] ?? '')}" placeholder="${esc(p.name || '')}" style="max-width:220px"></div>`).join('')}
-      <p class="mut small">Nom utilisé dans les SMS (pas forcément le nom commercial). Vide : nom du logement.</p></div>` : ''}
-    <div class="card"><h2 style="margin-top:0">Modèles des SMS</h2>
+      <p class="mut small">Nom utilisé dans les SMS (pas forcément le nom commercial). Vide : nom du logement.</p></div>`) : ''}
+    ${fold('Modèles des SMS', 'rotation, rappel, changement, annulation · aperçu', `<div>
       <label>Une rotation</label><textarea name="rotation" rows="2">${esc(c.rotation)}</textarea>
       <label>Rappel</label><textarea name="message" rows="2">${esc(c.message)}</textarea>
       <label>Changement (après un rappel déjà envoyé)</label><textarea name="change" rows="2">${esc(c.change)}</textarea>
       <label>Annulation</label><textarea name="cancel" rows="2">${esc(c.cancel)}</textarea>
-      <p class="mut small">Variables : ${Object.entries(CLEANING_VARS).map(([k, v]) => `<code>{${k}}</code> ${esc(v)}`).join(' · ')}. Vide : modèle par défaut.</p>
-      <h3>Aperçu (exemple)</h3><div class="sms-prev">${sampleSms(c)}</div></div>
+      <details class="why"><summary>${icon('help', 14)}Variables disponibles</summary><p class="mut small">${Object.entries(CLEANING_VARS).map(([k, v]) => `<code>{${k}}</code> ${esc(v)}`).join(' · ')}. Vide : modèle par défaut.</p></details>
+      <h3>Aperçu (exemple)</h3><div class="sms-prev">${sampleSms(c)}</div></div>`)}
     <div class="actions"><button class="primary">${icon('check', 16)}Enregistrer</button></div>
   </form>
   <p class="mut small">Ping du soir : renseigne l’option « Healthchecks ménage » du module (onglet Configuration dans Home Assistant).</p>`;
