@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.13.1
+
+- Correctif : après un redémarrage de Home Assistant, les capteurs `sensor.blanchisserie_*` disparaissaient jusqu’au passage suivant (jusqu’à une heure). Leurs dernières valeurs sont renvoyées dès la reconnexion, sans relancer de passage ni envoyer de mail.
+
 ## 3.13.0
 
 Interface épurée : les gros blocs se replient, avec un titre et un résumé d’une ligne, et se déplient à la demande (aucune information retirée).

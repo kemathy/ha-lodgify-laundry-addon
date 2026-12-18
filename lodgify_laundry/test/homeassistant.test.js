@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { listenActions, panelUrl, resolvePanelUrl } from '../src/homeassistant.js';
+import { haState, listenActions, panelUrl, republishSensors, resolvePanelUrl } from '../src/homeassistant.js';
 
 class FakeWS {
   static last = null;
@@ -72,5 +72,51 @@ describe('adresse du panneau', () => {
   it('retombe sur l’adresse devinée si le Supervisor ne répond pas', async () => {
     stub({}, false);
     expect(await resolvePanelUrl({ SUPERVISOR_TOKEN: 't', ADDON_SLUG: 'x_lodgify_laundry' })).toBe('/hassio/ingress/x_lodgify_laundry');
+  });
+});
+
+describe('capteurs après un redémarrage de Home Assistant', () => {
+  const real = globalThis.fetch;
+  afterEach(() => { globalThis.fetch = real; });
+  const memory = () => {
+    const m = new Map();
+    return {
+      put: async (k, v) => { m.set(k, v); },
+      get: async (k) => m.get(k) ?? null,
+      list: async ({ prefix }) => ({ keys: [...m.keys()].filter((k) => k.startsWith(prefix)).map((name) => ({ name })) }),
+    };
+  };
+
+  it('renvoie les dernières valeurs, même si la publication d’origine avait échoué', async () => {
+    const env = { SUPERVISOR_TOKEN: 't', STATE: memory() };
+    const calls = [];
+    let ok = true;
+    globalThis.fetch = async (url, opts) => {
+      calls.push([url, JSON.parse(opts.body)]);
+      return { ok, status: ok ? 200 : 502, text: async () => '{}' };
+    };
+    await haState(env, 'sensor.blanchisserie_alertes', 1, { icon: 'a' });
+    await haState(env, 'sensor.blanchisserie_alertes', 2, { icon: 'b' });
+    ok = false;
+    await expect(haState(env, 'sensor.blanchisserie_a_annoncer', 4, {})).rejects.toThrow('502');
+    ok = true;
+    calls.length = 0;
+    expect(await republishSensors(env)).toBe(2);
+    expect(calls).toEqual([
+      ['http://supervisor/core/api/states/sensor.blanchisserie_alertes', { state: '2', attributes: { icon: 'b' } }],
+      ['http://supervisor/core/api/states/sensor.blanchisserie_a_annoncer', { state: '4', attributes: {} }],
+    ]);
+  });
+
+  it('prévient à chaque connexion réussie', async () => {
+    let n = 0;
+    const stop = listenActions({ SUPERVISOR_TOKEN: 'tok' }, () => {}, { WebSocketImpl: FakeWS, onConnect: () => { n += 1; } });
+    FakeWS.last.emit('message', { type: 'auth_required' });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(n).toBe(0);
+    FakeWS.last.emit('message', { type: 'auth_ok' });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(n).toBe(1);
+    stop();
   });
 });

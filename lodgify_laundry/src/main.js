@@ -4,7 +4,8 @@
 import { readFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { handleNotificationAction, loadLog, saveHookEvents } from './app.js';
-import { listenActions } from './homeassistant.js';
+import { listenActions, republishSensors } from './homeassistant.js';
+import { loadConfig } from './config.js';
 import { handleHookEvent, markHookSeen } from './brevoHook.js';
 import { calendarServer, ingressServer, startScheduler } from './server.js';
 import { FileStore } from './store.js';
@@ -48,6 +49,10 @@ const stopActions = listenActions(env, (action) => handleNotificationAction(env,
     const r = await handleHookEvent(env, data, { loadLog, saveStatus: saveHookEvents });
     if (!r.ok) console.warn(`Suivi SMS : événement ignoré (${r.reason})`);
     else await markHookSeen(env).catch(() => {});
+  },
+  // Home Assistant vient de (re)démarrer : il a oublié les capteurs
+  onConnect: async () => {
+    if ((await loadConfig(env)).general.ha.sensors) await republishSensors(env);
   },
 });
 if (env.SUPERVISOR_TOKEN) console.log('API Home Assistant disponible : notifications, événements et capteurs actifs');
