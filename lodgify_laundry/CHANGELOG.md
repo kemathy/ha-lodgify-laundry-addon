@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.14.0
+
+- **Stock : correction par valeur.** Touche un nombre (Total, Sorti, Propre, Réserve) : un sélecteur − / + s’ouvre par-dessus, avec Valider / Annuler (et motif). Les calculs automatiques continuent depuis la valeur corrigée : Propre ajuste le total sans toucher au sorti ; Sorti garde le total et rattache l’écart au lot concerné (linge sale en attente, sinon dernier lot à la blanchisserie), qui le rend propre à son retour ; Réserve fixable par article, retour à l’automatique possible.
+- **Inventaire pas à pas** : un article par écran (compter le propre au placard, − / +, « Pas compté »), récapitulatif des écarts, validation. Inventaire daté, historique sur la page Linge, entrée dans le Journal.
+- Échappement des guillemets dans les attributs HTML.
+
 ## 3.13.1
 
 - Correctif : après un redémarrage de Home Assistant, les capteurs `sensor.blanchisserie_*` disparaissaient jusqu’au passage suivant (jusqu’à une heure). Leurs dernières valeurs sont renvoyées dès la reconnexion, sans relancer de passage ni envoyer de mail.

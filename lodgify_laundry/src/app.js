@@ -494,7 +494,7 @@ export const ADJUST_PREFIX = 'adjust:';
 /** { merges: [{ id, ids: [réservations], at, by }], overrides: { <réservation>: {...} } } */
 export async function loadAdjust(env, siteId) {
   const a = await env.STATE.get(ADJUST_PREFIX + siteId, 'json').catch(() => null);
-  return { merges: Array.isArray(a?.merges) ? a.merges : [], overrides: a?.overrides && typeof a.overrides === 'object' ? a.overrides : {} };
+  return { merges: Array.isArray(a?.merges) ? a.merges : [], overrides: a?.overrides && typeof a.overrides === 'object' ? a.overrides : {}, outFixes: Array.isArray(a?.outFixes) ? a.outFixes : [] };
 }
 
 export async function saveAdjust(env, siteId, adjust) {
@@ -562,6 +562,122 @@ export async function movePickup(env, { siteId, anchor, date, by = '' }) {
   await saveConfig(env, await loadConfig(env), { by, what: reset ? `Ramassage remis à sa date calculée (${formatDay(target)})` : `Ramassage déplacé du ${formatDay(p.date)} au ${formatDay(target)}` });
   await clearCalendarCache(env).catch(() => {});
   return { from: p.date, to: target, reset };
+}
+
+/**
+ * Lot auquel rattacher une correction du linge sorti : d'abord le linge sale qui attend
+ * au gîte (prochain ramassage dont un départ a eu lieu), sinon le dernier lot à la blanchisserie.
+ * @returns { anchor, label, ids, items } ou null (rien de sorti hors des lits en place)
+ */
+export function outFixTarget(plan, today) {
+  const dirty = plan.pickups.find((p) => p.departures.some((s) => s.departure <= today) && p.date >= today && p.departures.length);
+  if (dirty) return { anchor: String(dirty.departures[0].id), ids: dirty.departures.map((s) => String(s.id)), items: dirty.stockItems ?? dirty.items, label: `linge sale du ramassage du ${formatDay(dirty.date)}` };
+  const lot = [...(plan.awaiting ?? [])].sort((a, b) => b.date.localeCompare(a.date))[0];
+  if (lot) return { anchor: String((lot.departures ?? [])[0] ?? ''), ids: (lot.departures ?? []).map(String), items: lot.stockItems ?? lot.items ?? {}, label: `lot du ${formatDay(lot.date)} à la blanchisserie` };
+  return null;
+}
+
+/**
+ * Correction manuelle du stock d'un article, les calculs automatiques continuant :
+ * - total : stock possédé ;
+ * - propre : on garde le linge sorti, le total s'ajuste (inventaire du placard) ;
+ * - sorti : le total ne bouge pas, l'écart est rattaché au lot concerné (revient propre avec lui) ;
+ * - reserve : réserve fixée à la main (vide = automatique).
+ */
+export async function correctStock(env, { siteId, key, field, value, reason = '', by = '' }) {
+  const config = await loadConfig(env);
+  const site = config.sites.find((x) => x.id === siteId);
+  const item = config.items.find((i) => i.key === key);
+  if (!site || !item) throw new Error('Article ou lieu inconnu');
+  const v = value === '' || value === null || value === undefined ? null : Number.parseInt(value, 10);
+  if (v !== null && (!Number.isFinite(v) || v < 0 || v > 9999)) throw new Error('Valeur invalide');
+  const state = await loadState(env);
+  const plan = state.plans.find((pl) => pl.site.id === siteId);
+  const out = plan?.stockNow.out[key] ?? 0;
+  const total = site.stock[key] ?? 0;
+  let what;
+  if (field === 'total' || field === 'propre') {
+    if (v === null) throw new Error('Valeur manquante');
+    const next = field === 'total' ? v : v + out;
+    if (next === total) return { message: 'Aucun changement' };
+    site.stock[key] = next;
+    what = field === 'total' ? `${item.label} : total ${total} → ${next}` : `${item.label} : propre au placard ${total - out} → ${v} (total ${total} → ${next})`;
+    await saveConfig(env, config, { by, what: `Stock ${site.name}`, details: { changes: { [item.label]: [total, next] }, reason: String(reason).slice(0, 200) } });
+    return { message: what };
+  }
+  if (field === 'reserve') {
+    const before = plan?.stockNow.reserve[key];
+    if (v === null) delete site.reserveOverride[key]; else site.reserveOverride[key] = v;
+    what = v === null ? `${item.label} : réserve automatique` : `${item.label} : réserve ${before} → ${v}`;
+    await saveConfig(env, config, { by, what: `Réserve ${site.name}`, details: { reason: what } });
+    return { message: what };
+  }
+  if (field === 'sorti') {
+    if (v === null) throw new Error('Valeur manquante');
+    const delta = v - out;
+    if (!delta) return { message: 'Aucun changement' };
+    const target = plan ? outFixTarget(plan, state.today) : null;
+    if (!target) throw new Error('Aucun lot en cours : seul le linge des lits en place est compté comme sorti');
+    if ((target.items[key] ?? 0) + delta < 0) throw new Error(`Le ${target.label} ne compte que ${target.items[key] ?? 0} ${item.label.toLowerCase()} : impossible d’en retirer ${-delta}`);
+    if (v > total) throw new Error(`Plus que le total (${total}) : corrige d’abord le total`);
+    const adjust = await loadAdjust(env, siteId);
+    const live = new Set([...plan.pickups.flatMap((p) => p.departures.map((s) => String(s.id))), ...(plan.awaiting ?? []).flatMap((r) => (r.departures ?? []).map(String))]);
+    adjust.outFixes = (adjust.outFixes ?? []).filter((f) => live.has(String(f.anchor))); // corrections des lots revenus : plus utiles
+    const cur = adjust.outFixes.find((f) => f.key === key && target.ids.includes(String(f.anchor)));
+    if (cur) cur.delta += delta; else adjust.outFixes.push({ key, delta, anchor: target.anchor, at: new Date().toISOString(), by });
+    adjust.outFixes = adjust.outFixes.filter((f) => f.delta);
+    await saveAdjust(env, siteId, adjust);
+    what = `${item.label} : sorti ${out} → ${v} (${delta > 0 ? '+' : ''}${delta} sur le ${target.label})`;
+    await saveConfig(env, config, { by, what: `Stock ${site.name}`, details: { reason: what } });
+    return { message: what };
+  }
+  throw new Error('Champ inconnu');
+}
+
+// --- Inventaires ----------------------------------------------------------------------
+
+const INV_PREFIX = 'inventory:';
+
+/** Inventaires par lieu, du plus récent au plus ancien. */
+export async function loadInventories(env) {
+  const config = await loadConfig(env);
+  const out = {};
+  for (const site of config.sites) out[site.id] = (await env.STATE.get(INV_PREFIX + site.id, 'json')) ?? [];
+  return out;
+}
+
+/**
+ * Inventaire du placard : pour chaque article compté, le total devient « compté + sorti »
+ * (le linge sorti reste calculé). Journalisé (modifications de configuration + historique).
+ * @param counts { [key]: nombre propre compté }
+ */
+export async function applyInventory(env, { siteId, counts, reason = '', by = '' }) {
+  const config = await loadConfig(env);
+  const site = config.sites.find((x) => x.id === siteId);
+  if (!site) throw new Error('Lieu inconnu');
+  const state = await loadState(env);
+  const plan = state.plans.find((pl) => pl.site.id === siteId);
+  if (!plan) throw new Error('Lieu sans logement suivi');
+  const changes = {};
+  const lines = [];
+  for (const item of config.items) {
+    if (!(item.key in counts)) continue;
+    const c = Number.parseInt(counts[item.key], 10);
+    if (!Number.isFinite(c) || c < 0 || c > 9999) throw new Error(`Valeur invalide pour ${item.label}`);
+    const expected = plan.stockNow.clean[item.key] ?? 0;
+    const out = plan.stockNow.out[item.key] ?? 0;
+    lines.push({ key: item.key, label: item.label, expected, counted: c });
+    const next = c + out;
+    const total = site.stock[item.key] ?? 0;
+    if (next !== total) { changes[item.label] = [total, next]; site.stock[item.key] = next; }
+  }
+  if (!lines.length) throw new Error('Aucun article compté');
+  const diffs = lines.filter((l) => l.counted !== l.expected).length;
+  await saveConfig(env, config, { by, what: `Inventaire ${site.name} : ${lines.length} article(s) compté(s), ${diffs} écart(s)`, details: { changes, reason: String(reason).slice(0, 200) } });
+  const list = (await env.STATE.get(INV_PREFIX + siteId, 'json')) ?? [];
+  list.unshift({ at: new Date().toISOString(), by, counted: lines.length, diffs, reason: String(reason).slice(0, 200), lines });
+  await env.STATE.put(INV_PREFIX + siteId, JSON.stringify(list.slice(0, 24)));
+  return { diffs, counted: lines.length };
 }
 
 export async function forgetPickups(env, keys) {

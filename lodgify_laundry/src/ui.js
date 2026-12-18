@@ -32,7 +32,11 @@ import {
   checkBrevo,
   sendTestMail,
   classifyChanges,
+  applyInventory,
+  correctStock,
+  loadInventories,
   movePickup,
+  outFixTarget,
   sendPickupNow,
   loadAdjust,
   saveAdjust,
@@ -57,7 +61,7 @@ import { cleaningView } from './cleaningRun.js';
 import { CONFIG_NAV, chip, fold, icon, layout, pickupChip, pickupState, sparkSvg } from './uikit.js';
 import { haAvailable, haNotify, notifyServices, resolvePanelUrl, publishSensors } from './homeassistant.js';
 import { addDays, closureOn, esc, formatDay, isLaundryDay, laundryDaysAfter, todayIn } from './linen.js';
-import { SMS_VARS, TEMPLATE_VARS, bedCapacity, dailyProjection, pluralLabel, stockPhrase, isNeedWarning, itemLines, needLines, planSite, setupText, renderPickups, stayItems, staySetup } from './planning.js';
+import { SMS_VARS, TEMPLATE_VARS, bedCapacity, dailyProjection, pluralLabel, reserveItems, stockPhrase, isNeedWarning, itemLines, needLines, planSite, setupText, renderPickups, stayItems, staySetup } from './planning.js';
 
 // --- Gabarit ---------------------------------------------------------------------
 
@@ -539,6 +543,8 @@ async function pageStock(env, ctx) {
     const sxId = `sx-${site.id.replace(/[^a-z0-9_-]/gi, '')}`;
     const jour = /^\d{4}-\d{2}-\d{2}$/.test(ctx.url.searchParams.get('jour') ?? '') ? ctx.url.searchParams.get('jour') : null;
     const explorer = plan ? explorerHtml(sxId.slice(3), explorerData(plan, days60, config.items), { day: jour }) : '';
+    const props = Object.entries(config.properties).filter(([, p]) => p.enabled && p.siteId === site.id).map(([id, p]) => ({ id, ...p }));
+    const reserveAuto = reserveItems(props, config.items, site.reserveSets);
     const rows = config.items.map((i) => {
       let live = '<td colspan="6" class="mut">—</td>';
       if (s) {
@@ -547,13 +553,17 @@ async function pageStock(env, ctx) {
         const minDay = days[values.indexOf(min)];
         const neg = days.find((d) => (d.clean[i.key] ?? 0) < 0);
         const dispo = s.clean[i.key] - s.reserve[i.key];
-        live = `<td class="n">${s.out[i.key]}</td><td class="n">${s.clean[i.key]}</td><td class="n mut">${s.reserve[i.key]}</td>
+        const target = outFixTarget(plan, state.today);
+        const autoRes = reserveAuto[i.key];
+        live = `<td class="n">${stepv(site, i, 'sorti', s.out[i.key], `Linge sorti : ${i.label}`, target ? `Dans les lits, sale ou à la blanchisserie. L’écart est rattaché au ${target.label} et reviendra propre avec lui ; le total ne change pas.` : '', !target)}</td>
+          <td class="n">${stepv(site, i, 'propre', s.clean[i.key], `Propre au placard : ${i.label}`, `Compte ce qu’il y a au placard. Le linge sorti (${s.out[i.key]}) ne change pas : le total s’ajuste.`)}</td>
+          <td class="n">${stepv(site, i, 'reserve', s.reserve[i.key], `Réserve : ${i.label}`, `${site.reserveOverride?.[i.key] !== undefined ? 'Fixée à la main' : 'Automatique'} (calcul : ${autoRes}, d’après ${site.reserveSets} jeu(x) du plus grand logement).`, false, site.reserveOverride?.[i.key] !== undefined ? autoRes : null)}</td>
           <td class="n ${dispo < 0 ? 'negc' : ''}">${dispo}</td>
           <td class="n ${min < 0 ? 'negc' : min < s.reserve[i.key] ? 'lowc' : ''}">${min}<div class="mut small">${minDay ? esc(formatDay(minDay.date)) : ''}</div></td>
           <td>${neg ? chip('bad', 'alert', `rupture le ${formatDay(neg.date)}`) : chip('ok', 'check', 'aucune')}</td>
           <td style="width:130px" class="spk" data-sx-k="${esc(i.key)}" data-sx-site="${esc(sxId)}" title="Explorer cet article dans le temps">${sparkSvg(values, { reserve: s.reserve[i.key], w: 130 })}</td>`;
       }
-      return `<tr><td><b>${esc(i.label)}</b></td><td class="n">${num(`q_${i.key}`, site.stock[i.key] ?? 0, `aria-label="Total ${esc(i.label)}"`)}</td>${live}</tr>`;
+      return `<tr><td><b>${esc(i.label)}</b></td><td class="n">${stepv(site, i, 'total', site.stock[i.key] ?? 0, `Total possédé : ${i.label}`, 'Après un achat, une perte ou un inventaire complet.')}</td>${live}</tr>`;
     }).join('');
     // Vue courte : une ligne par article ; le tableau (saisie) et l'explorateur se déplient
     const shortRows = s ? config.items.map((i) => {
@@ -571,13 +581,19 @@ async function pageStock(env, ctx) {
     const worstN = s ? config.items.filter((i) => days.some((d) => (d.clean[i.key] ?? 0) < (s.reserve[i.key] ?? 0))).length : 0;
     return `<div class="card" style="margin-bottom:0"><div class="row between"><h3 style="margin:0">${esc(site.name)}</h3><span class="mut small">${s ? (worstN ? `${worstN} article${worstN > 1 ? 's' : ''} sous la réserve d’ici 30 j` : 'stock suffisant sur 30 j') : ''}</span></div>${short ? `<ul class="stk-list">${short}</ul>` : ''}</div>
       ${explorer ? fold('Explorer dans le temps', 'graphique jour par jour sur 60 jours', explorer, { id: `fx-${sxId}`, open: Boolean(jour) }) : ''}
-      ${fold('Détail et saisie du stock', 'total, sorti, propre, réserve, minimum sur 30 j · modifier après un achat ou un inventaire', `<form method="post" action="/stock?site=${encodeURIComponent(site.id)}" class="card flat" style="margin:0">
-      <div class="row between" style="padding:14px 16px 0"><span class="mut small">réserve : ${site.reserveSets} jeu(x) du plus grand logement</span></div>
+      ${fold('Détail et corrections du stock', 'total, sorti, propre, réserve, minimum sur 30 j · touche une valeur pour la corriger', `<div class="card flat" style="margin:0">
+      <div class="row between" style="padding:14px 16px 0"><span class="mut small">Touche une valeur pour la corriger : les calculs automatiques continuent à partir d’elle.</span></div>
       <div class="scroll"><table class="stock-t"><tr><th>Article</th><th class="n">Total</th><th class="n">Sorti</th><th class="n">Propre</th><th class="n">Réserve</th><th class="n">Dispo</th><th class="n">Min. 30 j</th><th>Rupture prévue</th><th>Projection 30 j</th></tr>${rows}</table></div>
-      <div style="padding:0 16px 16px"><div class="fields"><div><label>Motif de la modification</label><input name="reason" placeholder="Achat de 6 torchons, inventaire du 1er du mois…"></div></div>
-      <div class="actions"><button class="primary">${icon('check', 16)}Enregistrer le stock</button></div></div></form>`, { id: `fs-${sxId}` })}`;
+      </div>`, { id: `fs-${sxId}` })}`;
   }).join('');
-  return page(ctx, 'Linge', `<div class="head"><div><h1>Linge</h1><p class="sub">Stock : seule la colonne Total se modifie, après un achat, une perte ou un inventaire. Le reste est calculé.</p></div></div>${lingeTabs('stock')}
+  const invs = await loadInventories(env).catch(() => ({}));
+  const invLine = config.sites.map((site) => {
+    const last = invs[site.id]?.[0];
+    const all = invs[site.id] ?? [];
+    const hist = all.length ? fold(`Inventaires${config.sites.length > 1 ? ` · ${esc(site.name)}` : ''}`, `${all.length} enregistré${all.length > 1 ? 's' : ''}`, `<ul>${all.map((v) => `<li><b>${esc(dt(v.at, state?.tz ?? 'Europe/Paris'))}</b>${v.by ? ` · ${esc(v.by)}` : ''} · ${v.counted} compté${v.counted > 1 ? 's' : ''}, ${v.diffs} écart${v.diffs > 1 ? 's' : ''}${v.reason ? ` · ${esc(v.reason)}` : ''}${v.lines.some((l) => l.counted !== l.expected) ? `<br><span class="mut small">${v.lines.filter((l) => l.counted !== l.expected).map((l) => `${esc(l.label)} : ${l.expected} → ${l.counted}`).join(' · ')}</span>` : ''}</li>`).join('')}</ul>`) : '';
+    return hist + `<div class="ag-ann ${last ? 'mut' : 't-info'}">${icon('check', 14)}<span>${config.sites.length > 1 ? `${esc(site.name)} : ` : ''}${last ? `dernier inventaire le ${esc(dt(last.at, state?.tz ?? 'Europe/Paris'))} (${last.diffs ? `${last.diffs} écart${last.diffs > 1 ? 's' : ''} corrigé${last.diffs > 1 ? 's' : ''}` : 'aucun écart'})` : 'aucun inventaire enregistré'} · <a href="/stock/inventaire?site=${encodeURIComponent(site.id)}">Faire un inventaire</a></span></div>`;
+  }).join('');
+  return page(ctx, 'Linge', `<div class="head"><div><h1>Linge</h1><p class="sub">Stock calculé d’après les séjours et les lots ; touche une valeur pour la corriger, ou fais un inventaire.</p></div><a class="btn" href="/stock/inventaire?site=${encodeURIComponent(config.sites[0].id)}">${icon('check', 16)}Inventaire</a></div>${lingeTabs('stock')}${invLine}${stepSheet()}
     ${state ? '' : '<div class="card t-warn">Lodgify ne répond pas : colonnes calculées indisponibles.</div>'}${body}
     <p class="mut small">Sorti : dans les lits, sale ou à la blanchisserie. Propre : au placard. Dispo : propre moins la réserve. Min. 30 j et projection : stock propre en fin de journée sur les 30 prochains jours (touche une projection pour l’explorer en grand).</p>
     <style>${EXPLORER_CSS}</style><script>${EXPLORER_JS}</script>`);
@@ -596,6 +612,91 @@ async function pageConfigHub(env, ctx) {
     <div class="grid">${CONFIG_NAV.map((c) => `<a class="card" href="${c.href}" style="text-decoration:none;color:inherit;display:flex;gap:12px;align-items:flex-start;margin:0">
       <span class="ico t-info" style="width:40px;height:40px;border-radius:12px;display:grid;place-items:center;flex:none">${icon(c.icon, 20)}</span>
       <span><b>${esc(c.label)}</b>${counts[c.href] ? ` <span class="chip t-neutral">${esc(counts[c.href])}</span>` : ''}<br><span class="mut">${esc(c.desc)}</span></span></a>`).join('')}</div>`);
+}
+
+/** Valeur du stock à toucher pour la corriger (ouvre le sélecteur ±). */
+function stepv(site, item, field, value, title, hint = '', disabled = false, auto = null) {
+  const cfg = { site: site.id, key: item.key, field, value, title, hint, auto };
+  return `<button type="button" class="stepv" data-st="${esc(JSON.stringify(cfg))}"${disabled ? ' disabled title="Aucun lot en cours : seul le linge des lits en place est sorti"' : ''}>${value}</button>`;
+}
+
+/** Feuille de saisie ± partagée par les valeurs du stock. */
+function stepSheet() {
+  return `<div class="sheet-bg" id="stepsheet" hidden><form method="post" action="/stock/corriger" class="sheet">
+    <h3 class="st-t" style="margin:0 0 4px"></h3><p class="st-h mut small" style="margin:0 0 12px"></p>
+    <input type="hidden" name="site"><input type="hidden" name="key"><input type="hidden" name="field">
+    <div class="stepper"><button type="button" data-d="-1" aria-label="Moins">−</button><input name="value" type="number" min="0" max="9999" inputmode="numeric" aria-label="Valeur"><button type="button" data-d="1" aria-label="Plus">+</button></div>
+    <div class="st-r"><label>Motif (facultatif)</label><input name="reason" placeholder="Achat, perte, inventaire…"></div>
+    <div class="actions"><button type="button" class="ghost" data-sheet-close>Annuler</button><button name="auto" value="1" class="ghost" hidden></button><button class="primary">${icon('check', 16)}Valider</button></div>
+  </form></div>`;
+}
+
+async function postStockFix(env, ctx, form) {
+  try {
+    const auto = form.get('auto') === '1';
+    const r = await correctStock(env, { siteId: String(form.get('site') ?? ''), key: String(form.get('key') ?? ''), field: String(form.get('field') ?? ''), value: auto ? null : String(form.get('value') ?? ''), reason: String(form.get('reason') ?? ''), by: ctx.user });
+    return redirect('/stock', r.message);
+  } catch (err) {
+    return redirect('/stock', err.message, 'err');
+  }
+}
+
+// --- Inventaire (assistant pas à pas) ---------------------------------------------------
+
+async function pageInventory(env, ctx) {
+  const q = ctx.url.searchParams;
+  const state = await loadState(env).catch((err) => ({ error: err }));
+  if (state.error) return page(ctx, 'Inventaire', `<div class="card t-bad">${esc(lodgifyErrorText(state.error.message))}</div>`);
+  const { config } = state;
+  const plan = state.plans.find((p) => p.site.id === q.get('site')) ?? state.plans[0];
+  if (!plan) return page(ctx, 'Inventaire', '<h1>Inventaire</h1><div class="card mut">Aucun lieu suivi.</div>');
+  const site = plan.site;
+  const items = config.items;
+  const n = items.length;
+  const i = Math.max(0, Math.min(n, Number.parseInt(q.get('i'), 10) || 0));
+  const counts = Object.fromEntries(items.filter((it) => q.has(`c_${it.key}`)).map((it) => [it.key, Math.max(0, Number.parseInt(q.get(`c_${it.key}`), 10) || 0)]));
+  const keep = (except) => Object.entries(counts).filter(([k]) => k !== except).map(([k, v]) => `<input type="hidden" name="c_${esc(k)}" value="${v}">`).join('');
+  const qsOf = (extra) => new URLSearchParams({ site: site.id, ...Object.fromEntries(Object.entries(counts).map(([k, v]) => [`c_${k}`, v])), ...extra });
+  const bar = `<div class="wz-steps" aria-label="Étape ${Math.min(i + 1, n + 1)} sur ${n + 1}">${Array.from({ length: n + 1 }, (_, k) => `<span class="${k < i ? 'done' : k === i ? 'on' : ''}"></span>`).join('')}</div>`;
+  const s = plan.stockNow;
+  const sitePick = state.plans.length > 1 ? `<p class="sub">${state.plans.map((pl) => pl.site.id === site.id ? `<b>${esc(pl.site.name)}</b>` : `<a href="/stock/inventaire?site=${encodeURIComponent(pl.site.id)}">${esc(pl.site.name)}</a>`).join(' · ')}</p>` : `<p class="sub">${esc(site.name)}</p>`;
+  if (i < n) {
+    const it = items[i];
+    const expected = s.clean[it.key] ?? 0;
+    const cur = counts[it.key] ?? expected;
+    return page(ctx, 'Inventaire', `<h1>Inventaire</h1>${sitePick}${bar}
+      <form method="get" action="/stock/inventaire" class="card wz-card"><input type="hidden" name="site" value="${esc(site.id)}"><input type="hidden" name="i" value="${i + 1}">${keep(it.key)}
+        <p class="mut small" style="margin:0">Article ${i + 1} sur ${n}</p>
+        <h2 style="margin:4px 0 6px">${esc(it.label)}</h2>
+        <p style="margin:0 0 12px">Combien de ${esc(pluralLabel(it.label, 2))} <b>propres au placard</b> ?<br><span class="mut small">Calcul actuel : ${expected} · sortis (lits, sale, blanchisserie) : ${s.out[it.key] ?? 0}, non comptés ici.</span></p>
+        <div class="stepper"><button type="button" data-d="-1" aria-label="Moins">−</button><input name="c_${esc(it.key)}" type="number" min="0" max="9999" inputmode="numeric" value="${cur}" aria-label="Nombre compté"><button type="button" data-d="1" aria-label="Plus">+</button></div>
+        <div class="actions">${i > 0 ? `<a class="btn ghost" href="/stock/inventaire?${qsOf({ i: String(i - 1) })}">Précédent</a>` : `<a class="btn ghost" href="/stock">Annuler</a>`}
+          <a class="btn ghost" href="/stock/inventaire?${new URLSearchParams([...qsOf({ i: String(i + 1) })].filter(([k]) => k !== `c_${it.key}`))}">Pas compté</a>
+          <button class="primary">Suivant ${icon('arrow', 16)}</button></div>
+      </form>`);
+  }
+  const lines = items.map((it) => ({ it, expected: s.clean[it.key] ?? 0, counted: counts[it.key] }));
+  const diffs = lines.filter((l) => l.counted !== undefined && l.counted !== l.expected);
+  const rows = lines.map((l) => `<tr${l.counted !== undefined && l.counted !== l.expected ? ' class="info"' : ''}><td>${esc(l.it.label)}</td><td class="n">${l.expected}</td><td class="n">${l.counted ?? '<span class="mut">—</span>'}</td><td class="n">${l.counted === undefined ? '' : l.counted - l.expected > 0 ? `+${l.counted - l.expected}` : l.counted - l.expected || '='}</td></tr>`).join('');
+  return page(ctx, 'Inventaire', `<h1>Inventaire</h1>${sitePick}${bar}
+    <form method="post" action="/stock/inventaire" class="card wz-card"><input type="hidden" name="site" value="${esc(site.id)}">${keep('')}
+      <h2 style="margin:0 0 6px">Récapitulatif</h2>
+      <p class="mut small" style="margin:0 0 8px">${Object.keys(counts).length} article${Object.keys(counts).length > 1 ? 's' : ''} compté${Object.keys(counts).length > 1 ? 's' : ''} · ${diffs.length ? `${diffs.length} écart${diffs.length > 1 ? 's' : ''} : le total de ces articles sera ajusté (le linge sorti ne change pas)` : 'aucun écart'}.</p>
+      <div class="scroll"><table><tr><th>Article</th><th class="n">Calcul</th><th class="n">Compté</th><th class="n">Écart</th></tr>${rows}</table></div>
+      <label>Commentaire (facultatif)</label><input name="reason" placeholder="Inventaire du 1er du mois, 2 torchons abîmés jetés…">
+      <div class="actions"><a class="btn ghost" href="/stock/inventaire?${qsOf({ i: String(n - 1) })}">Précédent</a><button class="primary">${icon('check', 16)}Valider l’inventaire</button></div>
+    </form>`);
+}
+
+async function postInventory(env, ctx, form) {
+  try {
+    const config = await loadConfig(env);
+    const counts = Object.fromEntries(config.items.filter((it) => form.has(`c_${it.key}`)).map((it) => [it.key, form.get(`c_${it.key}`)]));
+    const r = await applyInventory(env, { siteId: String(form.get('site') ?? ''), counts, reason: String(form.get('reason') ?? ''), by: ctx.user });
+    return redirect('/stock', r.diffs ? `Inventaire enregistré : ${r.diffs} écart${r.diffs > 1 ? 's' : ''} corrigé${r.diffs > 1 ? 's' : ''}` : 'Inventaire enregistré : aucun écart');
+  } catch (err) {
+    return redirect('/stock', err.message, 'err');
+  }
 }
 
 async function postStock(env, ctx, form) {
@@ -2309,6 +2410,9 @@ async function handleUiRoute(request, env, _workerCtx, baseCtx) {
     case 'GET /planning': return pageTimeline(env, ctx);
     case 'GET /chronologie': return pageTimeline(env, ctx);
     case 'GET /stock': return pageLinge(env, ctx);
+    case 'POST /stock/corriger': return postStockFix(env, ctx, form);
+    case 'GET /stock/inventaire': return pageInventory(env, ctx);
+    case 'POST /stock/inventaire': return postInventory(env, ctx, form);
     case 'POST /lot/note': return postLotNote(env, ctx, form);
     case 'POST /lot/enleve': return postPickupDone(env, ctx, form);
     case 'GET /lot': return pageLot(env, ctx);

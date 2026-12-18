@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CONFIG_KEY, normalizeConfig } from '../src/config.js';
-import { handleIngress, handleNotificationAction, loadLog, runPipeline, runScheduled, saveHookEvents } from '../src/app.js';
+import { handleIngress, handleNotificationAction, loadLog, loadState, runPipeline, runScheduled, saveHookEvents } from '../src/app.js';
 import { handleHookEvent, loadHook, saveHook } from '../src/brevoHook.js';
 import { AUTO_WAIT } from '../src/uiHook.js';
 import { parseAction } from '../src/homeassistant.js';
@@ -915,6 +915,66 @@ describe('interface', () => {
     expect(res.headers.get('location')).toMatch(/^\/ramassage\?site=pins&anchor=1&ok=/);
     const panel = await (await get(e, '/ramassage?site=pins&anchor=1')).text();
     expect(panel).toContain('Confirmation d’enlèvement annulée');
+  });
+
+  it('corrige le stock par valeur (total, propre, sorti, réserve) sans casser les calculs', async () => {
+    const e = makeEnv();
+    const now = new Date('2026-12-05T10:00:00Z'); // linge sale des départs du 4 en attente du ramassage du 7
+    const st = async () => (await loadState(e, now, { fresh: true })).plans.find((p) => p.site.id === 'pins');
+    vi.setSystemTime(now);
+    try {
+      let plan = await st();
+      const out0 = plan.stockNow.out.torchon;
+      const clean0 = plan.stockNow.clean.torchon;
+      const total0 = plan.stockNow.total.torchon;
+      // Propre compté au placard : le total s'ajuste, le sorti ne bouge pas
+      let res = await post(e, '/stock/corriger', { site: 'pins', key: 'torchon', field: 'propre', value: String(clean0 - 2), reason: 'inventaire' });
+      expect(decodeURIComponent(res.headers.get('location'))).toContain('propre au placard');
+      plan = await st();
+      expect(plan.stockNow.total.torchon).toBe(total0 - 2);
+      expect(plan.stockNow.out.torchon).toBe(out0);
+      // Sorti : +3 rattachés au linge sale du prochain ramassage, total inchangé, revient propre avec le lot
+      res = await post(e, '/stock/corriger', { site: 'pins', key: 'torchon', field: 'sorti', value: String(out0 + 3) });
+      expect(decodeURIComponent(res.headers.get('location'))).toContain('ramassage du lundi 7 décembre');
+      plan = await st();
+      expect(plan.stockNow.out.torchon).toBe(out0 + 3);
+      expect(plan.stockNow.clean.torchon).toBe(clean0 - 2 - 3);
+      const ret = plan.projection.find((x) => x.kind === 'return' && x.pickup?.date === '2026-12-07');
+      expect(ret.items.torchon).toBe(plan.pickups.find((p) => p.date === '2026-12-07').items.torchon + 3);
+      // Réserve fixée à la main, puis automatique
+      await post(e, '/stock/corriger', { site: 'pins', key: 'torchon', field: 'reserve', value: '9' });
+      expect((await st()).stockNow.reserve.torchon).toBe(9);
+      await post(e, '/stock/corriger', { site: 'pins', key: 'torchon', field: 'reserve', auto: '1' });
+      expect((await st()).stockNow.reserve.torchon).not.toBe(9);
+      const html = await (await get(e, '/stock')).text();
+      expect(html).toContain('class="stepv"');
+      expect(html).toContain('id="stepsheet"');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('inventaire pas à pas : récapitulatif, écarts corrigés, journalisé', async () => {
+    const e = makeEnv();
+    let html = await (await get(e, '/stock/inventaire?site=pins')).text();
+    expect(html).toContain('Article 1 sur');
+    const state = await loadState(e);
+    const plan = state.plans.find((p) => p.site.id === 'pins');
+    const [a, b] = state.config.items;
+    const q = new URLSearchParams({ site: 'pins', i: String(state.config.items.length), [`c_${a.key}`]: String(plan.stockNow.clean[a.key] + 1), [`c_${b.key}`]: String(plan.stockNow.clean[b.key]) });
+    html = await (await get(e, `/stock/inventaire?${q}`)).text();
+    expect(html).toContain('Récapitulatif');
+    expect(html).toContain('1 écart');
+    const res = await post(e, '/stock/inventaire', Object.fromEntries([...q].filter(([k]) => k !== 'i')));
+    expect(decodeURIComponent(res.headers.get('location'))).toContain('1 écart corrigé');
+    const invs = JSON.parse(e.STATE.data.get('inventory:pins'));
+    expect(invs[0]).toMatchObject({ counted: 2, diffs: 1 });
+    const after = (await loadState(e, new Date(), { fresh: true })).plans.find((p) => p.site.id === 'pins');
+    expect(after.stockNow.clean[a.key]).toBe(plan.stockNow.clean[a.key] + 1);
+    html = await (await get(e, '/stock')).text();
+    expect(html).toContain('dernier inventaire le');
+    html = await (await get(e, '/journal')).text();
+    expect(html).toMatch(/Inventaire [^:<]+ : 2 article\(s\) compté\(s\), 1 écart\(s\)/);
   });
 
   it('ajuste un ramassage depuis sa page', async () => {

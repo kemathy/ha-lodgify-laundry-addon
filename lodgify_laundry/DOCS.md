@@ -397,6 +397,26 @@ l'historique commence avec la version 3.9.0 (plus les lots encore en mémoire).
 
 ### Stock
 
+**Corriger une valeur** : dans « Détail et corrections du stock », touche un
+nombre (Total, Sorti, Propre ou Réserve) ; un sélecteur − / + s'ouvre, avec
+Valider et Annuler. Les calculs automatiques repartent de la valeur corrigée :
+
+- **Total** : linge possédé (achat, perte) ;
+- **Propre** : ce qui est au placard ; le linge sorti ne change pas, le total
+  s'ajuste ;
+- **Sorti** : le total ne change pas ; l'écart est rattaché au linge sale qui
+  attend le prochain ramassage, sinon au dernier lot à la blanchisserie, et
+  revient propre avec ce lot ;
+- **Réserve** : fixée à la main pour cet article (bouton « Revenir à
+  l'automatique »).
+
+**Inventaire** : bouton **Inventaire** en haut de l'onglet Linge. Un article
+par écran, « combien de … propres au placard ? » avec − / + (ou **Pas
+compté**), puis un récapitulatif des écarts et **Valider l'inventaire**. Les
+totaux des articles comptés sont ajustés, l'inventaire est daté, enregistré
+(historique repliable sur la page) et journalisé dans les modifications de
+configuration.
+
 ![Stock](https://raw.githubusercontent.com/kemathy/ha-lodgify-laundry-addon/main/docs/captures/stock.png)
 
 ### Explorer dans le temps

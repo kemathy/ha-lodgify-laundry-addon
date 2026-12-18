@@ -189,6 +189,9 @@ export function normalizeConfig(raw) {
     const l = s.laundry ?? {};
     const stock = {};
     for (const k of keys) stock[k] = int(s.stock?.[k], 0, 0, 9999);
+    // Réserve fixée à la main par article (sinon calculée d'après le plus grand logement)
+    const reserveOverride = {};
+    for (const k of keys) if (s.reserveOverride?.[k] !== undefined && s.reserveOverride[k] !== null && s.reserveOverride[k] !== '') reserveOverride[k] = int(s.reserveOverride[k], 0, 0, 999);
     const workdays = (Array.isArray(s.workdays) ? s.workdays : d.workdays)
       .map((n) => int(n, -1, -1, 6)).filter((n) => n >= 0);
     return {
@@ -210,6 +213,7 @@ export function normalizeConfig(raw) {
       closures: normalizeClosures(s.closures),
       mail: normalizeMail(s.mail),
       stock,
+      reserveOverride,
     };
   });
   const siteIds = new Set(sites.map((s) => s.id));

@@ -357,7 +357,15 @@ export function needLines(p, { multi = false } = {}) {
  * Hypothèse : chaque lot revient au plus tard à sa date limite.
  * @param past ramassages passés du lieu { date, items, returnBy } (linge encore à la blanchisserie)
  */
-export function returnDeadlines(pickups, stays, past, today, rules, { stock, reserve, keys, labels, returnDays = 0, overrides = {} }) {
+export function returnDeadlines(pickups, stays, past, today, rules, { stock, reserve, keys, labels, returnDays = 0, overrides = {}, outFixes = [] }) {
+  // Corrections manuelles du linge sorti, rattachées à un lot (réservation d'ancrage) :
+  // elles comptent dans le linge sorti et reviennent propres avec ce lot.
+  const extraFor = (ids = []) => {
+    const e = zero(keys);
+    const set = new Set(ids.map(String));
+    for (const f of outFixes) if (set.has(String(f.anchor)) && f.key in e) e[f.key] += Number(f.delta) || 0;
+    return e;
+  };
   let out = zero(keys);
   for (const s of stays) {
     const inBeds = s.prepDate <= today && s.departure > today;
@@ -372,12 +380,14 @@ export function returnDeadlines(pickups, stays, past, today, rules, { stock, res
     if (p.returnedAt) continue;
     const expected = p.returnDelayTo ?? p.returnBy ?? (returnDays > 0 ? laundryDaysAfter(p.date, returnDays, rules) : addDays(p.date, 7));
     if (expected >= today) {
-      out = plus(keys, out, p.items ?? {});
-      const entry = { ...p, expectedReturn: expected };
+      const its = plus(keys, p.items ?? {}, extraFor(p.departures ?? []));
+      out = plus(keys, out, its);
+      const entry = { ...p, expectedReturn: expected, stockItems: its };
       awaiting.push(entry);
-      returns.push({ date: expected, items: p.items ?? {}, past: entry });
+      returns.push({ date: expected, items: its, past: entry });
     }
   }
+  for (const p of pickups) out = plus(keys, out, extraFor(p.departures.map((x) => x.id)));
   const preps = stays.filter((s) => s.prepDate > today).sort((x, y) => x.prepDate.localeCompare(y.prepDate));
   const timeline = (extra) => [
     ...extra.map((r) => ({ ...r, kind: 0 })),
@@ -448,7 +458,8 @@ export function returnDeadlines(pickups, stays, past, today, rules, { stock, res
       p.warnings.push(`retour demandé le ${formatDay(p.returnBy)}, avant le délai convenu (${formatDay(p.earliestReturn)})`);
     }
     p.expectedReturn = p.returnBy ?? p.earliestReturn ?? addDays(p.date, 7);
-    returns.push({ date: p.expectedReturn, items: p.items, pickup: p });
+    p.stockItems = plus(keys, p.items, extraFor(p.departures.map((x) => x.id)));
+    returns.push({ date: p.expectedReturn, items: p.stockItems, pickup: p });
   }
 
   const shortages = new Set();
@@ -484,10 +495,12 @@ export function planSite(bookings, { site, properties, items, today, announced =
   const stays = siteStays(bookings, properties, items, { includeTentative, calc });
   const pickups = applyDateOverrides(groupPickups(stays, announced, today, rules, site.dirtyMaxDays, merges), overrides, today, rules);
   const reserve = reserveItems(properties, items, site.reserveSets);
+  for (const [k, v] of Object.entries(site.reserveOverride ?? {})) if (k in reserve) reserve[k] = v;
   const stock = Object.fromEntries(keys.map((k) => [k, site.stock?.[k] ?? 0]));
   const past = announced.filter((p) => p.date < today);
   const { shortages, stockNow, projection, awaiting } = returnDeadlines(pickups, stays, past, today, rules, {
     stock, reserve, keys, labels, returnDays: site.returnDays ?? 0, overrides,
+    outFixes: adjust.outFixes ?? [],
   });
   for (const p of pickups) {
     p.siteId = site.id;
