@@ -71,6 +71,13 @@ export function lotMenuItems({ sid, date, today, reg = null, hist = null, anchor
   return items;
 }
 
+/** Alertes d'un événement, repliées sous la ligne (dépliables). */
+function alertsFold(list) {
+  if (!list?.length) return '';
+  const n = list.length;
+  return `<details class="ag-al"><summary>${icon('alert', 14)}<span>${n} alerte${n > 1 ? 's' : ''}</span><em>Voir</em><svg class="fold-c" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary><ul>${list.map((w) => `<li>${esc(w.charAt(0).toUpperCase() + w.slice(1))}</li>`).join('')}</ul></details>`;
+}
+
 /** Une ligne d'agenda. */
 function row(ev) {
   const main = ev.href ? `<a class="ag-main" href="${ev.href}"${ev.drawer ? ' data-drawer' : ''}>` : '<div class="ag-main">';
@@ -78,7 +85,7 @@ function row(ev) {
     <span class="ag-time">${esc(ev.time ?? '')}</span>
     <span class="ag-ico t-${ev.tone ?? 'neutral'}">${icon(ev.icon, 18)}</span>
     ${main}<b>${esc(ev.title)}</b>${ev.sub ? `<small>${esc(ev.sub)}</small>` : ''}${ev.status ?? ''}${ev.href ? '</a>' : '</div>'}
-    <div class="ag-acts">${primary(ev.primary)}${menu(ev.title, ev.more ?? [])}</div></div>`;
+    <div class="ag-acts">${primary(ev.primary)}${menu(ev.title, ev.more ?? [])}</div>${alertsFold(ev.alerts)}</div>`;
 }
 
 /**
@@ -154,8 +161,8 @@ export function dayEvents(state, date, { flux = 'tout', stays = true, sms = true
             p.dateForced ? chip('neutral', 'clock', 'Date modifiée') : '',
             p.override && ((p.override.items && Object.keys(p.override.items).length) || (p.override.returnMode && p.override.returnMode !== 'auto') || p.override.mailNote || p.override.mailText) ? chip('neutral', 'pencil', 'Ajusté') : '',
             p.skipped && p.announced ? chip('neutral', 'hand', 'Manuel') : '',
-            p.warnings.length ? chip('bad', 'alert', p.warnings[0], '', 'alerte') : ''].join(''),
-          href, drawer: true,
+          ].join(''),
+          alerts: p.warnings, href, drawer: true,
           primary: canAnnounce && p.notifyBy <= addDays(today, 1) ? { label: 'Annoncer', icon: 'send', post: `/actions/envoyer?site=${enc(sid)}&anchor=${enc(p.anchor)}&back=${enc(back)}`, confirm: 'Envoyer l’annonce à la blanchisserie maintenant ?' } : null,
           more: [
             ...lotMenuItems({ sid, date: p.date, today, reg: state.registry?.get(`${sid}:${p.date}`) ?? null, hist: p.date <= today ? state.registry?.get(`${sid}:${p.date}`) ?? null : null, anchor: p.anchor, back, note: state.lotNotes?.[`${sid}:${p.date}`] }),
@@ -223,7 +230,9 @@ export function dayEvents(state, date, { flux = 'tout', stays = true, sms = true
   }
   // Alertes de stock (jours de franchissement du seuil seulement)
   if (linge && state.stockAlerts) {
-    for (const a of state.stockAlerts.filter((x) => x.date === date)) out.push({ sort: 9003, icon: FLOW.stock, tone: a.level, title: a.text.charAt(0).toUpperCase() + a.text.slice(1), sub: a.site, href: '/stock' });
+    // Les alertes propres à un ramassage sont déjà repliées sur sa ligne
+    const onPickup = new Set(out.flatMap((e) => e.alerts ?? []));
+    for (const a of state.stockAlerts.filter((x) => x.date === date && !(x.pickup && onPickup.has(x.text)))) out.push({ sort: 9003, icon: FLOW.stock, tone: a.level, title: a.text.charAt(0).toUpperCase() + a.text.slice(1), sub: a.site, href: '/stock' });
   }
   out.sort((a, b) => (a.sort ?? 9999) - (b.sort ?? 9999));
   if (nowMin !== null) for (const e of out) if (e.sort != null && e.sort >= 0 && e.sort < 9000 && e.sort < nowMin) e.past = true;
@@ -254,7 +263,7 @@ export function dayKinds(state, date, opts = {}) {
   const { events } = dayEvents(state, date, opts);
   return {
     count: events.filter((e) => e.icon !== FLOW.key).length,
-    bad: events.some((e) => e.tone === 'bad'),
+    bad: events.some((e) => e.tone === 'bad' || e.alerts?.length),
     warn: events.some((e) => e.tone === 'warn'),
   };
 }

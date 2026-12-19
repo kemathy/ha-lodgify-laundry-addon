@@ -347,7 +347,7 @@ function announceLine(state, d) {
 function stockAlertsOf(state, horizon = 14) {
   const labels = Object.fromEntries(state.config.items.map((i) => [i.key, i.label]));
   return state.plans.flatMap((plan) => dailyProjection(plan, state.today, horizon, labels)
-    .flatMap((d) => d.alerts.map((a) => ({ date: d.date, level: a.level, text: a.text, site: state.plans.length > 1 ? plan.site.name : '' }))));
+    .flatMap((d) => d.alerts.map((a) => ({ date: d.date, level: a.level, text: a.text, pickup: Boolean(a.pickup), site: state.plans.length > 1 ? plan.site.name : '' }))));
 }
 
 function minProjection(state, horizon = 14) {

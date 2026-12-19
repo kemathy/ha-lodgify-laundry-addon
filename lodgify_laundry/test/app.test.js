@@ -790,6 +790,12 @@ describe('interface', () => {
     const html = await (await get(makeEnv(cfg()), '/')).text();
     expect(html).toContain('Pourquoi cette date ?');
     expect(html).toContain('À préparer :');
+    // Planning : les alertes du ramassage sont repliées sur sa ligne, sans ligne d'alerte en double
+    const ag = await (await get(makeEnv(cfg()), '/planning')).text();
+    const fold = ag.match(/<details class="ag-al">[\s\S]*?<\/details>/)[0];
+    expect(fold).toMatch(/\d alertes?<\/span><em>Voir<\/em>/);
+    expect(fold).toContain('Délai de retour convenu');
+    expect(ag.replace(/<details class="ag-al">[\s\S]*?<\/details>/g, '')).not.toContain('Délai de retour convenu');
   });
 
   it('propose des actions et permet d’acquitter une alerte', async () => {

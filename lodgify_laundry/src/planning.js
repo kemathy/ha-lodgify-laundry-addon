@@ -697,7 +697,7 @@ export function dailyProjection(plan, today, days, labels = {}) {
     if (neg.length) alerts.push({ level: 'bad', text: `stock insuffisant : ${neg.map((k) => labels[k] ?? k).join(', ')}` });
     if (low.length) alerts.push({ level: 'warn', text: `passe sous la réserve : ${low.map((k) => labels[k] ?? k).join(', ')}` });
     const dayPickups = pickups.filter((p) => p.date === date);
-    for (const p of dayPickups) for (const w of p.warnings) alerts.push({ level: 'bad', text: w });
+    for (const p of dayPickups) for (const w of p.warnings) alerts.push({ level: 'bad', text: w, pickup: true });
     out.push({
       date,
       arrivals: stays.filter((s) => s.arrival === date),

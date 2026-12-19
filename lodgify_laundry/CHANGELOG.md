@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.14.1
+
+- **Planning / Aujourd’hui : alertes repliées.** Les alertes d’un ramassage (délai de retour convenu, retour demandé trop tôt…) ne s’affichent plus en lignes rouges séparées : un indicateur « ⚠ N alertes · Voir » sous le ramassage les déplie à la demande. La pastille du jour reste rouge.
+
 ## 3.14.0
 
 - **Stock : correction par valeur.** Touche un nombre (Total, Sorti, Propre, Réserve) : un sélecteur − / + s’ouvre par-dessus, avec Valider / Annuler (et motif). Les calculs automatiques continuent depuis la valeur corrigée : Propre ajuste le total sans toucher au sorti ; Sorti garde le total et rattache l’écart au lot concerné (linge sale en attente, sinon dernier lot à la blanchisserie), qui le rend propre à son retour ; Réserve fixable par article, retour à l’automatique possible.
