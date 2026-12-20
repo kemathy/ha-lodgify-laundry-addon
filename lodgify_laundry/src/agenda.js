@@ -66,6 +66,7 @@ export function lotMenuItems({ sid, date, today, reg = null, hist = null, anchor
   }
   if (anchor) items.push({ label: 'Détail, date, linge…', icon: 'pencil', href: `/ramassage?site=${encq(sid)}&anchor=${encq(anchor)}&back=${encq(back)}`, drawer: true });
   const subject = anchor ? `p:${sid}:${anchor}` : `r:${sid}:${date}`;
+  if (hist) items.push({ label: 'Lessives du ticket…', icon: 'calc', href: lotHref('lessives'), drawer: true });
   items.push({ label: 'SMS…', icon: 'send', href: `/sms?${new URLSearchParams({ etape: '2', sujet: subject, retour: back })}` },
     { label: note ? 'Modifier le commentaire…' : 'Commentaire…', icon: 'pencil', href: lotHref('note'), drawer: true });
   return items;

@@ -13,7 +13,7 @@ import { loadConfig, saveConfig, siteProperties } from './config.js';
 import { addDays, formatDay, hourIn, isLaundryDay, laundryDaysAfter, normalizeBooking, todayIn } from './linen.js';
 import { afterRun, haNotify, notifyRunFailed } from './homeassistant.js';
 import { smsHookParams } from './brevoHook.js';
-import { archiveLots, moveNote } from './lots.js';
+import { archiveLots, moveNote, moveWashes } from './lots.js';
 import { duePickups, isNeedWarning, needLines, pickupOverride, planSite, renderPickupCancellation, renderPickups } from './planning.js';
 import { handleUi } from './ui.js';
 
@@ -559,6 +559,7 @@ export async function movePickup(env, { siteId, anchor, date, by = '' }) {
   else delete adjust.overrides[key];
   await saveAdjust(env, siteId, adjust);
   await moveNote(env, siteId, p.date, target).catch(() => {});
+  await moveWashes(env, siteId, p.date, target).catch(() => {});
   await saveConfig(env, await loadConfig(env), { by, what: reset ? `Ramassage remis à sa date calculée (${formatDay(target)})` : `Ramassage déplacé du ${formatDay(p.date)} au ${formatDay(target)}` });
   await clearCalendarCache(env).catch(() => {});
   return { from: p.date, to: target, reset };

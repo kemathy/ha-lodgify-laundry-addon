@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.15.0
+
+- **Lessives par lot** : au retour, saisie d’après le ticket de la blanchisserie (− / + par prestation, date du ticket), depuis le menu ⋯ du lot (« Lessives du ticket… ») ou le lien sur les lots revenus. Prix figés à la saisie, entrée au Journal.
+- **Tarifs de la blanchisserie** par lieu (Configuration → Lieux) : prestations et prix unitaires TTC ; « Machine 18 kg » et « Machine 23 kg » proposées par défaut.
+- **Statistiques → Coûts** : coût sur 12 mois, lessives (et par lot), coût moyen par lot et par séjour, répartition par prestation, et **contrôle de la facture mensuelle** (calculé d’après les tickets, montant facturé saisi, écart). Les lots revenus sans saisie sont signalés.
+
 ## 3.14.1
 
 - **Planning / Aujourd’hui : alertes repliées.** Les alertes d’un ramassage (délai de retour convenu, retour demandé trop tôt…) ne s’affichent plus en lignes rouges séparées : un indicateur « ⚠ N alertes · Voir » sous le ramassage les déplie à la demande. La pastille du jour reste rouge.

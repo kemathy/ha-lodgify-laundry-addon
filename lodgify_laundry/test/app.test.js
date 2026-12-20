@@ -741,6 +741,46 @@ describe('interface', () => {
     expect(e.STATE.data.has('lotnote:pins:2026-12-01')).toBe(false);
   });
 
+  it('saisit les lessives d’un lot et rapproche la facture mensuelle', async () => {
+    const e = makeEnv();
+    e.STATE.data.set('pickup:pins:2026-11-20', JSON.stringify({ siteId: 'pins', date: '2026-11-20', departures: ['8'], items: { torchon: 2 }, returnBy: '2026-11-25', notifiedAt: '2026-11-18T09:00:00Z' }));
+    // Tarifs : prestations par défaut (18 et 23 kg) à compléter, plus une nouvelle
+    let html = await (await get(e, '/lieux')).text();
+    expect(html).toContain('tarifs de la blanchisserie');
+    expect(html).toContain('Machine 18 kg (prix à renseigner)');
+    await post(e, '/lieux/tarifs?id=pins', { sid_0: 'm18', slabel_0: 'Machine 18 kg', sprice_0: '12,50', sid_1: 'm23', slabel_1: 'Machine 23 kg', sprice_1: '15', sid_2: '', slabel_2: 'Séchage', sprice_2: '4', sid_3: '', slabel_3: '', sprice_3: '' });
+    const cfg = JSON.parse(e.STATE.data.get('config'));
+    expect(cfg.sites[0].services).toEqual([{ id: 'm18', label: 'Machine 18 kg', price: 12.5 }, { id: 'm23', label: 'Machine 23 kg', price: 15 }, { id: 'sechage', label: 'Séchage', price: 4 }]);
+    // Lot revenu sans saisie : invitation à saisir
+    html = await (await get(e, '/stock?vue=lots')).text();
+    expect(html).toContain('Saisir les lessives du ticket');
+    let lot = await (await get(e, '/lot?site=pins&date=2026-11-20')).text();
+    expect(lot).toContain('id="lessives"');
+    expect(lot).toContain('name="q_m23"');
+    const r = await post(e, '/lot/lessives?site=pins&date=2026-11-20&back=%2Fstock%3Fvue%3Dlots', { q_m18: '2', q_m23: '1', q_sechage: '0', on: '2026-11-25' });
+    expect(decodeURIComponent(r.headers.get('location'))).toMatch(/^\/stock\?vue=lots&ok=3 lessives enregistrées/);
+    const w = JSON.parse(e.STATE.data.get('lotwash:pins:2026-11-20'));
+    expect(w).toMatchObject({ count: 3, total: 40, on: '2026-11-25' });
+    // Un tarif qui change ne réécrit pas le lot déjà saisi
+    await post(e, '/lieux/tarifs?id=pins', { sid_0: 'm18', slabel_0: 'Machine 18 kg', sprice_0: '20', sid_1: 'm23', slabel_1: 'Machine 23 kg', sprice_1: '15' });
+    lot = await (await get(e, '/lot?site=pins&date=2026-11-20')).text();
+    expect(lot).toContain('3 lessives');
+    expect(lot).toContain('12,50');
+    html = await (await get(e, '/stock?vue=lots')).text();
+    expect(html).toContain('2 × Machine 18 kg, 1 × Machine 23 kg');
+    // Statistiques : coût, facture et écart
+    html = await (await get(e, '/stock?vue=stats')).text();
+    expect(html).toContain('Coûts de la blanchisserie');
+    expect(html).toMatch(/40,00\s€/);
+    await post(e, '/stock/facture?site=pins&mois=2026-11', { amount: '42,50' });
+    html = await (await get(e, '/stock?vue=stats')).text();
+    expect(html).toMatch(/\+2,50\s€/);
+    expect(JSON.parse(e.STATE.data.get('invoice:pins:2026-11')).amount).toBe(42.5);
+    // Effacer
+    await post(e, '/lot/lessives?site=pins&date=2026-11-20', { clear: '1' });
+    expect(e.STATE.data.has('lotwash:pins:2026-11-20')).toBe(false);
+  });
+
   it('marque un retour comme revenu ou le reporte', async () => {
     const e = makeEnv();
     e.STATE.data.set('pickup:pins:2026-12-01', JSON.stringify({ siteId: 'pins', date: '2026-12-01', departures: ['9'], items: { torchon: 3 }, returnBy: '2026-12-08', notifiedAt: '2026-11-27T09:00:00Z' }));

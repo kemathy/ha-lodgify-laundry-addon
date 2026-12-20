@@ -395,6 +395,27 @@ durée sur les seuls retours confirmés à la main, et part des lots revenus
 avant leur date limite. Un résumé de chaque lot est gardé environ 13 mois ;
 l'historique commence avec la version 3.9.0 (plus les lots encore en mémoire).
 
+### Lessives et coûts
+
+**Tarifs** : *Configuration → Lieux → tarifs de la blanchisserie*. Une ligne
+par prestation (par défaut « Machine 18 kg » et « Machine 23 kg », prix à
+renseigner), prix unitaire TTC. On peut en ajouter (séchage, repassage…) ou en
+retirer.
+
+**Saisir les lessives d'un lot** : au retour, d'après le ticket laissé par la
+blanchisserie (ou la photo envoyée par le personnel de ménage). Menu **⋯** du
+lot → **Lessives du ticket…**, ou le lien « Saisir les lessives du ticket » sur
+les lots revenus. Une ligne − / + par prestation, la date du ticket, puis
+Enregistrer. Le prix est figé à la saisie : un changement de tarif ne réécrit
+pas les lots déjà saisis. Chaque saisie est notée dans le Journal.
+
+**Statistiques → Coûts de la blanchisserie** : coût sur 12 mois, nombre de
+lessives (et par lot), coût moyen par lot et par séjour, répartition par
+prestation. **Contrôle de la facture** : pour chaque mois (date du ticket), le
+montant calculé d'après les tickets ; saisis le montant de la facture reçue,
+l'écart s'affiche (positif = facturé en plus). Les lots revenus sans lessives
+saisies sont signalés, car le contrôle est alors incomplet.
+
 ### Stock
 
 **Corriger une valeur** : dans « Détail et corrections du stock », touche un

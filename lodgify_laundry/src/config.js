@@ -214,6 +214,7 @@ export function normalizeConfig(raw) {
       mail: normalizeMail(s.mail),
       stock,
       reserveOverride,
+      services: normalizeServices(s.services),
     };
   });
   const siteIds = new Set(sites.map((s) => s.id));
@@ -303,4 +304,21 @@ export function siteProperties(config, siteId) {
   return Object.entries(config.properties)
     .filter(([, p]) => p.enabled && p.siteId === siteId)
     .map(([id, p]) => ({ id, ...p }));
+}
+
+/** Prestations par défaut de la blanchisserie (prix à renseigner). */
+export const DEFAULT_SERVICES = [
+  { id: 'm18', label: 'Machine 18 kg', price: 0 },
+  { id: 'm23', label: 'Machine 23 kg', price: 0 },
+];
+
+/** Catalogue des prestations de la blanchisserie : libellé et prix unitaire TTC (€). */
+export function normalizeServices(list) {
+  if (!Array.isArray(list)) return DEFAULT_SERVICES.map((x) => ({ ...x }));
+  const seen = new Set();
+  return list.map((x) => ({
+    id: String(x?.id ?? '').toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 24),
+    label: String(x?.label ?? '').replace(/\s+/g, ' ').trim().slice(0, 60),
+    price: Math.min(9999, Math.max(0, Math.round((Number(String(x?.price ?? 0).replace(',', '.')) || 0) * 100) / 100)),
+  })).filter((x) => x.id && x.label && !seen.has(x.id) && seen.add(x.id)).slice(0, 20);
 }

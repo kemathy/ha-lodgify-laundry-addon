@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { lotStats } from '../src/lots.js';
+import { lotStats, washStats } from '../src/lots.js';
 import { pickupDoneChip } from '../src/agenda.js';
 
 describe('statistiques des lots', () => {
@@ -30,5 +30,25 @@ describe('bulle d’état d’un ramassage', () => {
     expect(pickupDoneChip({ date: '2026-12-14', pickedUpOn: '2026-12-14' }, '2026-12-14', '2026-12-14')).toMatch(/>Enlevé</);
     expect(pickupDoneChip({ date: '2026-12-21' }, '2026-12-21', '2026-12-14')).toBe('');
     expect(pickupDoneChip(null, '2026-12-14', '2026-12-14')).toBe('');
+  });
+});
+
+describe('coûts de la blanchisserie', () => {
+  it('somme les tickets par mois, signale les lots sans saisie et calcule l’écart de facture', () => {
+    const a = [
+      { site: 's', date: '2026-11-02', receivedOn: '2026-11-05', stays: [{}, {}] },
+      { site: 's', date: '2026-11-16', receivedOn: '2026-11-19', stays: [{}] },
+      { site: 's', date: '2026-11-28', receivedOn: '2026-12-01', stays: [{}] },
+    ];
+    const washes = {
+      's:2026-11-02': { lines: [{ id: 'm18', label: 'Machine 18 kg', price: 12.5, qty: 2 }], count: 2, total: 25, on: '2026-11-05' },
+      's:2026-11-28': { lines: [{ id: 'm23', label: 'Machine 23 kg', price: 15, qty: 1 }], count: 1, total: 15, on: '2026-12-01' },
+    };
+    const ws = washStats(a, washes, { 's:2026-11': { amount: 37.5 } }, { today: '2026-12-14', siteId: 's' });
+    const nov = ws.perMonth.find((m) => m.month === '2026-11');
+    expect(nov).toMatchObject({ lots: 1, washes: 2, cost: 25, gap: 12.5, missing: ['2026-11-16'] });
+    expect(ws.perMonth.find((m) => m.month === '2026-12')).toMatchObject({ lots: 1, cost: 15 });
+    expect(ws).toMatchObject({ cost: 40, washes: 3, lots: 2, perLot: 20, perStay: 13.33, missing: 1 });
+    expect(ws.services.map((x) => x.label)).toEqual(['Machine 18 kg', 'Machine 23 kg']);
   });
 });

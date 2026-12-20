@@ -135,3 +135,107 @@ export function lotStats(archive, { today, months = 12, siteId = null } = {}) {
     atLaundry: lots.filter((l) => !l.receivedOn || l.receivedOn > today).length,
   };
 }
+
+// --- Lessives (tickets de la blanchisserie) et factures mensuelles -----------------------
+
+const WASH_PREFIX = 'lotwash:';
+const INVOICE_PREFIX = 'invoice:';
+const round2 = (x) => Math.round(x * 100) / 100;
+
+/** Lessives saisies par lot, clé « site:date » (date d'enlèvement). */
+export async function loadWashes(env) {
+  return Object.fromEntries((await listJson(env, WASH_PREFIX)).map((w) => [w.key, w]));
+}
+
+/**
+ * Enregistre les lessives d'un lot. Les prix sont figés au moment de la saisie (un
+ * changement de tarif ne réécrit pas le passé).
+ * @param lines [{ id, label, price, qty }]
+ * @param on date du ticket (mois de facturation)
+ */
+export async function saveWashes(env, siteId, date, { lines, on, by = '' }) {
+  const key = `${WASH_PREFIX}${siteId}:${date}`;
+  const kept = (lines ?? []).map((l) => ({ id: String(l.id), label: String(l.label).slice(0, 60), price: round2(Math.max(0, Number(l.price) || 0)), qty: Math.max(0, Math.min(99, Math.round(Number(l.qty) || 0))) }))
+    .filter((l) => l.qty > 0);
+  if (!kept.length) { await env.STATE.delete(key); return null; }
+  const rec = { lines: kept, count: kept.reduce((a, l) => a + l.qty, 0), total: round2(kept.reduce((a, l) => a + l.qty * l.price, 0)), on, at: new Date().toISOString(), by };
+  await env.STATE.put(key, JSON.stringify(rec), { expirationTtl: ARCH_TTL });
+  return rec;
+}
+
+/** Suit un ramassage déplacé à la main. */
+export async function moveWashes(env, siteId, from, to) {
+  const a = `${WASH_PREFIX}${siteId}:${from}`;
+  const w = await env.STATE.get(a, 'json');
+  if (!w || from === to) return;
+  await env.STATE.put(`${WASH_PREFIX}${siteId}:${to}`, JSON.stringify(w), { expirationTtl: ARCH_TTL });
+  await env.STATE.delete(a);
+}
+
+/** Factures mensuelles saisies, clé « site:AAAA-MM ». */
+export async function loadInvoices(env) {
+  return Object.fromEntries((await listJson(env, INVOICE_PREFIX)).map((f) => [f.key, f]));
+}
+
+export async function saveInvoice(env, siteId, month, { amount, note = '', by = '' }) {
+  const key = `${INVOICE_PREFIX}${siteId}:${month}`;
+  const n = Number(String(amount ?? '').replace(',', '.').replace(/\s/g, ''));
+  if (amount === '' || amount == null || !Number.isFinite(n) || n < 0) { await env.STATE.delete(key); return null; }
+  const rec = { amount: round2(n), note: String(note ?? '').trim().slice(0, 200), at: new Date().toISOString(), by };
+  await env.STATE.put(key, JSON.stringify(rec), { expirationTtl: ARCH_TTL * 2 });
+  return rec;
+}
+
+/** Mois de facturation d'un lot : date du ticket, sinon date de retour, sinon d'enlèvement. */
+export const washMonth = (lot, wash) => (wash?.on ?? lot?.receivedOn ?? lot?.pickedUpOn ?? lot?.date ?? '').slice(0, 7);
+
+/**
+ * Coûts par mois : lessives et montant d'après les tickets saisis, lots revenus sans
+ * saisie (contrôle incomplet), facture saisie et écart.
+ */
+export function washStats(archive, washes, invoices, { today, months = 12, siteId }) {
+  const lots = archive.filter((l) => l.site === siteId && l.date <= today);
+  const monthKeys = [];
+  const d = new Date(`${today.slice(0, 7)}-01T12:00:00Z`);
+  for (let i = months - 1; i >= 0; i -= 1) {
+    const x = new Date(d);
+    x.setUTCMonth(d.getUTCMonth() - i);
+    monthKeys.push(x.toISOString().slice(0, 7));
+  }
+  // Tickets saisis (y compris d'un lot pas encore archivé)
+  const tickets = Object.entries(washes).filter(([k]) => k.startsWith(`${siteId}:`)).map(([k, w]) => {
+    const date = k.slice(siteId.length + 1);
+    const lot = lots.find((l) => l.date === date) ?? { date };
+    return { date, lot, w, month: washMonth(lot, w) };
+  });
+  const withTicket = new Set(tickets.map((t) => t.date));
+  const services = new Map();
+  const perMonth = monthKeys.map((m) => {
+    const list = tickets.filter((t) => t.month === m);
+    const missing = lots.filter((l) => !withTicket.has(l.date) && l.receivedOn && l.receivedOn <= today && washMonth(l, null) === m);
+    for (const t of list) for (const l of t.w.lines) {
+      const s = services.get(l.label) ?? { label: l.label, qty: 0, total: 0 };
+      s.qty += l.qty; s.total = round2(s.total + l.qty * l.price);
+      services.set(l.label, s);
+    }
+    const cost = round2(list.reduce((a, t) => a + t.w.total, 0));
+    const inv = invoices[`${siteId}:${m}`] ?? null;
+    return { month: m, lots: list.length, washes: list.reduce((a, t) => a + t.w.count, 0), cost, missing: missing.map((l) => l.date), invoice: inv, gap: inv ? round2(inv.amount - cost) : null };
+  });
+  const inRange = perMonth.filter((m) => m.lots);
+  const lotsN = inRange.reduce((a, m) => a + m.lots, 0);
+  const washesN = inRange.reduce((a, m) => a + m.washes, 0);
+  const cost = round2(inRange.reduce((a, m) => a + m.cost, 0));
+  const stays = tickets.filter((t) => monthKeys.includes(t.month)).reduce((a, t) => a + Math.max(1, (t.lot.stays ?? []).length), 0);
+  return {
+    perMonth,
+    lots: lotsN,
+    washes: washesN,
+    cost,
+    perLot: lotsN ? round2(cost / lotsN) : null,
+    washesPerLot: lotsN ? washesN / lotsN : null,
+    perStay: stays ? round2(cost / stays) : null,
+    services: [...services.values()].sort((a, b) => b.qty - a.qty),
+    missing: perMonth.reduce((a, m) => a + m.missing.length, 0),
+  };
+}

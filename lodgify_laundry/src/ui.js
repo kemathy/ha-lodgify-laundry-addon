@@ -54,7 +54,8 @@ import {
 import { clearCalendarCache, createToken, listTokens, revokeToken } from './calendar.js';
 import { cleaningRoute } from './uiCleaning.js';
 import { hookRoute } from './uiHook.js';
-import { archiveLots, loadArchive, loadNotes, lotStats, saveNote } from './lots.js';
+import { archiveLots, loadArchive, loadNotes, lotStats, saveNote, loadWashes, saveWashes, loadInvoices, saveInvoice, washStats } from './lots.js';
+import { normalizeServices } from './config.js';
 import { lotMenuItems, pickupDoneChip, menu as agendaMenu, dayEvents as agendaEvents, dayHtml as agendaDay, dayKinds } from './agenda.js';
 import { loadManualSms, smsLink, smsRoute } from './uiSms.js';
 import { cleaningView } from './cleaningRun.js';
@@ -488,8 +489,8 @@ async function pageLots(env, ctx) {
   const { plans, registry, today, config } = state;
   await archiveLots(env, state).catch(() => {});
   const pendingSet = new Set(plans.flatMap((pl) => classifyChanges(pl, registry).corrections.map((p) => `${pl.site.id}:${p.date}`)));
-  const notes = await loadNotes(env).catch(() => ({}));
-  const html = lotsHtml(state, plans, today, addDays(today, 60), pendingSet, config.items, { notes, back: '/stock?vue=lots', doneDays: 60 });
+  const [notes, washes] = await Promise.all([loadNotes(env).catch(() => ({})), loadWashes(env).catch(() => ({}))]);
+  const html = lotsHtml(state, plans, today, addDays(today, 60), pendingSet, config.items, { notes, washes, back: '/stock?vue=lots', doneDays: 60 });
   return page(ctx, 'Linge', `${head}${html}
     <p class="mut small">Un lot à la blanchisserie est compté comme revenu à sa date prévue, sauf si tu indiques « Pas reçu… ». Quand la blanchisserie te dit qu’elle a déposé, « Reçu aujourd’hui » ou « Reçu un autre jour… » enregistre la vraie date, qui sert aux statistiques.</p>`);
 }
@@ -499,10 +500,11 @@ async function pageLotStats(env, ctx) {
   const config = state?.config ?? await loadConfig(env);
   const today = state?.today ?? todayIn(env.TZ || 'Europe/Paris');
   if (state) await archiveLots(env, state).catch(() => {});
-  const archive = await loadArchive(env);
-  const head = `<div class="head"><div><h1>Linge</h1><p class="sub">Enlèvements et durée de traitement par la blanchisserie.</p></div></div>${lingeTabs('stats')}`;
+  const [archive, washes, invoices] = await Promise.all([loadArchive(env), loadWashes(env).catch(() => ({})), loadInvoices(env).catch(() => ({}))]);
+  const head = `<div class="head"><div><h1>Linge</h1><p class="sub">Enlèvements, durée de traitement et coûts de la blanchisserie.</p></div></div>${lingeTabs('stats')}`;
   const blocks = config.sites.map((site) => {
     const st = lotStats(archive, { today, siteId: site.id });
+    const costs = costHtml(site, washStats(archive, washes, invoices, { today, siteId: site.id }), today);
     if (!st.total) return `${config.sites.length > 1 ? `<h2>${esc(site.name)}</h2>` : ''}<div class="card mut">Pas encore de lot enlevé à analyser.</div>`;
     const f1 = (x) => (x == null ? '—' : `${Math.round(x * 10) / 10} j`.replace('.', ','));
     const kpi = (label, value, sub = '') => `<div class="kpi"><span>${esc(label)}</span><b>${value}</b>${sub ? `<small class="mut">${sub}</small>` : ''}</div>`;
@@ -525,9 +527,38 @@ async function pageLotStats(env, ctx) {
         ${kpi('Dans les délais', st.onTime == null ? '—' : `${Math.round(st.onTime * 100)} %`, st.withLimit ? `${st.withLimit} lot(s) avec date limite` : 'aucune date limite')}</div>
       <div class="card"><h3 style="margin-top:0">Enlèvements par mois</h3><svg class="lotbars" viewBox="0 0 ${months.length * W} ${H}" role="img" aria-label="Enlèvements par mois">${bars}</svg></div>
       ${fold('Détail par mois', 'enlèvements, revenus, durées, retards', `<div class="scroll"><table><tr><th>Mois</th><th class="n">Enlèvements</th><th class="n">Revenus</th><th class="n">Durée moy.</th><th class="n">Médiane</th><th class="n">Confirmés</th><th class="n">En retard</th></tr>${rows}</table></div>`)}
+      ${costs}
       <p class="mut small">Durée : jours calendaires entre l’enlèvement et le retour. Un lot non confirmé compte pour sa date de retour prévue (acceptée d’office) ; la colonne Confirmés ne retient que les retours indiqués à la main. Données depuis le ${esc(formatDay(st.first))} (l’historique commence avec cette version, plus les lots encore en mémoire).</p>`;
   }).join('');
-  return page(ctx, 'Linge', `${head}${blocks}<style>.grid.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:12px}.grid.kpis .kpi{margin:0}.lotbars{width:100%;height:auto;max-height:180px}.lotbars .bar{fill:var(--ll-accent,#0b6bcb)}.lotbars .bl{font-size:10px;font-weight:600;fill:var(--ll-fg,currentColor)}.lotbars .bx{font-size:8px;fill:var(--ll-muted,#888)}</style>`);
+  return page(ctx, 'Linge', `${head}${blocks}<style>.grid.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:12px}.grid.kpis .kpi{margin:0}.lotbars{width:100%;height:auto;max-height:180px}.lotbars .bar{fill:var(--ll-accent,#0b6bcb)}.lotbars .bl{font-size:10px;font-weight:600;fill:var(--ll-fg,currentColor)}.lotbars .bx{font-size:8px;fill:var(--ll-muted,#888)}.inv-m{padding:10px 0;border-top:1px solid var(--ll-line)}.inv-m:first-child{border-top:0;padding-top:0}.inv-m .n{text-align:right}.inv-f{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:8px 0 0}.inv-f label{margin:0;font-size:13px}.inv-f input{width:100px;text-align:right;padding:6px 8px}.inv-f button{padding:6px 10px}.inv-g{margin-left:auto;font-size:13px}</style>`);
+}
+
+/** Coûts de la blanchisserie : lessives saisies, coût par lot, rapprochement avec la facture. */
+function costHtml(site, ws, today) {
+  const MON = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+  const ml = (m) => `${MON[Number(m.slice(5)) - 1]} ${m.slice(0, 4)}`;
+  const kpi = (label, value, sub = '') => `<div class="kpi"><span>${esc(label)}</span><b>${value}</b>${sub ? `<small class="mut">${sub}</small>` : ''}</div>`;
+  const noPrice = !(site.services ?? []).some((x) => x.price > 0);
+  const f1 = (x) => (Math.round(x * 10) / 10).toString().replace('.', ',');
+  const months = ws.perMonth.filter((m) => m.lots || m.missing.length || m.invoice || m.month === today.slice(0, 7)).reverse();
+  const gapTxt = (m) => {
+    if (m.gap == null) return '<span class="mut">écart : saisis la facture</span>';
+    if (Math.abs(m.gap) < 0.01) return `<span style="color:var(--t-ok-fg)">${icon('check', 14)} conforme</span>`;
+    return `<b style="color:var(--t-bad-fg)">écart ${m.gap > 0 ? '+' : ''}${eur(m.gap)}</b>`;
+  };
+  const rows = months.map((m) => `<div class="inv-m"><div class="row between"><span><b>${esc(ml(m.month))}</b><br><span class="mut small">${m.lots} lot${m.lots > 1 ? 's' : ''} · ${m.washes} lessive${m.washes > 1 ? 's' : ''}${m.missing.length ? ` · <span style="color:var(--t-warn-fg)">${m.missing.length} sans saisie</span>` : ''}</span></span><span class="n"><span class="mut small">calculé</span><br><b>${eur(m.cost)}</b></span></div>
+    <form method="post" action="/stock/facture?site=${encodeURIComponent(site.id)}&mois=${m.month}" class="inv-f"><label for="inv-${esc(site.id)}-${m.month}">Facturé</label><input id="inv-${esc(site.id)}-${m.month}" name="amount" value="${m.invoice ? esc(String(m.invoice.amount).replace('.', ',')) : ''}" inputmode="decimal" placeholder="montant €"><button class="small" aria-label="Enregistrer la facture">${icon('check', 14)}</button><span class="inv-g">${gapTxt(m)}</span></form></div>`).join('');
+  const svc = ws.services.length ? fold('Par prestation', `${ws.services.length} prestation${ws.services.length > 1 ? 's' : ''} sur 12 mois`, `<div class="scroll"><table><tr><th>Prestation</th><th class="n">Lessives</th><th class="n">Montant</th></tr>${ws.services.map((x) => `<tr><td>${esc(x.label)}</td><td class="n">${x.qty}</td><td class="n">${eur(x.total)}</td></tr>`).join('')}</table></div>`) : '';
+  return `<h3 style="margin:18px 0 8px">Coûts de la blanchisserie</h3>
+    ${noPrice ? `<div class="ag-ann t-info">${icon('calc', 14)}<span>Renseigne les prix des prestations dans <a href="/lieux#tarifs-${esc(site.id)}">Configuration → Lieux</a> pour calculer les coûts.</span></div>` : ''}
+    ${ws.missing ? `<div class="ag-ann t-warn">${icon('alert', 14)}<span>${ws.missing} lot${ws.missing > 1 ? 's' : ''} revenu${ws.missing > 1 ? 's' : ''} sans lessives saisies : le contrôle de la facture est incomplet. <a href="/stock?vue=lots">Saisir depuis les lots</a></span></div>` : ''}
+    <div class="grid kpis">${kpi('Coût (12 mois)', eur(ws.cost), `${ws.lots} lot${ws.lots > 1 ? 's' : ''} saisi${ws.lots > 1 ? 's' : ''}`)}
+      ${kpi('Lessives', String(ws.washes), ws.washesPerLot != null ? `${f1(ws.washesPerLot)} par lot` : '')}
+      ${kpi('Coût moyen par lot', eur(ws.perLot))}
+      ${kpi('Coût par séjour', eur(ws.perStay), 'séjours dont le linge est parti')}</div>
+    ${fold('Contrôle de la facture', 'par mois : calculé d’après les tickets, facturé, écart', `${rows || '<p class="mut">Aucun lot sur la période.</p>'}
+      <p class="mut small">Calculé : somme des tickets saisis du mois (date du ticket). Saisis le montant de la facture : l’écart apparaît (positif = facturé en plus). Vide = effacer.</p>`, { open: months.some((m) => m.invoice && Math.abs(m.gap) >= 0.01) })}
+    ${svc}`;
 }
 
 async function pageStock(env, ctx) {
@@ -813,7 +844,8 @@ function siteForm(site, config, { single = false } = {}) {
     <div class="actions"><button class="primary">Enregistrer</button>
       <button class="danger" formaction="/lieux/supprimer?id=${encodeURIComponent(site.id)}" ${props.length ? 'disabled title="Détache d’abord ses logements"' : ''}>Supprimer</button></div>
   </form>`, { id: `lieu-${esc(site.id)}`, open: single })}
-  ${closuresCard(site)}`;
+  ${closuresCard(site)}
+  ${pricesCard(site)}`;
 }
 
 function closuresCard(site, today = new Date().toISOString().slice(0, 10)) {
@@ -842,6 +874,42 @@ async function postAddClosure(env, ctx, form) {
   const c = added[0];
   await saveConfig(env, config, { by: ctx.user, what: `Indisponibilité de la blanchisserie (${site.name}) : ${formatDay(c.from)} → ${formatDay(c.to)}${c.label ? `, ${c.label}` : ''}` });
   return redirect('/lieux', 'Période ajoutée : les calculs en tiennent compte');
+}
+
+/** Montant en euros. */
+const eur = (x) => (x == null ? '—' : Number(x).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' }));
+
+/** Catalogue des prestations de la blanchisserie (prix unitaires), sur la page Lieux. */
+function pricesCard(site) {
+  const list = site.services ?? [];
+  const rows = [...list, { id: '', label: '', price: '' }, { id: '', label: '', price: '' }].map((x, i) => `<tr>
+    <td><input type="hidden" name="sid_${i}" value="${esc(x.id)}"><input name="slabel_${i}" value="${esc(x.label)}" placeholder="${i === list.length ? 'Ex. : Machine 23 kg' : ''}" aria-label="Prestation"></td>
+    <td style="width:120px"><input name="sprice_${i}" value="${x.price === '' ? '' : esc(String(x.price).replace('.', ','))}" inputmode="decimal" placeholder="0,00" aria-label="Prix TTC" style="text-align:right"></td>
+    <td style="width:40px">${x.id ? `<label class="inline" title="Retirer"><input type="checkbox" name="sdel_${i}"> ${icon('x', 14)}</label>` : ''}</td></tr>`).join('');
+  const priced = list.filter((x) => x.price > 0).length;
+  return fold(`${esc(site.name)} : tarifs de la blanchisserie`, list.length ? `${list.map((x) => `${esc(x.label)} ${x.price ? eur(x.price) : '(prix à renseigner)'}`).join(' · ')}` : 'aucune prestation',
+    `<p class="mut" style="margin:0 0 8px">Les prestations proposées à chaque retour pour saisir les lessives du ticket. Le prix est figé au moment de la saisie : changer un tarif ne modifie pas les lots déjà saisis.</p>
+    <form method="post" action="/lieux/tarifs?id=${encodeURIComponent(site.id)}"><div class="scroll"><table><tr><th>Prestation</th><th class="n">Prix TTC (€)</th><th></th></tr>${rows}</table></div>
+    <div class="actions"><button class="primary">Enregistrer les tarifs</button></div></form>${list.length && !priced ? '<p class="mut small">Renseigne les prix pour suivre les coûts et vérifier la facture.</p>' : ''}`, { id: `tarifs-${esc(site.id)}` });
+}
+
+async function postPrices(env, ctx, form) {
+  const config = await loadConfig(env);
+  const site = config.sites.find((x) => x.id === ctx.url.searchParams.get('id'));
+  if (!site) return redirect('/lieux', 'Lieu inconnu', 'err');
+  const out = [];
+  for (let i = 0; i < 40; i += 1) {
+    const label = String(form.get(`slabel_${i}`) ?? '').trim();
+    if (form.get(`slabel_${i}`) === null) break;
+    if (!label || form.get(`sdel_${i}`) === 'on') continue;
+    const base = label.toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '').slice(0, 16) || 's';
+    let id = String(form.get(`sid_${i}`) ?? '');
+    if (!id) { id = base; let n = 2; while (out.some((x) => x.id === id) || site.services.some((x) => x.id === id)) id = `${base}${n++}`; }
+    out.push({ id, label, price: form.get(`sprice_${i}`) });
+  }
+  site.services = normalizeServices(out);
+  await saveConfig(env, config, { by: ctx.user, what: `Tarifs de la blanchisserie (${site.name}) : ${site.services.map((x) => `${x.label} ${x.price.toFixed(2).replace('.', ',')} €`).join(', ') || 'aucun'}` });
+  return redirect('/lieux', 'Tarifs enregistrés');
 }
 
 async function postDeleteClosure(env, ctx) {
@@ -1847,7 +1915,7 @@ async function postReturn(env, ctx, form) {
 /** Vue par lot de linge : sale → ramassé → retour, avec l'étape en cours. */
 const shortDay = (d) => { const x = new Date(`${d}T12:00:00Z`); return `${DOW_SHORT[x.getUTCDay()]} ${x.getUTCDate()} ${MONTHS[x.getUTCMonth()]}`; };
 
-function lotsHtml(state, plans, start, end, pendingSet, items, { notes = {}, back = '/stock?vue=lots', doneDays = 30 } = {}) {
+function lotsHtml(state, plans, start, end, pendingSet, items, { notes = {}, washes = null, back = '/stock?vue=lots', doneDays = 30 } = {}) {
   const { today } = state;
   const multiSite = plans.length > 1 && state.plans.length > 1;
   const dmy = (d) => shortDay(d);
@@ -1860,6 +1928,12 @@ function lotsHtml(state, plans, start, end, pendingSet, items, { notes = {}, bac
     : `<ul class="lot-stays">${list.slice(0, 2).map((s) => stayLine(s, multi)).join('')}</ul><details class="why" style="margin:0 0 4px"><summary>${list.length - 2} autre${list.length > 3 ? 's' : ''} séjour${list.length > 3 ? 's' : ''}</summary><ul class="lot-stays">${list.slice(2).map((s) => stayLine(s, multi)).join('')}</ul></details>`);
   const qs = (sid, date) => `site=${encodeURIComponent(sid)}&date=${encodeURIComponent(date)}&back=${encodeURIComponent(back)}`;
   const lotHref = (sid, date, anchor = '') => `/lot?site=${encodeURIComponent(sid)}&date=${encodeURIComponent(date)}&back=${encodeURIComponent(back)}${anchor ? `#${anchor}` : ''}`;
+  const washLine = (sid, date) => {
+    if (!washes) return '';
+    const w = washes[`${sid}:${date}`];
+    return w ? `<div class="lot-ret">${icon('calc', 14)}${w.count} lessive${w.count > 1 ? 's' : ''} · <b>${eur(w.total)}</b> <span class="mut">(${esc(w.lines.map((l) => `${l.qty} × ${l.label}`).join(', '))})</span></div>`
+      : `<div class="lot-ret"><a href="${lotHref(sid, date, 'lessives')}" data-drawer>${icon('calc', 14)}Saisir les lessives du ticket</a></div>`;
+  };
   const noteLine = (sid, date) => { const n = notes[`${sid}:${date}`]; return n ? `<div class="lot-note">${icon('pencil', 14)}<span>${esc(n.text)}</span></div>` : ''; };
   const pickupLine = (reg, date) => {
     if (!reg || (date > today && !reg.pickedUpOn)) return '';
@@ -1889,7 +1963,7 @@ function lotsHtml(state, plans, start, end, pendingSet, items, { notes = {}, bac
         const auto = r.status === 'auto';
         const dur = r.receivedOn ? Math.round((Date.parse(r.receivedOn) - Date.parse(r.pickedUpOn ?? r.date)) / 86400000) : null;
         const info = `<div class="lot-ret">${icon('check', 14)}Reçu le <b>${esc(formatDay(r.receivedOn))}</b> ${auto ? '<span class="mut">(date prévue, non confirmé)</span>' : '(confirmé)'}${dur != null ? ` · ${dur} j de traitement` : ''}</div>`;
-        done.push({ sort: r.receivedOn ?? r.date, html: card(title, chip('ok', 'check', 'reçu', '', 'reçu'), lotHref(sid, r.date), body + info + noteLine(sid, r.date), items) });
+        done.push({ sort: r.receivedOn ?? r.date, html: card(title, chip('ok', 'check', 'reçu', '', 'reçu'), lotHref(sid, r.date), body + info + washLine(sid, r.date) + noteLine(sid, r.date), items) });
       }
     }
     for (const p of plan.pickups) {
@@ -1933,8 +2007,9 @@ async function pageLot(env, ctx) {
   const upc = plan.pickups.find((x) => x.date === date);
   const hist = (plan.history ?? []).find((r) => r.date === date)
     ?? (reg && date <= today ? { ...reg, expectedReturn: upc?.expectedReturn ?? upc?.returnBy ?? date, status: reg.returnedAt ? 'received' : 'awaiting' } : null);
-  const notes = await loadNotes(env).catch(() => ({}));
+  const [notes, washes] = await Promise.all([loadNotes(env).catch(() => ({})), loadWashes(env).catch(() => ({}))]);
   const n = notes[`${siteId}:${date}`];
+  const w = washes[`${siteId}:${date}`] ?? null;
   const qs = `site=${encodeURIComponent(siteId)}&date=${encodeURIComponent(date)}&back=${encodeURIComponent(back)}`;
   const pickup = !reg ? '<p class="mut">Ramassage pas encore annoncé : l’enlèvement se confirme une fois annoncé, le jour venu.</p>'
       : `<p>${date > today && !reg.pickedUpOn ? `Prévu le ${esc(formatDay(date))}. S’il est déjà parti en avance, indique la date :` : ''}${date > today && !reg.pickedUpOn ? '' : reg.pickedUpOn ? `Confirmé le <b>${esc(formatDay(reg.pickedUpOn))}</b>.` : 'Considéré comme fait à la date prévue (non confirmé).'}</p>
@@ -1954,10 +2029,65 @@ async function pageLot(env, ctx) {
   const body = `<h1>Lot du ${esc(formatDay(date))}</h1><p class="sub">${esc(plan.site.name)}</p>
     <div class="section" id="enlevement"><h3>Enlèvement</h3>${pickup}</div>
     <div class="section" id="retour"><h3>Retour</h3>${retour}</div>
+    <div class="section" id="lessives"><h3>Lessives</h3>${washForm(plan.site, w, hist, today, qs)}</div>
     <div class="section" id="note"><h3>Commentaire</h3>
       <form method="post" action="/lot/note?${qs}"><textarea name="text" rows="4" maxlength="1000" placeholder="Ex. : 2 draps tachés, facture n°…">${esc(n?.text ?? '')}</textarea>
         <div class="actions"><button class="primary">${icon('check', 16)}Enregistrer</button>${n ? '<button class="ghost" name="text" value="">Effacer</button>' : ''}</div></form></div>`;
   return page(ctx, 'Lot', body);
+}
+
+/** Lignes proposées à la saisie : catalogue actuel, plus les prestations déjà saisies (prix figé). */
+function washLines(site, w) {
+  const out = (site.services ?? []).map((x) => ({ ...x, qty: 0 }));
+  for (const l of w?.lines ?? []) {
+    const cur = out.find((x) => x.id === l.id);
+    if (cur) Object.assign(cur, { label: l.label, price: l.price, qty: l.qty });
+    else out.push({ ...l });
+  }
+  return out;
+}
+
+function washForm(site, w, hist, today, qs) {
+  if (!hist) return '<p class="mut">Les lessives se saisissent au retour du linge, d’après le ticket de la blanchisserie.</p>';
+  const lines = washLines(site, w);
+  if (!lines.length) return '<p class="mut">Aucune prestation définie : ajoute les tarifs de la blanchisserie dans <a href="/lieux">Configuration → Lieux</a>.</p>';
+  const rows = lines.map((l) => `<div class="wash-l"><span><b>${esc(l.label)}</b><br><span class="mut small">${l.price ? `${eur(l.price)} l’unité` : 'prix à renseigner'}</span></span>
+    <span class="stepper sm"><button type="button" data-d="-1" aria-label="Moins">−</button><input type="number" name="q_${esc(l.id)}" value="${l.qty}" min="0" max="99" inputmode="numeric" aria-label="${esc(l.label)}"><button type="button" data-d="1" aria-label="Plus">+</button></span></div>`).join('');
+  const on = w?.on ?? (hist.receivedOn && hist.receivedOn <= today ? hist.receivedOn : today);
+  return `${w ? `<p>${w.count} lessive${w.count > 1 ? 's' : ''} · <b>${eur(w.total)}</b> <span class="mut small">(ticket du ${esc(formatDay(w.on))}${w.by ? `, saisi par ${esc(w.by)}` : ''})</span></p>` : '<p class="mut">D’après le ticket laissé avec le linge propre.</p>'}
+    <form method="post" action="/lot/lessives?${qs}">${rows}
+      <div class="row" style="align-items:flex-end;margin-top:8px"><div><label style="margin-top:0">Date du ticket</label><input type="date" name="on" value="${esc(on)}" max="${esc(today)}" style="width:auto"></div>
+      <button class="primary">${icon('check', 16)}Enregistrer</button>${w ? '<button class="ghost" name="clear" value="1">Effacer</button>' : ''}</div>
+      <p class="mut small">Le mois du ticket sert au rapprochement avec la facture mensuelle (Linge → Statistiques).</p></form>`;
+}
+
+async function postWashes(env, ctx, form) {
+  const siteId = String(ctx.url.searchParams.get('site') ?? '');
+  const date = String(ctx.url.searchParams.get('date') ?? '');
+  const rawBack = String(ctx.url.searchParams.get('back') ?? '/stock?vue=lots');
+  const back = BACK_OK.test(rawBack) ? rawBack : '/stock?vue=lots';
+  const config = await loadConfig(env);
+  const site = config.sites.find((x) => x.id === siteId);
+  if (!site || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return redirect(back, 'Lot inconnu', 'err');
+  const today = todayIn(env.TZ || 'Europe/Paris');
+  const on = /^\d{4}-\d{2}-\d{2}$/.test(String(form.get('on') ?? '')) && String(form.get('on')) <= today ? String(form.get('on')) : today;
+  const cur = (await loadWashes(env))[`${siteId}:${date}`] ?? null;
+  const lines = form.get('clear') ? [] : washLines(site, cur).map((l) => ({ ...l, qty: form.get(`q_${l.id}`) }));
+  const rec = await saveWashes(env, siteId, date, { lines, on, by: ctx.user });
+  const what = rec ? `Lessives du lot du ${formatDay(date)} (${site.name}) : ${rec.lines.map((l) => `${l.qty} × ${l.label}`).join(', ')} = ${rec.total.toFixed(2).replace('.', ',')} €` : `Lessives du lot du ${formatDay(date)} (${site.name}) effacées`;
+  await saveConfig(env, config, { by: ctx.user, what });
+  return redirect(back, rec ? `${rec.count} lessive${rec.count > 1 ? 's' : ''} enregistrée${rec.count > 1 ? 's' : ''} · ${eur(rec.total)}` : 'Lessives effacées');
+}
+
+async function postInvoice(env, ctx, form) {
+  const siteId = String(ctx.url.searchParams.get('site') ?? '');
+  const month = String(ctx.url.searchParams.get('mois') ?? '');
+  const config = await loadConfig(env);
+  const site = config.sites.find((x) => x.id === siteId);
+  if (!site || !/^\d{4}-\d{2}$/.test(month)) return redirect('/stock?vue=stats', 'Mois inconnu', 'err');
+  const rec = await saveInvoice(env, siteId, month, { amount: String(form.get('amount') ?? '').trim(), note: form.get('note'), by: ctx.user });
+  await saveConfig(env, config, { by: ctx.user, what: rec ? `Facture blanchisserie ${month} (${site.name}) : ${rec.amount.toFixed(2).replace('.', ',')} €` : `Facture blanchisserie ${month} (${site.name}) effacée` });
+  return redirect('/stock?vue=stats', rec ? `Facture de ${month} enregistrée` : `Facture de ${month} effacée`);
 }
 
 async function postPickupDone(env, ctx, form) {
@@ -2425,6 +2555,9 @@ async function handleUiRoute(request, env, _workerCtx, baseCtx) {
     case 'POST /lieux/nouveau': return postNewSite(env, ctx, form);
     case 'POST /lieux/fermeture/ajouter': return postAddClosure(env, ctx, form);
     case 'POST /lieux/fermeture/supprimer': return postDeleteClosure(env, ctx);
+    case 'POST /lieux/tarifs': return postPrices(env, ctx, form);
+    case 'POST /lot/lessives': return postWashes(env, ctx, form);
+    case 'POST /stock/facture': return postInvoice(env, ctx, form);
     case 'POST /lieux/supprimer': return postDeleteSite(env, ctx);
     case 'GET /articles': return pageItems(env, ctx);
     case 'POST /articles': return postItems(env, ctx, form);
