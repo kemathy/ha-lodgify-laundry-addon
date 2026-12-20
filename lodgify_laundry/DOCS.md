@@ -409,9 +409,12 @@ les lots revenus. Une ligne − / + par prestation, la date du ticket, puis
 Enregistrer. Le prix est figé à la saisie : un changement de tarif ne réécrit
 pas les lots déjà saisis. Chaque saisie est notée dans le Journal.
 
+Un réglage du même bloc choisit comment la facture mensuelle regroupe les lots :
+par **date du ticket** (retour, par défaut) ou par **date d'enlèvement**.
+
 **Statistiques → Coûts de la blanchisserie** : coût sur 12 mois, nombre de
 lessives (et par lot), coût moyen par lot et par séjour, répartition par
-prestation. **Contrôle de la facture** : pour chaque mois (date du ticket), le
+prestation. **Contrôle de la facture** : pour chaque mois (selon ce réglage), le
 montant calculé d'après les tickets ; saisis le montant de la facture reçue,
 l'écart s'affiche (positif = facturé en plus). Les lots revenus sans lessives
 saisies sont signalés, car le contrôle est alors incomplet.

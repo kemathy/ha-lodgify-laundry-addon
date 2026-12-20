@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.15.1
+
+- **Réglage du mois de facturation** (Configuration → Lieux → tarifs de la blanchisserie) : la facture mensuelle regroupe les lots par **date du ticket** (retour, par défaut) ou par **date d’enlèvement**. Le contrôle de la facture et les coûts mensuels suivent ce choix.
+
 ## 3.15.0
 
 - **Lessives par lot** : au retour, saisie d’après le ticket de la blanchisserie (− / + par prestation, date du ticket), depuis le menu ⋯ du lot (« Lessives du ticket… ») ou le lien sur les lots revenus. Prix figés à la saisie, entrée au Journal.

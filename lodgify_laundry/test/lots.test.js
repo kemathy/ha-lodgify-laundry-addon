@@ -50,5 +50,9 @@ describe('coûts de la blanchisserie', () => {
     expect(ws.perMonth.find((m) => m.month === '2026-12')).toMatchObject({ lots: 1, cost: 15 });
     expect(ws).toMatchObject({ cost: 40, washes: 3, lots: 2, perLot: 20, perStay: 13.33, missing: 1 });
     expect(ws.services.map((x) => x.label)).toEqual(['Machine 18 kg', 'Machine 23 kg']);
+    // Facture par date d'enlèvement : le lot du 28 novembre (revenu en décembre) compte en novembre
+    const wp = washStats(a, washes, {}, { today: '2026-12-14', siteId: 's', basis: 'pickup' });
+    expect(wp.perMonth.find((m) => m.month === '2026-11')).toMatchObject({ lots: 2, cost: 40 });
+    expect(wp.perMonth.find((m) => m.month === '2026-12')).toMatchObject({ lots: 0, cost: 0 });
   });
 });

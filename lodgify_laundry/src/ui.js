@@ -504,7 +504,7 @@ async function pageLotStats(env, ctx) {
   const head = `<div class="head"><div><h1>Linge</h1><p class="sub">Enlèvements, durée de traitement et coûts de la blanchisserie.</p></div></div>${lingeTabs('stats')}`;
   const blocks = config.sites.map((site) => {
     const st = lotStats(archive, { today, siteId: site.id });
-    const costs = costHtml(site, washStats(archive, washes, invoices, { today, siteId: site.id }), today);
+    const costs = costHtml(site, washStats(archive, washes, invoices, { today, siteId: site.id, basis: site.billingBasis }), today);
     if (!st.total) return `${config.sites.length > 1 ? `<h2>${esc(site.name)}</h2>` : ''}<div class="card mut">Pas encore de lot enlevé à analyser.</div>`;
     const f1 = (x) => (x == null ? '—' : `${Math.round(x * 10) / 10} j`.replace('.', ','));
     const kpi = (label, value, sub = '') => `<div class="kpi"><span>${esc(label)}</span><b>${value}</b>${sub ? `<small class="mut">${sub}</small>` : ''}</div>`;
@@ -557,7 +557,7 @@ function costHtml(site, ws, today) {
       ${kpi('Coût moyen par lot', eur(ws.perLot))}
       ${kpi('Coût par séjour', eur(ws.perStay), 'séjours dont le linge est parti')}</div>
     ${fold('Contrôle de la facture', 'par mois : calculé d’après les tickets, facturé, écart', `${rows || '<p class="mut">Aucun lot sur la période.</p>'}
-      <p class="mut small">Calculé : somme des tickets saisis du mois (date du ticket). Saisis le montant de la facture : l’écart apparaît (positif = facturé en plus). Vide = effacer.</p>`, { open: months.some((m) => m.invoice && Math.abs(m.gap) >= 0.01) })}
+      <p class="mut small">Calculé : somme des tickets saisis du mois (${site.billingBasis === 'pickup' ? 'date d’enlèvement du lot' : 'date du ticket'}, réglable dans <a href="/lieux#tarifs-${esc(site.id)}">Configuration → Lieux</a>). Saisis le montant de la facture : l’écart apparaît (positif = facturé en plus). Vide = effacer.</p>`, { open: months.some((m) => m.invoice && Math.abs(m.gap) >= 0.01) })}
     ${svc}`;
 }
 
@@ -889,7 +889,10 @@ function pricesCard(site) {
   const priced = list.filter((x) => x.price > 0).length;
   return fold(`${esc(site.name)} : tarifs de la blanchisserie`, list.length ? `${list.map((x) => `${esc(x.label)} ${x.price ? eur(x.price) : '(prix à renseigner)'}`).join(' · ')}` : 'aucune prestation',
     `<p class="mut" style="margin:0 0 8px">Les prestations proposées à chaque retour pour saisir les lessives du ticket. Le prix est figé au moment de la saisie : changer un tarif ne modifie pas les lots déjà saisis.</p>
-    <form method="post" action="/lieux/tarifs?id=${encodeURIComponent(site.id)}"><div class="scroll"><table><tr><th>Prestation</th><th class="n">Prix TTC (€)</th><th></th></tr>${rows}</table></div>
+    <form method="post" action="/lieux/tarifs?id=${encodeURIComponent(site.id)}">
+    <label style="margin-top:0">La facture mensuelle regroupe les lots selon</label>
+    <select name="billingBasis"><option value="ticket"${site.billingBasis !== 'pickup' ? ' selected' : ''}>la date du ticket (retour du linge)</option><option value="pickup"${site.billingBasis === 'pickup' ? ' selected' : ''}>la date d’enlèvement</option></select>
+    <div class="scroll"><table><tr><th>Prestation</th><th class="n">Prix TTC (€)</th><th></th></tr>${rows}</table></div>
     <div class="actions"><button class="primary">Enregistrer les tarifs</button></div></form>${list.length && !priced ? '<p class="mut small">Renseigne les prix pour suivre les coûts et vérifier la facture.</p>' : ''}`, { id: `tarifs-${esc(site.id)}` });
 }
 
@@ -908,7 +911,8 @@ async function postPrices(env, ctx, form) {
     out.push({ id, label, price: form.get(`sprice_${i}`) });
   }
   site.services = normalizeServices(out);
-  await saveConfig(env, config, { by: ctx.user, what: `Tarifs de la blanchisserie (${site.name}) : ${site.services.map((x) => `${x.label} ${x.price.toFixed(2).replace('.', ',')} €`).join(', ') || 'aucun'}` });
+  if (form.get('billingBasis') !== null) site.billingBasis = form.get('billingBasis') === 'pickup' ? 'pickup' : 'ticket';
+  await saveConfig(env, config, { by: ctx.user, what: `Tarifs de la blanchisserie (${site.name}, facture par date ${site.billingBasis === 'pickup' ? 'd’enlèvement' : 'du ticket'}) : ${site.services.map((x) => `${x.label} ${x.price.toFixed(2).replace('.', ',')} €`).join(', ') || 'aucun'}` });
   return redirect('/lieux', 'Tarifs enregistrés');
 }
 
@@ -2058,7 +2062,7 @@ function washForm(site, w, hist, today, qs) {
     <form method="post" action="/lot/lessives?${qs}">${rows}
       <div class="row" style="align-items:flex-end;margin-top:8px"><div><label style="margin-top:0">Date du ticket</label><input type="date" name="on" value="${esc(on)}" max="${esc(today)}" style="width:auto"></div>
       <button class="primary">${icon('check', 16)}Enregistrer</button>${w ? '<button class="ghost" name="clear" value="1">Effacer</button>' : ''}</div>
-      <p class="mut small">Le mois du ticket sert au rapprochement avec la facture mensuelle (Linge → Statistiques).</p></form>`;
+      <p class="mut small">${site.billingBasis === 'pickup' ? 'La facture mensuelle regroupe les lots par date d’enlèvement' : 'Le mois du ticket sert au rapprochement avec la facture mensuelle'} (Linge → Statistiques).</p></form>`;
 }
 
 async function postWashes(env, ctx, form) {

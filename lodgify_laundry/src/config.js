@@ -215,6 +215,8 @@ export function normalizeConfig(raw) {
       stock,
       reserveOverride,
       services: normalizeServices(s.services),
+      // Mois de facturation d'un lot : date du ticket (retour) ou date d'enlèvement
+      billingBasis: s.billingBasis === 'pickup' ? 'pickup' : 'ticket',
     };
   });
   const siteIds = new Set(sites.map((s) => s.id));

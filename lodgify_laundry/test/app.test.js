@@ -776,6 +776,11 @@ describe('interface', () => {
     html = await (await get(e, '/stock?vue=stats')).text();
     expect(html).toMatch(/\+2,50\s€/);
     expect(JSON.parse(e.STATE.data.get('invoice:pins:2026-11')).amount).toBe(42.5);
+    // Réglage : facture par date d'enlèvement
+    expect(JSON.parse(e.STATE.data.get('config')).sites[0].billingBasis).toBe('ticket');
+    await post(e, '/lieux/tarifs?id=pins', { billingBasis: 'pickup', sid_0: 'm18', slabel_0: 'Machine 18 kg', sprice_0: '20' });
+    expect(JSON.parse(e.STATE.data.get('config')).sites[0].billingBasis).toBe('pickup');
+    expect(await (await get(e, '/stock?vue=stats')).text()).toContain('date d’enlèvement du lot');
     // Effacer
     await post(e, '/lot/lessives?site=pins&date=2026-11-20', { clear: '1' });
     expect(e.STATE.data.has('lotwash:pins:2026-11-20')).toBe(false);

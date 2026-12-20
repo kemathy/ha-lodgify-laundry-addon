@@ -186,14 +186,19 @@ export async function saveInvoice(env, siteId, month, { amount, note = '', by = 
   return rec;
 }
 
-/** Mois de facturation d'un lot : date du ticket, sinon date de retour, sinon d'enlèvement. */
-export const washMonth = (lot, wash) => (wash?.on ?? lot?.receivedOn ?? lot?.pickedUpOn ?? lot?.date ?? '').slice(0, 7);
+/**
+ * Mois de facturation d'un lot. « ticket » : date du ticket, sinon date de retour ;
+ * « pickup » : date d'enlèvement (réelle si confirmée, sinon prévue).
+ */
+export const washMonth = (lot, wash, basis = 'ticket') => (basis === 'pickup'
+  ? (lot?.pickedUpOn ?? lot?.date ?? '')
+  : (wash?.on ?? lot?.receivedOn ?? lot?.pickedUpOn ?? lot?.date ?? '')).slice(0, 7);
 
 /**
  * Coûts par mois : lessives et montant d'après les tickets saisis, lots revenus sans
  * saisie (contrôle incomplet), facture saisie et écart.
  */
-export function washStats(archive, washes, invoices, { today, months = 12, siteId }) {
+export function washStats(archive, washes, invoices, { today, months = 12, siteId, basis = 'ticket' }) {
   const lots = archive.filter((l) => l.site === siteId && l.date <= today);
   const monthKeys = [];
   const d = new Date(`${today.slice(0, 7)}-01T12:00:00Z`);
@@ -206,13 +211,13 @@ export function washStats(archive, washes, invoices, { today, months = 12, siteI
   const tickets = Object.entries(washes).filter(([k]) => k.startsWith(`${siteId}:`)).map(([k, w]) => {
     const date = k.slice(siteId.length + 1);
     const lot = lots.find((l) => l.date === date) ?? { date };
-    return { date, lot, w, month: washMonth(lot, w) };
+    return { date, lot, w, month: washMonth(lot, w, basis) };
   });
   const withTicket = new Set(tickets.map((t) => t.date));
   const services = new Map();
   const perMonth = monthKeys.map((m) => {
     const list = tickets.filter((t) => t.month === m);
-    const missing = lots.filter((l) => !withTicket.has(l.date) && l.receivedOn && l.receivedOn <= today && washMonth(l, null) === m);
+    const missing = lots.filter((l) => !withTicket.has(l.date) && l.receivedOn && l.receivedOn <= today && washMonth(l, null, basis) === m);
     for (const t of list) for (const l of t.w.lines) {
       const s = services.get(l.label) ?? { label: l.label, qty: 0, total: 0 };
       s.qty += l.qty; s.total = round2(s.total + l.qty * l.price);
