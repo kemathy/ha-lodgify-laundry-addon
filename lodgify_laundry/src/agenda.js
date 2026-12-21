@@ -22,7 +22,7 @@ export function menu(title, items) {
     <div class="menu-pop" role="menu"><div class="menu-head"><b>${esc(title)}</b></div>${items.map(entry).join('')}</div></details>`;
 }
 
-function primary(a) {
+export function primary(a) {
   if (!a) return '';
   if (a.post) return `<form method="post" action="${a.post}"${a.confirm ? ` data-confirm="${esc(a.confirm)}"` : ''}>${(a.fields ?? []).map(([k, v]) => `<input type="hidden" name="${k}" value="${esc(v)}">`).join('')}<button class="small primary">${icon(a.icon, 16)}${esc(a.label)}</button></form>`;
   return `<a class="btn small primary" href="${a.href}"${a.drawer ? ' data-drawer' : ''}>${icon(a.icon, 16)}${esc(a.label)}</a>`;

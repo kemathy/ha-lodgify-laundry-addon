@@ -56,7 +56,7 @@ import { cleaningRoute } from './uiCleaning.js';
 import { hookRoute } from './uiHook.js';
 import { archiveLots, loadArchive, loadNotes, lotStats, saveNote, loadWashes, saveWashes, loadInvoices, saveInvoice, washStats } from './lots.js';
 import { normalizeServices } from './config.js';
-import { lotMenuItems, pickupDoneChip, alertsFold, menu as agendaMenu, dayEvents as agendaEvents, dayHtml as agendaDay, dayKinds } from './agenda.js';
+import { lotMenuItems, pickupDoneChip, alertsFold, primary as agendaPrimary, menu as agendaMenu, dayEvents as agendaEvents, dayHtml as agendaDay, dayKinds } from './agenda.js';
 import { loadManualSms, smsLink, smsRoute } from './uiSms.js';
 import { cleaningView } from './cleaningRun.js';
 import { CONFIG_NAV, chip, fold, icon, layout, pickupChip, pickupState, sparkSvg } from './uikit.js';
@@ -420,19 +420,31 @@ async function pageState(env, ctx) {
   state.stockAlerts = stockAlertsOf(state, 14);
   const urgent = openItems.filter((a) => a.tone !== 'neutral');
   const tomorrow = addDays(today, 1);
-  // Prochain événement (bandeau « tout est en ordre »)
+  // Prochaine étape : premier événement à venir (aujourd'hui, puis les jours suivants)
   let nextEv = null;
   for (let i = 0; i < 14 && !nextEv; i += 1) {
     const d = addDays(today, i);
-    const ev = agendaEvents(state, d).events.find((e) => !e.past && e.icon !== 'key');
-    if (ev) nextEv = `${i === 0 ? 'aujourd’hui' : i === 1 ? 'demain' : formatDay(d)}${ev.time ? ` ${ev.time}` : ''} · ${ev.title}`;
+    const ev = agendaEvents(state, d, { back: '/' }).events.find((e) => !e.past);
+    if (ev) nextEv = { ev, when: `${i === 0 ? 'aujourd’hui' : i === 1 ? 'demain' : formatDay(d)}${ev.time ? ` ${ev.time}` : ''}` };
   }
-  const banner = urgent.length
-    ? ''
-    : `<div class="ag-banner t-ok">${icon('check', 20)}<span>Tout est en ordre${nextEv ? `<small>Prochain : ${esc(nextEv)}</small>` : ''}</span></div>`;
+  const notices = openItems.filter((a) => a.tone === 'neutral');
+  const others = urgent.slice(1);
+  const acked = items.filter((a) => a.acked);
+  const hero = urgent.length
+    ? `<section class="hero"><div class="hero-l">${icon('alert', 14)}À traiter maintenant${urgent.length > 1 ? ` <span class="mut">· 1 sur ${urgent.length}</span>` : ''}</div><div class="card flat inbox">${inboxItem(urgent[0], tz)}</div></section>`
+    : nextEv
+      ? `<section class="hero"><div class="hero-l">${icon('clock', 14)}Prochaine étape · ${esc(nextEv.when)}</div><div class="card hero-c">
+          <div class="row" style="gap:12px;align-items:flex-start;flex-wrap:nowrap"><span class="ag-ico t-${nextEv.ev.tone ?? 'neutral'}">${icon(nextEv.ev.icon, 18)}</span>
+          <div class="grow"><b class="hero-t">${esc(nextEv.ev.title)}</b>${nextEv.ev.sub ? `<div class="mut">${esc(nextEv.ev.sub)}</div>` : ''}${nextEv.ev.status ? `<div class="row" style="gap:6px;margin-top:6px">${nextEv.ev.status}</div>` : ''}</div></div>
+          ${alertsFold(nextEv.ev.alerts)}
+          <div class="hero-a">${agendaPrimary(nextEv.ev.primary)}${nextEv.ev.href ? `<a class="btn small ghost" href="${nextEv.ev.href}"${nextEv.ev.drawer ? ' data-drawer' : ''}>Détail</a>` : ''}${agendaMenu(nextEv.ev.title, nextEv.ev.more ?? [])}</div></div></section>`
+      : `<section class="hero"><div class="card hero-c mut">${icon('check', 18)} Rien de prévu dans les 14 prochains jours.</div></section>`;
+  const status = urgent.length
+    ? `<a class="chip t-warn" href="#a-traiter">${icon('alert', 14)}${urgent.length} à traiter</a>`
+    : `<span class="chip t-ok">${icon('check', 14)}rien d’urgent</span>`;
   const dayBlock = (d, label) => {
     const html = agendaDay(state, d, { back: '/' });
-    return `<section class="ag-day"><h2 class="ag-h${d === today ? ' today' : ''}">${label}${d === today ? '' : ` · ${esc(formatDay(d))}`}</h2>${announceLine(state, d)}${html ? `<div class="ag-list">${html}</div>` : '<p class="ag-empty">Rien de prévu.</p>'}</section>`;
+    return `<section class="ag-day"><h2 class="ag-h${d === today ? ' today' : ''}">${label}${d === today ? '' : ` · ${esc(formatDay(d))}`}</h2><div class="tl">${announceLine(state, d)}${html ? `<div class="ag-list">${html}</div>` : '<p class="ag-empty">Rien de prévu.</p>'}</div></section>`;
   };
   // Résumé des 5 jours suivants
   const week = { menage: 0, ramassage: 0, retour: 0 };
@@ -451,18 +463,20 @@ async function pageState(env, ctx) {
       <div class="menu-head"><b>Aujourd’hui</b><span>Données Lodgify de ${esc(dt(state.lodgifyAt, tz))}${state.lodgifyStale ? ' (anciennes)' : ''}${lastRun ? ` · dernier passage ${esc(dt(lastRun.at, tz))}${lastRun.ok ? '' : ' (échec)'}` : ''} · dernier e-mail ${lastMail ? esc(dt(lastMail.at, tz)) : 'aucun'}</span></div>
       <form method="post" action="/actions/run"><button type="submit">${icon('play', 18)}Lancer un passage maintenant</button></form>
       <a href="/sms?retour=%2F">${icon('send', 18)}Envoyer un SMS…</a><a href="/planning">${icon('planning', 18)}Planning</a></div></details>`;
+  const low = worst && worst.min < worst.reserve;
   const body = `
-  <div class="head"><div><h1>Aujourd’hui</h1><p class="sub">${esc(formatDay(today))}</p></div>
+  <div class="head"><div><h1>Aujourd’hui</h1><p class="sub row" style="gap:8px">${esc(formatDay(today))} ${status}</p></div>
     <div class="row">${refreshButton('/', state.lodgifyAt, tz)}${headMenu}</div></div>
-  ${banner}
-  ${openItems.length || items.length ? `<h2 id="a-traiter" class="grp" style="margin-top:4px">À traiter ${urgent.length ? `<span class="chip t-warn">${urgent.length}</span>` : ''}</h2>${inboxHtml(items, tz, { limit: 3 })}` : ''}
+  ${notices.map((a) => `<a class="notice" href="${esc(a.actions?.[0]?.href ?? '/planning')}">${icon(a.icon, 16)}<span><b>${esc(a.title)}</b>${a.text ? ` <span class="mut">· ${esc(a.text)}</span>` : ''}</span></a>`).join('')}
+  <div id="a-traiter">${hero}
+  ${others.length ? `<details class="ag-quiet hero-more"><summary>${icon('arrow', 14)} ${others.length} autre${others.length > 1 ? 's' : ''} à traiter</summary><div class="card flat inbox">${others.map((a) => inboxItem(a, tz)).join('')}</div></details>` : ''}</div>
   <div style="margin-top:18px">${dayBlock(today, 'Aujourd’hui')}${dayBlock(tomorrow, 'Demain')}</div>
-  <h2 class="grp">Indicateurs</h2>
-  <div class="card ind">
-    <a class="ind-row" href="/planning"><span><b>Cette semaine</b><br><span class="mut">${[`${week.menage} ménage${week.menage > 1 ? 's' : ''}`, `${week.ramassage} ramassage${week.ramassage > 1 ? 's' : ''}`, `${week.retour} retour${week.retour > 1 ? 's' : ''}`].join(' · ')}</span></span>${icon('arrow', 18)}</a>
-    <a class="ind-row" href="/stock"><span><b>Stock le plus bas sur 14 jours</b><br><span class="${worst && worst.min < worst.reserve ? 'low' : 'mut'}">${worst ? `${esc(stockPhrase(worst.min, worst.label, worst.reserve))}${worst.date ? ` le ${esc(formatDay(worst.date))}` : ''}${plans.length > 1 ? ` · ${esc(worst.site)}` : ''}` : '—'}</span></span>${worst ? `<span class="ind-spark">${sparkSvg(worst.values, { reserve: worst.reserve })}</span>` : icon('arrow', 18)}</a>
-    <a class="ind-row" href="/stock?vue=lots"><span><b>Linge chez la blanchisserie</b><br><span class="mut">${atLaundry.length ? `${atLaundry.length} lot${atLaundry.length > 1 ? 's' : ''} en cours` : 'aucun lot en cours'}</span></span>${icon('arrow', 18)}</a>
-  </div>`;
+  <div class="brief">
+    <a class="chip t-neutral" href="/planning" title="Cette semaine">${icon('planning', 14)}${[`${week.menage} ménage${week.menage > 1 ? 's' : ''}`, `${week.ramassage} ramassage${week.ramassage > 1 ? 's' : ''}`, `${week.retour} retour${week.retour > 1 ? 's' : ''}`].join(' · ')} cette semaine</a>
+    ${worst ? `<a class="chip t-${low ? 'bad' : worst.margin <= 0 ? 'warn' : 'neutral'}" href="/stock" title="Stock le plus bas sur 14 jours">${icon('stock', 14)}stock min : ${esc(stockPhrase(worst.min, worst.label, worst.reserve))}${worst.date ? `, ${esc(formatDay(worst.date))}` : ''}${plans.length > 1 ? ` · ${esc(worst.site)}` : ''}</a>` : ''}
+    <a class="chip t-neutral" href="/stock?vue=lots" title="Linge chez la blanchisserie">${icon('truck', 14)}${atLaundry.length ? `${atLaundry.length} lot${atLaundry.length > 1 ? 's' : ''} à la blanchisserie` : 'aucun lot à la blanchisserie'}</a>
+  </div>
+  ${acked.length ? `<details class="ag-quiet" style="margin-top:12px"><summary>Alertes ignorées ou reportées (${acked.length})</summary><div class="card flat inbox">${acked.map((a) => inboxItem(a, tz)).join('')}</div></details>` : ''}`;
   return page(ctx, 'Aujourd’hui', body, { counts: { '/': openItems.filter((a) => a.tone !== 'neutral').length } });
 }
 

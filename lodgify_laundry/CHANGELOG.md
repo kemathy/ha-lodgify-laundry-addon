@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.17.0
+
+- **Nouvel accueil** (mélange « prochaine étape » + « fil du jour ») : statut en tête (« N à traiter » ou « rien d’urgent »), informations (fermeture de la blanchisserie…) en bandeau fin et non plus comme tâche, une **grande carte** pour ce qui demande l’attention — la première chose à traiter, sinon la prochaine étape avec son action —, les autres tâches repliées, puis **Aujourd’hui / Demain en ligne de temps**, et les indicateurs en pastilles cliquables (semaine, stock au plus bas, lots à la blanchisserie). Le bandeau « Tout est en ordre » qui pouvait côtoyer une tâche disparaît.
+
 ## 3.16.0
 
 - **Panneau d’un ramassage épuré** : un résumé en tête (enlèvement et son statut, retour limite, départs), les alertes repliées en pastille, une seule action principale selon le moment (envoyer l’annonce, ou confirmer l’enlèvement) et toutes les autres dans le menu ⋯ (enlevé un autre jour, annuler la confirmation, voir le lot, SMS, gérer à la main, fusionner, séparer, oublier l’annonce). En dessous, deux groupes compacts : **Ajuster** (date, linge, retour, mail) et **Détails** (pourquoi, séjours, historique). « Enregistrer » n’apparaît qu’après une modification.
