@@ -56,7 +56,7 @@ import { cleaningRoute } from './uiCleaning.js';
 import { hookRoute } from './uiHook.js';
 import { archiveLots, loadArchive, loadNotes, lotStats, saveNote, loadWashes, saveWashes, loadInvoices, saveInvoice, washStats } from './lots.js';
 import { normalizeServices } from './config.js';
-import { lotMenuItems, pickupDoneChip, menu as agendaMenu, dayEvents as agendaEvents, dayHtml as agendaDay, dayKinds } from './agenda.js';
+import { lotMenuItems, pickupDoneChip, alertsFold, menu as agendaMenu, dayEvents as agendaEvents, dayHtml as agendaDay, dayKinds } from './agenda.js';
 import { loadManualSms, smsLink, smsRoute } from './uiSms.js';
 import { cleaningView } from './cleaningRun.js';
 import { CONFIG_NAV, chip, fold, icon, layout, pickupChip, pickupState, sparkSvg } from './uikit.js';
@@ -401,7 +401,7 @@ async function pageState(env, ctx) {
     const unc = cv.rotations.filter((r) => !r.covered && r.date <= lim);
     if (unc.length && (cv.staff.length || config.cleaning.mode !== 'off')) {
       items.unshift({ tone: 'bad', icon: 'broom', title: `Ménage : ${unc.length} rotation${unc.length > 1 ? 's' : ''} sans intervenant`,
-        text: unc.slice(0, 3).map((r) => `${formatDay(r.date)} · ${r.label}`).join(' ; ') + (unc.length > 3 ? '…' : ''),
+        text: `prochaine : ${formatDay(unc[0].date)} · ${unc[0].label}${unc.length > 1 ? ` (et ${unc.length - 1} autre${unc.length > 2 ? 's' : ''})` : ''}`,
         actions: [{ label: 'Ménage', icon: 'broom', href: '/menage' }] });
     }
   } catch { /* module ménage indisponible : rien à afficher */ }
@@ -428,11 +428,11 @@ async function pageState(env, ctx) {
     if (ev) nextEv = `${i === 0 ? 'aujourd’hui' : i === 1 ? 'demain' : formatDay(d)}${ev.time ? ` ${ev.time}` : ''} · ${ev.title}`;
   }
   const banner = urgent.length
-    ? `<a class="ag-banner t-warn" href="#a-traiter" style="text-decoration:none">${icon('alert', 20)}<span>${urgent.length} chose${urgent.length > 1 ? 's' : ''} à traiter<small>${esc(urgent[0].title)}</small></span></a>`
+    ? ''
     : `<div class="ag-banner t-ok">${icon('check', 20)}<span>Tout est en ordre${nextEv ? `<small>Prochain : ${esc(nextEv)}</small>` : ''}</span></div>`;
   const dayBlock = (d, label) => {
     const html = agendaDay(state, d, { back: '/' });
-    return `<section class="ag-day"><h2 class="ag-h${d === today ? ' today' : ''}">${label} · ${esc(formatDay(d))}</h2>${announceLine(state, d)}${html ? `<div class="ag-list">${html}</div>` : '<div class="card mut">Rien de prévu.</div>'}</section>`;
+    return `<section class="ag-day"><h2 class="ag-h${d === today ? ' today' : ''}">${label}${d === today ? '' : ` · ${esc(formatDay(d))}`}</h2>${announceLine(state, d)}${html ? `<div class="ag-list">${html}</div>` : '<p class="ag-empty">Rien de prévu.</p>'}</section>`;
   };
   // Résumé des 5 jours suivants
   const week = { menage: 0, ramassage: 0, retour: 0 };
@@ -448,22 +448,21 @@ async function pageState(env, ctx) {
   const atLaundry = plans.flatMap((pl) => pl.awaiting ?? []);
   const lastMail = log[0];
   const headMenu = `<details class="menu"><summary class="btn ghost" aria-label="Plus d’actions">${icon('dots', 18)}</summary><div class="menu-pop" role="menu">
-      <div class="menu-head"><b>Aujourd’hui</b><span>Données Lodgify de ${esc(dt(state.lodgifyAt, tz))}${lastRun ? ` · dernier passage ${esc(dt(lastRun.at, tz))}${lastRun.ok ? '' : ' (échec)'}` : ''}</span></div>
+      <div class="menu-head"><b>Aujourd’hui</b><span>Données Lodgify de ${esc(dt(state.lodgifyAt, tz))}${state.lodgifyStale ? ' (anciennes)' : ''}${lastRun ? ` · dernier passage ${esc(dt(lastRun.at, tz))}${lastRun.ok ? '' : ' (échec)'}` : ''} · dernier e-mail ${lastMail ? esc(dt(lastMail.at, tz)) : 'aucun'}</span></div>
       <form method="post" action="/actions/run"><button type="submit">${icon('play', 18)}Lancer un passage maintenant</button></form>
       <a href="/sms?retour=%2F">${icon('send', 18)}Envoyer un SMS…</a><a href="/planning">${icon('planning', 18)}Planning</a></div></details>`;
   const body = `
   <div class="head"><div><h1>Aujourd’hui</h1><p class="sub">${esc(formatDay(today))}</p></div>
     <div class="row">${refreshButton('/', state.lodgifyAt, tz)}${headMenu}</div></div>
   ${banner}
-  ${openItems.length || items.length ? `<h2 id="a-traiter" style="margin-top:0">À traiter ${urgent.length ? `<span class="chip t-warn">${urgent.length}</span>` : ''}</h2>${inboxHtml(items, tz, { limit: 3 })}` : ''}
+  ${openItems.length || items.length ? `<h2 id="a-traiter" class="grp" style="margin-top:4px">À traiter ${urgent.length ? `<span class="chip t-warn">${urgent.length}</span>` : ''}</h2>${inboxHtml(items, tz, { limit: 3 })}` : ''}
   <div style="margin-top:18px">${dayBlock(today, 'Aujourd’hui')}${dayBlock(tomorrow, 'Demain')}</div>
-  <a class="card row between" href="/planning" style="text-decoration:none;color:inherit;margin-bottom:18px"><span><b>Cette semaine</b><br><span class="mut small">${[`${week.menage} ménage${week.menage > 1 ? 's' : ''}`, `${week.ramassage} ramassage${week.ramassage > 1 ? 's' : ''}`, `${week.retour} retour${week.retour > 1 ? 's' : ''}`].join(' · ')}</span></span>${icon('arrow', 18)}</a>
-  <h2>Indicateurs</h2>
+  <h2 class="grp">Indicateurs</h2>
   <div class="card ind">
-    <div class="ind-row"><span><b>Stock le plus bas sur 14 jours</b><br><span class="${worst && worst.min < worst.reserve ? 'low' : 'mut'}">${worst ? `${esc(stockPhrase(worst.min, worst.label, worst.reserve))}${worst.date ? ` le ${esc(formatDay(worst.date))}` : ''}${plans.length > 1 ? ` · ${esc(worst.site)}` : ''}` : '—'}</span></span>${worst ? `<a href="/stock" style="min-width:140px">${sparkSvg(worst.values, { reserve: worst.reserve })}</a>` : ''}</div>
-    <div class="ind-row"><span><b>Linge chez la blanchisserie</b><br><span class="mut">${atLaundry.length ? `${atLaundry.length} lot${atLaundry.length > 1 ? 's' : ''} en cours` : 'aucun lot en cours'}</span></span><a class="btn small ghost" href="/planning?vue=lots">Lots</a></div>
-  </div>
-  <p class="mut small" style="margin-top:14px">Dernier e-mail : ${lastMail ? `${esc(dt(lastMail.at, tz))} · ${esc(lastMail.subject)}` : 'aucun'} · synchro Lodgify ${esc(dt(state.lodgifyAt, tz))}${state.lodgifyStale ? ' (ancienne)' : ''} · ${lastRun ? `dernier passage ${esc(dt(lastRun.at, tz))}${lastRun.ok ? '' : ' (échec)'}` : 'aucun passage'}</p>`;
+    <a class="ind-row" href="/planning"><span><b>Cette semaine</b><br><span class="mut">${[`${week.menage} ménage${week.menage > 1 ? 's' : ''}`, `${week.ramassage} ramassage${week.ramassage > 1 ? 's' : ''}`, `${week.retour} retour${week.retour > 1 ? 's' : ''}`].join(' · ')}</span></span>${icon('arrow', 18)}</a>
+    <a class="ind-row" href="/stock"><span><b>Stock le plus bas sur 14 jours</b><br><span class="${worst && worst.min < worst.reserve ? 'low' : 'mut'}">${worst ? `${esc(stockPhrase(worst.min, worst.label, worst.reserve))}${worst.date ? ` le ${esc(formatDay(worst.date))}` : ''}${plans.length > 1 ? ` · ${esc(worst.site)}` : ''}` : '—'}</span></span>${worst ? `<span class="ind-spark">${sparkSvg(worst.values, { reserve: worst.reserve })}</span>` : icon('arrow', 18)}</a>
+    <a class="ind-row" href="/stock?vue=lots"><span><b>Linge chez la blanchisserie</b><br><span class="mut">${atLaundry.length ? `${atLaundry.length} lot${atLaundry.length > 1 ? 's' : ''} en cours` : 'aucun lot en cours'}</span></span>${icon('arrow', 18)}</a>
+  </div>`;
   return page(ctx, 'Aujourd’hui', body, { counts: { '/': openItems.filter((a) => a.tone !== 'neutral').length } });
 }
 
@@ -1218,56 +1217,71 @@ async function pageAdjust(env, ctx) {
   const changedN = items.filter((i) => (p.items[i.key] ?? 0) !== (p.computedItems[i.key] ?? 0)).length;
   const retSummary = mode === 'auto' ? `automatique · ${p.computedReturnBy ? `avant le ${formatDay(p.computedReturnBy)}` : 'sans urgence'}` : mode === 'none' ? 'aucune date demandée' : mode === 'days' ? `J+${o.returnDays} ouvrés` : `le ${formatDay(o.returnDate)}`;
   const hist = [...log.map((e) => ({ at: e.at, text: `${e.kind} · ${e.subject}` })), ...(reg?.events ?? [])].sort((x, y) => String(y.at).localeCompare(String(x.at))).slice(0, 10);
+  const lotQs = `site=${encodeURIComponent(site.id)}&date=${encodeURIComponent(p.date)}&back=${encodeURIComponent(`/ramassage?${qs}&back=${encodeURIComponent(back)}`)}`;
+  const picked = reg && (p.date <= state.today || reg.pickedUpOn);
+  // Action principale selon le moment, le reste dans le menu ⋯
+  const main = canSend
+    ? `<form method="post" action="/actions/envoyer?${qs}" data-confirm="Envoyer ce mail à la blanchisserie maintenant ?"><button class="primary">${icon('send', 16)}${p.announced ? 'Envoyer le correctif' : 'Envoyer l’annonce'}</button></form>`
+    : picked && !reg.pickedUpOn
+      ? `<form method="post" action="/lot/enleve?${lotQs}"><input type="hidden" name="mode" value="ok"><input type="hidden" name="date" value="${esc(p.date)}"><button class="primary">${icon('truck', 16)}Enlèvement réalisé</button></form>`
+      : '';
+  const more = [
+    picked ? { label: 'Enlevé un autre jour…', icon: 'calendar', href: `/lot?${lotQs}#enlevement` } : null,
+    picked && reg.pickedUpOn ? { label: 'Annuler la confirmation d’enlèvement', icon: 'undo', post: `/lot/enleve?${lotQs}`, fields: [['mode', 'annuler']] } : null,
+    reg ? { label: 'Voir le lot (retour, lessives…)', icon: 'stock', href: `/lot?${lotQs}` } : null,
+    { label: 'SMS…', icon: 'send', href: smsLink(`p:${site.id}:${p.anchor}`, '/planning') },
+    { label: p.skipped ? 'Reprendre l’envoi auto' : 'Gérer à la main', icon: p.skipped ? 'undo' : 'hand', post: `/ramassage/manuel?${qs}` },
+    next ? { label: `Fusionner avec le ${formatDay(next.date)}`, icon: 'merge', post: `/ramassage/fusionner?${qs}&with=${encodeURIComponent(next.anchor)}`, confirm: `Fusionner avec le ramassage du ${formatDay(next.date)} ?` } : null,
+    p.mergeId ? { label: 'Séparer', icon: 'split', post: `/ramassage/separer?${qs}&merge=${encodeURIComponent(p.mergeId)}` } : null,
+    reg ? { label: 'Oublier l’annonce', icon: 'undo', post: '/actions/forget', fields: [['key', regKey(site.id, p.date)]], confirm: 'L’annonce sera renvoyée au prochain passage. Continuer ?' } : null,
+  ].filter(Boolean);
+  const pickupFact = picked
+    ? (reg.pickedUpOn ? `${icon('check', 14)} confirmé${reg.pickedUpOn !== p.date ? `, fait le <b>${esc(formatDay(reg.pickedUpOn))}</b>` : ''}` : '<span class="mut">considéré comme fait · non confirmé</span>')
+    : reg ? 'annoncé' : p.skipped ? 'géré à la main' : `<span class="mut">annonce le ${esc(formatDay(p.notifyBy))}</span>`;
+  const fact = (ic, label, value) => `<div class="fact"><span class="fact-l">${icon(ic, 16)}${label}</span><span class="fact-v">${value}</span></div>`;
+  const hasOv = Boolean(p.override && (Object.keys(p.override.items ?? {}).length || (p.override.returnMode && p.override.returnMode !== 'auto') || p.override.mailNote || p.override.mailText));
   const body = `
   <div class="row" style="gap:6px">${pickupDoneChip(reg, p.date, state.today) || pickupChip(p, state.today, { pending })}${p.mergeId ? chip('neutral', 'merge', 'Fusionné') : ''}${p.skipped && p.announced ? chip('neutral', 'hand', 'Manuel') : ''}</div>
   <h1 style="margin-top:8px">Ramassage du ${esc(formatDay(p.date))}</h1>
-  <p class="sub">${esc(site.name)}${p.dateForced ? ` · prévu initialement le ${esc(formatDay(p.originalDate))}` : ''} · ${reg ? `annoncé le ${esc(dt(reg.notifiedAt, state.tz))}` : p.skipped ? 'géré à la main' : `annonce le ${esc(formatDay(p.notifyBy))}`}</p>
-  <div class="grid" style="margin-top:12px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
-    <div class="kpi" style="min-height:0"><span>Départs</span><b>${p.departures?.length ?? 0}</b></div>
-    <div class="kpi" style="min-height:0"><span>Retour limite</span><b style="font-size:16px">${p.returnBy ? esc(formatDay(p.returnBy)) : p.returnMode === 'none' ? 'aucune date' : 'sans urgence'}</b></div>
+  <p class="sub">${esc(site.name)}${reg ? ` · annoncé le ${esc(dt(reg.notifiedAt, state.tz))}` : ''}</p>
+  <div class="card rs" id="enlevement">
+    ${fact('truck', 'Enlèvement', `${esc(formatDay(p.date))}${p.dateForced ? ` <span class="mut">(prévu le ${esc(formatDay(p.originalDate))})</span>` : ''} · ${pickupFact}`)}
+    ${fact('undo', 'Retour limite', p.returnBy ? `<b>${esc(formatDay(p.returnBy))}</b>` : p.returnMode === 'none' ? 'aucune date' : 'sans urgence')}
+    ${fact('list', 'Départs', p.departures.length > 1 ? `${p.departures.length} départs <span class="mut">· du ${esc(formatDay(p.departures[0].departure))} au ${esc(formatDay(p.departures.at(-1).departure))}</span>` : esc(p.departures.map((x) => formatDay(x.departure)).join('')) || '—')}
+    <div class="rs-acts">${alertsFold(p.warnings)}${main}${agendaMenu(`Ramassage du ${formatDay(p.date)}`, more)}</div>
   </div>
-  ${p.warnings.length === 1 ? `<div class="card t-bad" style="margin-top:12px">${icon('alert', 14)} ${esc(p.warnings[0])}</div>` : ''}
-  ${p.warnings.length > 1 ? fold(`${icon('alert', 14)} ${p.warnings.length} alertes`, esc(p.warnings[0]), `<ul>${p.warnings.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>`, { cls: 'card t-bad' }) : ''}
-  ${reg && (p.date <= state.today || reg.pickedUpOn) ? `<div class="card" id="enlevement" style="margin-top:12px"><h3 style="margin:0 0 6px">Enlèvement</h3>
-    <p style="margin:0 0 8px">${reg.pickedUpOn ? `${icon('check', 14)} Confirmé${reg.pickedUpOn !== p.date ? ` : fait le <b>${esc(formatDay(reg.pickedUpOn))}</b>` : ''}.` : `${icon('truck', 14)} Considéré comme fait à la date prévue <span class="mut">(non confirmé)</span>.`}</p>
-    <div class="row" style="gap:8px;flex-wrap:wrap">${reg.pickedUpOn
-      ? `<form method="post" action="/lot/enleve?${`site=${encodeURIComponent(site.id)}&date=${encodeURIComponent(p.date)}&back=${encodeURIComponent(`/ramassage?${qs}&back=${encodeURIComponent(back)}`)}`}"><input type="hidden" name="mode" value="annuler"><button class="ghost small">${icon('undo', 16)}Annuler la confirmation</button></form>`
-      : `<form method="post" action="/lot/enleve?${`site=${encodeURIComponent(site.id)}&date=${encodeURIComponent(p.date)}&back=${encodeURIComponent(`/ramassage?${qs}&back=${encodeURIComponent(back)}`)}`}"><input type="hidden" name="mode" value="ok"><input type="hidden" name="date" value="${esc(p.date)}"><button class="small primary">${icon('truck', 16)}Enlèvement réalisé</button></form>`}
-      <a class="btn small ghost" href="/lot?${`site=${encodeURIComponent(site.id)}&date=${encodeURIComponent(p.date)}&back=${encodeURIComponent(`/ramassage?${qs}&back=${encodeURIComponent(back)}`)}`}#enlevement">${icon('calendar', 16)}Enlevé un autre jour…</a></div></div>` : ''}
-  ${fold('Date du ramassage', `${esc(formatDay(p.date))}${p.dateForced ? ` · choisie à la main (prévu le ${esc(formatDay(p.originalDate))})` : ' · calculée'}`, `
+  <h2 class="grp">Ajuster</h2>
+  <div class="fgroup">
+  ${fold('Date', `${esc(formatDay(p.date))}${p.dateForced ? ' · choisie à la main' : ' · calculée'}`, `
     <p class="${p.dateForced ? '' : 'mut'}" style="margin:0 0 8px">${p.dateForced ? `Choisie à la main · <b>prévu initialement le ${esc(formatDay(p.originalDate))}</b>` : 'Date calculée (premier jour ouvré après les départs).'}</p>
     <form method="post" action="/ramassage/date?${qs}" class="row" style="gap:8px;flex-wrap:wrap"><input type="hidden" name="back" value="${esc(back)}">
       <input type="date" name="date" value="${esc(p.date)}" min="${esc([state.today, p.departures.reduce((m, s) => (s.departure > m ? s.departure : m), '')].sort().at(-1))}" style="width:auto" aria-label="Nouvelle date du ramassage">
       <button>${icon('clock', 16)}Changer la date</button>
       ${p.dateForced ? `<button name="date" value="" class="ghost">${icon('undo', 16)}Revenir au ${esc(formatDay(p.originalDate))}</button>` : ''}</form>
     ${p.announced ? '<p class="mut small" style="margin:8px 0 0">Déjà annoncé : un correctif partira à la blanchisserie avec la nouvelle date.</p>' : ''}`, { id: 'date', open: ctx.url.hash === '#date' })}
-  ${p.need ? fold(`Pourquoi un retour avant le ${esc(formatDay(p.need.prepDate))} ?`, `arrivée le ${esc(formatDay(p.need.arrival ?? p.need.prepDate))} · lits à faire dès le ${esc(formatDay(p.need.prepDate))}`, `<ul>${needLines(p, { multi }).map((l) => `<li>${esc(l)}</li>`).join('')}</ul>`, { id: 'pourquoi', cls: 'why-card' }) : ''}
-  <div class="actions" style="margin-top:12px">
-    ${canSend ? `<form method="post" action="/actions/envoyer?${qs}" data-confirm="Envoyer ce mail à la blanchisserie maintenant ?"><button class="primary">${icon('send', 16)}${p.announced ? 'Envoyer le correctif' : 'Envoyer l’annonce'}</button></form>` : ''}
-    <form method="post" action="/ramassage/manuel?${qs}"><button>${icon(p.skipped ? 'undo' : 'hand', 16)}${p.skipped ? 'Reprendre l’envoi auto' : 'Gérer à la main'}</button></form>
-    ${next ? `<form method="post" action="/ramassage/fusionner?${qs}&with=${encodeURIComponent(next.anchor)}" data-confirm="Fusionner avec le ramassage du ${esc(formatDay(next.date))} ?"><button>${icon('merge', 16)}Fusionner avec le ${esc(formatDay(next.date))}</button></form>` : ''}
-    ${p.mergeId ? `<form method="post" action="/ramassage/separer?${qs}&merge=${encodeURIComponent(p.mergeId)}"><button>${icon('split', 16)}Séparer</button></form>` : ''}
-    <a class="btn" href="${smsLink(`p:${site.id}:${p.anchor}`, '/planning')}">${icon('send', 16)}SMS…</a>
-    ${reg ? `<form method="post" action="/actions/forget" data-confirm="L’annonce sera renvoyée au prochain passage. Continuer ?"><input type="hidden" name="key" value="${esc(regKey(site.id, p.date))}"><button class="ghost">${icon('undo', 16)}Oublier l’annonce</button></form>` : ''}
-  </div>
-  ${fold('Départs', esc(p.departures.map((x) => formatDay(x.departure)).join(' · ')), `<ul>${deps}</ul>`)}
-  <form method="post" action="/ramassage?${qs}">
+  <form method="post" action="/ramassage?${qs}" class="adj${hasOv ? ' has-ov' : ''}" data-dirty-watch>
     <input type="hidden" name="back" value="${esc(back)}">
-    ${fold('Linge à reprendre', changedN ? `${changedN} article${changedN > 1 ? 's' : ''} ajusté${changedN > 1 ? 's' : ''} à la main` : 'estimé d’après les voyageurs (non modifié)', `<p class="mut" style="margin:0 0 6px">Les lignes modifiées sont surlignées ; les autres suivent le calcul.</p>
+    ${fold('Linge à reprendre', changedN ? `${changedN} article${changedN > 1 ? 's' : ''} ajusté${changedN > 1 ? 's' : ''} à la main` : 'estimé d’après les voyageurs', `<p class="mut" style="margin:0 0 6px">Les lignes modifiées sont surlignées ; les autres suivent le calcul.</p>
       <div class="scroll"><table><tr><th>Article</th><th class="n">Calcul</th><th class="n">À reprendre</th></tr>${rows}</table></div>`, { id: 'linge' })}
     ${fold('Retour du linge propre', esc(retSummary), `<p class="mut" style="margin:0 0 6px">Chaque choix indique son effet sur le stock des 30 prochains jours.</p>
       <div class="chips">${chipsHtml}</div>
       <div class="chips"><label><input type="radio" name="ret" value="date" ${ret === 'date' ? 'checked' : ''}><span>Date précise</span><small>choisir ci-contre</small></label>
         <input type="date" name="retDate" value="${esc(o.returnDate ?? '')}" min="${esc(p.date)}" style="width:auto" aria-label="Date de retour"></div>
       ${p.earliestReturn ? `<p class="mut">Délai convenu : retour possible à partir du ${esc(formatDay(p.earliestReturn))}.</p>` : ''}`, { id: 'retour' })}
-    ${fold('Mail', o.mailText ? 'texte personnalisé' : o.mailNote ? `note : ${esc(o.mailNote.slice(0, 60))}` : 'texte par défaut · aperçu', `
-      <label>Note ajoutée pour ce ramassage</label><textarea name="mailNote" rows="2" placeholder="Merci de passer avant 11 h.">${esc(o.mailNote ?? '')}</textarea>
+    ${fold('Mail', o.mailText ? 'texte personnalisé' : o.mailNote ? `note : ${esc(o.mailNote.slice(0, 60))}` : 'texte par défaut', `
+      <label style="margin-top:0">Note ajoutée pour ce ramassage</label><textarea name="mailNote" rows="2" placeholder="Merci de passer avant 11 h.">${esc(o.mailNote ?? '')}</textarea>
       <label>Texte personnalisé (remplace le bloc ; variables {date}, {linge}, {retour}…)</label><textarea name="mailText" rows="3">${esc(o.mailText ?? '')}</textarea>
       <details${pending ? ' open' : ''}><summary>Aperçu du mail</summary><pre>${esc(preview.subject)}\n\n${esc(preview.text)}</pre></details>`, { id: 'mail' })}
     <input type="hidden" name="skip" value="${o.skip ? 'on' : ''}">
-    <div class="actions"><button class="primary">${icon('check', 16)}Enregistrer</button><button formaction="/ramassage/retablir?${qs}" class="ghost">Tout rétablir</button></div>
+    <div class="adj-acts"><button class="primary">${icon('check', 16)}Enregistrer</button><button formaction="/ramassage/retablir?${qs}" class="ghost">Tout rétablir</button></div>
   </form>
-  ${hist.length ? fold('Historique', `${hist.length} événement${hist.length > 1 ? 's' : ''} · dernier : ${esc(hist[0].text)}`, `<ul>${hist.map((e) => `<li><span class="mut">${esc(dt(e.at, state.tz))}</span> · ${esc(e.text)}${e.by ? ` <span class="mut">(${esc(e.by)})</span>` : ''}</li>`).join('')}</ul>`, { id: 'historique' }) : ''}`;
+  </div>
+  <h2 class="grp">Détails</h2>
+  <div class="fgroup">
+  ${p.need ? fold(`Pourquoi un retour avant le ${esc(formatDay(p.need.prepDate))} ?`, `arrivée le ${esc(formatDay(p.need.arrival ?? p.need.prepDate))} · lits à faire dès le ${esc(formatDay(p.need.prepDate))}`, `<ul>${needLines(p, { multi }).map((l) => `<li>${esc(l)}</li>`).join('')}</ul>`, { id: 'pourquoi' }) : ''}
+  ${fold('Séjours concernés', `${p.departures.length} départ${p.departures.length > 1 ? 's' : ''}`, `<ul>${deps}</ul>`)}
+  ${hist.length ? fold('Historique', `${hist.length} événement${hist.length > 1 ? 's' : ''} · dernier : ${esc(hist[0].text)}`, `<ul>${hist.map((e) => `<li><span class="mut">${esc(dt(e.at, state.tz))}</span> · ${esc(e.text)}${e.by ? ` <span class="mut">(${esc(e.by)})</span>` : ''}</li>`).join('')}</ul>`, { id: 'historique' }) : ''}
+  </div>`;
   return page(ctx, `Ramassage du ${formatDay(p.date)}`, body);
 }
 

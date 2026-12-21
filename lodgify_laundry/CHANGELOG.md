@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.16.0
+
+- **Panneau d’un ramassage épuré** : un résumé en tête (enlèvement et son statut, retour limite, départs), les alertes repliées en pastille, une seule action principale selon le moment (envoyer l’annonce, ou confirmer l’enlèvement) et toutes les autres dans le menu ⋯ (enlevé un autre jour, annuler la confirmation, voir le lot, SMS, gérer à la main, fusionner, séparer, oublier l’annonce). En dessous, deux groupes compacts : **Ajuster** (date, linge, retour, mail) et **Détails** (pourquoi, séjours, historique). « Enregistrer » n’apparaît qu’après une modification.
+- **Accueil allégé** : plus de bandeau « N choses à traiter » en doublon de la section À traiter, textes des tâches limités à deux lignes, lignes d’annonce blanchisserie discrètes, « Rien de prévu » sans encadré, « Cette semaine » rangé dans les Indicateurs (lignes cliquables), état du service (synchro, dernier passage, dernier e-mail) déplacé dans le menu ⋯.
+
 ## 3.15.1
 
 - **Réglage du mois de facturation** (Configuration → Lieux → tarifs de la blanchisserie) : la facture mensuelle regroupe les lots par **date du ticket** (retour, par défaut) ou par **date d’enlèvement**. Le contrôle de la facture et les coûts mensuels suivent ce choix.

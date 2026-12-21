@@ -73,7 +73,7 @@ export function lotMenuItems({ sid, date, today, reg = null, hist = null, anchor
 }
 
 /** Alertes d'un événement, repliées sous la ligne (dépliables). */
-function alertsFold(list) {
+export function alertsFold(list) {
   if (!list?.length) return '';
   const n = list.length;
   return `<details class="ag-al"><summary>${icon('alert', 14)}<span>${n} alerte${n > 1 ? 's' : ''}</span><em>Voir</em><svg class="fold-c" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary><ul>${list.map((w) => `<li>${esc(w.charAt(0).toUpperCase() + w.slice(1))}</li>`).join('')}</ul></details>`;

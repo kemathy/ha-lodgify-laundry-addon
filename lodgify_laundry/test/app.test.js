@@ -551,7 +551,8 @@ describe('interface', () => {
     expect(html).toContain('<h1>Aujourd’hui</h1>');
     expect(html).toContain('Annonce à envoyer : ramassage du lundi 7 décembre');
     expect(html).toContain('Envoyer maintenant');
-    expect(html).toContain('à traiter'); // bandeau d'état
+    expect(html).toContain('id="a-traiter"'); // section À traiter (sans bandeau en doublon)
+    expect(html).not.toContain('choses à traiter');
     expect(html).toContain('Indicateurs');
     expect(html).toContain('Stock le plus bas sur 14 jours');
     const ag = await (await get(makeEnv(), '/planning')).text(); // agenda par défaut
