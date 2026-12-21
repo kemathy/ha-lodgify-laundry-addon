@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.18.0
+
+- **Planning en fil** : l’agenda devient une ligne de temps continue — un point par jour (plein pour aujourd’hui), les événements le long du fil sans cartes empilées, les jours sans rien de prévu en petits nœuds repliés. Les ménages sans intervenant restent signalés (titre et icône en rouge) sans bloc rouge plein.
+- L’accueil utilise le même fil pour Aujourd’hui et Demain.
+
 ## 3.17.0
 
 - **Nouvel accueil** (mélange « prochaine étape » + « fil du jour ») : statut en tête (« N à traiter » ou « rien d’urgent »), informations (fermeture de la blanchisserie…) en bandeau fin et non plus comme tâche, une **grande carte** pour ce qui demande l’attention — la première chose à traiter, sinon la prochaine étape avec son action —, les autres tâches repliées, puis **Aujourd’hui / Demain en ligne de temps**, et les indicateurs en pastilles cliquables (semaine, stock au plus bas, lots à la blanchisserie). Le bandeau « Tout est en ordre » qui pouvait côtoyer une tâche disparaît.

@@ -444,7 +444,7 @@ async function pageState(env, ctx) {
     : `<span class="chip t-ok">${icon('check', 14)}rien d’urgent</span>`;
   const dayBlock = (d, label) => {
     const html = agendaDay(state, d, { back: '/' });
-    return `<section class="ag-day"><h2 class="ag-h${d === today ? ' today' : ''}">${label}${d === today ? '' : ` · ${esc(formatDay(d))}`}</h2><div class="tl">${announceLine(state, d)}${html ? `<div class="ag-list">${html}</div>` : '<p class="ag-empty">Rien de prévu.</p>'}</div></section>`;
+    return `<section class="ag-day"><h2 class="ag-h${d === today ? ' today' : ''}">${label}${d === today ? '' : ` · ${esc(formatDay(d))}`}</h2>${announceLine(state, d)}${html ? `<div class="ag-list">${html}</div>` : '<p class="ag-empty">Rien de prévu.</p>'}</section>`;
   };
   // Résumé des 5 jours suivants
   const week = { menage: 0, ramassage: 0, retour: 0 };
@@ -470,7 +470,7 @@ async function pageState(env, ctx) {
   ${notices.map((a) => `<a class="notice" href="${esc(a.actions?.[0]?.href ?? '/planning')}">${icon(a.icon, 16)}<span><b>${esc(a.title)}</b>${a.text ? ` <span class="mut">· ${esc(a.text)}</span>` : ''}</span></a>`).join('')}
   <div id="a-traiter">${hero}
   ${others.length ? `<details class="ag-quiet hero-more"><summary>${icon('arrow', 14)} ${others.length} autre${others.length > 1 ? 's' : ''} à traiter</summary><div class="card flat inbox">${others.map((a) => inboxItem(a, tz)).join('')}</div></details>` : ''}</div>
-  <div style="margin-top:18px">${dayBlock(today, 'Aujourd’hui')}${dayBlock(tomorrow, 'Demain')}</div>
+  <div class="feed" style="margin-top:22px">${dayBlock(today, 'Aujourd’hui')}${dayBlock(tomorrow, 'Demain')}</div>
   <div class="brief">
     <a class="chip t-neutral" href="/planning" title="Cette semaine">${icon('planning', 14)}${[`${week.menage} ménage${week.menage > 1 ? 's' : ''}`, `${week.ramassage} ramassage${week.ramassage > 1 ? 's' : ''}`, `${week.retour} retour${week.retour > 1 ? 's' : ''}`].join(' · ')} cette semaine</a>
     ${worst ? `<a class="chip t-${low ? 'bad' : worst.margin <= 0 ? 'warn' : 'neutral'}" href="/stock" title="Stock le plus bas sur 14 jours">${icon('stock', 14)}stock min : ${esc(stockPhrase(worst.min, worst.label, worst.reserve))}${worst.date ? `, ${esc(formatDay(worst.date))}` : ''}${plans.length > 1 ? ` · ${esc(worst.site)}` : ''}</a>` : ''}
@@ -1703,7 +1703,7 @@ async function pagePlanning2(env, ctx, state, view) {
     const html = agendaDay(shown, d, { flux, stays, sms, back });
     const k = dayKinds(shown, d, { flux, stays, sms });
     if (!html || (!k.count && d !== today)) {
-      if (d === today) { flushQuiet(); days.push(`<section class="ag-day" id="d-${d}"><h2 class="ag-h today">Aujourd’hui · ${esc(formatDay(d))}</h2><div class="card mut">Rien de prévu.</div>${stockOf(d)}</section>`); continue; }
+      if (d === today) { flushQuiet(); days.push(`<section class="ag-day" id="d-${d}"><h2 class="ag-h today">Aujourd’hui · ${esc(formatDay(d))}</h2><p class="ag-empty">Rien de prévu.</p>${stockOf(d)}</section>`); continue; }
       quiet.push(d);
       continue;
     }
@@ -1715,7 +1715,7 @@ async function pagePlanning2(env, ctx, state, view) {
   const body = `${head}
     <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px"><div class="filters" role="group" aria-label="Flux">${chips}</div>${opts}<span class="grow"></span>${nav}</div>
     <nav class="wkstrip" aria-label="Semaine">${strip}</nav>
-    ${days.join('')}
+    <div class="feed">${days.join('')}</div>
     <a class="btn ghost" href="${link({ jours: String(Math.min(120, span + 14)) })}" style="width:100%;justify-content:center">${icon('plus', 16)}Charger 14 jours de plus</a>
     <script>(function(){try{localStorage.setItem('ll_planning_vue2','${view}')}catch(e){}})();</script>`;
   return page(ctx, 'Planning', body);
