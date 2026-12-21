@@ -71,7 +71,7 @@ sombre.
 | Onglet | Pour |
 |---|---|
 | **Aujourd'hui** | ce qu'il faut faire maintenant et les prochains ramassages. Le compteur indique le nombre de points à traiter. |
-| **Planning** | la frise des séjours, des passages de la blanchisserie et du stock projeté. |
+| **Planning** | l’agenda en fil : séjours, ménages, ramassages et retours, jour par jour. |
 | **Stock** | le stock de linge, sa projection et la saisie des quantités. |
 | **Configuration** | lieux et blanchisseries, logements, articles, règles de calcul, calendriers, réglages, journal. |
 
@@ -280,31 +280,21 @@ Sans action de ta part, le linge est considéré comme revenu à sa date attendu
 
 ![Planning](https://raw.githubusercontent.com/kemathy/ha-lodgify-laundry-addon/main/docs/captures/planning.png)
 
-Trois vues principales :
+Une seule vue, l'**agenda en fil** : un trait vertical continu, un point par
+jour (plein pour aujourd'hui), les événements posés le long du fil — départs
+et arrivées, ménages, ramassages, retours de lots (« Retour prévu », « Retour
+du linge », « Linge revenu »), SMS — avec leurs pastilles, alertes repliées et
+menus ⋯, comme sur Aujourd'hui. Les jours sans rien de prévu sont regroupés en
+un petit nœud dépliable. La ligne « maintenant » marque l'heure.
 
-- **Agenda** (par défaut) : les jours les uns sous les autres, avec en-tête de
-  jour qui reste en haut pendant le défilement, une bande-semaine (un point
-  sous les jours chargés, orange ou rouge s'il y a quelque chose à traiter ;
-  touche un jour pour y aller), la ligne « maintenant », et les jours sans
-  rien replié en une ligne. Mêmes lignes et mêmes actions que sur Aujourd'hui.
-  Les retours de lots y figurent : « Retour prévu » (lot pas encore enlevé),
-  « Retour du linge » (lot à la blanchisserie), « Linge revenu » (reçu, confirmé
-  ou d’office). ← remonte jusqu’à 9 semaines en arrière.
-  Filtres **Tout / Linge / Ménage** ; le bouton de réglage affiche ou masque
-  départs et arrivées, SMS manuels, et choisit le lieu. **Charger 14 jours de
-  plus** en bas ; flèches pour avancer d'une semaine.
-- **Frise** : séjours, ménages, linge et stock sur une ligne de temps (plus
-  lisible sur ordinateur ou en paysage).
-- **Stock** : une barre par article (niveau le plus bas sur la période, trait de
-  la réserve), triée du plus critique au plus sûr, avec la date de passage sous
-  la réserve ; lien vers le détail jour par jour.
+En haut, une **bande-semaine** (un point sous les jours chargés, orange ou
+rouge s'il y a quelque chose à traiter ; touche un jour pour y aller), les
+flèches pour changer de semaine (← remonte jusqu'à 9 semaines en arrière),
+les filtres **Tout / Linge / Ménage** et le bouton de réglage (départs et
+arrivées, SMS manuels, choix du lieu). **Charger 14 jours de plus** en bas.
 
-Les anciennes vues **Semaine**, **Liste** et **Tableau** restent dans
-**⋯ Autres vues** ; les **Lots** sont passés dans l'onglet **Linge**.
-
-**Détails du stock** (sous chaque jour de l’Agenda, et sous les périodes sans
-rien de prévu) : avec le linge propre au placard en fin de journée, réserve
-comprise,
+**Détails du stock** (sous chaque jour, et sous les périodes sans rien de
+prévu) : avec le linge propre au placard en fin de journée, réserve comprise,
 
 - combien de **lits doubles** et de **lits simples** on peut encore faire, les
   serviettes pour combien de personnes et le linge de séjour pour combien
@@ -313,62 +303,9 @@ comprise,
   faits à chaque séjour (par exemple 2 adultes qui défont les 2 lits doubles) ;
 - chaque article, sous la forme « 3 grandes serviettes (dont 2 de réserve) ».
 
-Le stock reste suivi par estimation à partir du nombre de voyageurs de chaque
-réservation, mais le nombre de pièces d’un lot n’est plus affiché ni envoyé
-à la blanchisserie.
-
-**Lots** : une carte par lot de linge, en trois groupes.
-
-- **À la blanchisserie** : linge enlevé, avec la date de retour prévue (ou reportée).
-  Le lot est **compté comme reçu d'office à cette date**. Boutons **Reçu**
-  (revenu plus tôt) et **Pas reçu…** (choisis la nouvelle date attendue :
-  stock et alertes sont recalculés).
-- **À enlever** : prochains ramassages, avec leur statut d'annonce, la date de retour
-  demandée, « Pourquoi cette date ? » et la première alerte.
-- **Revenus** (30 derniers jours) : reçus d'office à la date prévue ou indiqués à la main.
-  **Pas reçu…** reste possible si le linge n'est finalement pas revenu.
-
-Chaque carte liste les réservations concernées : nom du voyageur, dates,
-composition (adultes, enfants, bébés) et lits. Touche le titre pour ouvrir le
-détail du ramassage ou du retour.
-
-**Semaine** : sept jours façon agenda, avec un point coloré par type
-d'événement (ramassage, retour, retour limite, annonce, indisponibilité,
-alerte) ; le jour touché s'affiche en détail en dessous. Balaye ou utilise les
-flèches pour changer de semaine.
-
-<img src="https://raw.githubusercontent.com/kemathy/ha-lodgify-laundry-addon/main/docs/captures/planning-lots.png" alt="Vue Lots" width="300"> <img src="https://raw.githubusercontent.com/kemathy/ha-lodgify-laundry-addon/main/docs/captures/planning-semaine.png" alt="Vue Semaine" width="300">
-
-**Filtres « Afficher »** : Ramassages et retours, Annonces, Stock, Alertes
-(affichés par défaut), Séjours et Lits préparés (masqués par défaut : la vue
-se concentre sur la blanchisserie). Touche un filtre pour l'activer ou le
-désactiver ; ton choix et la vue sont mémorisés sur l'appareil. Sur téléphone,
-les filtres sont repliés sous « Afficher » et la vue Lots s'ouvre par défaut. Chaque étiquette de ramassage, de retour ou
-d'annonce ouvre son panneau.
-
-**Bandeau d'alertes** : les jours où un article passe sous la réserve ou
-manque, et les avertissements des ramassages (détail dépliable).
-
-**Frise**, lieu par lieu, sur un même axe de temps :
-
-- une ligne par logement : les séjours (nombre de voyageurs, contour pointillé
-  si inconnu) et les jours où les lits sont préparés (○) ;
-- la ligne **Blanchisserie** : les ramassages (pastille avec le nombre de
-  pièces, couleur du statut — clique pour ouvrir le panneau), l'annonce prévue
-  (◇) et la date limite de retour (▼) reliée par un pointillé ;
-- les **bandes de stock** : une ligne par article, stock propre en fin de
-  journée en escalier, réserve en pointillé, fond orange sous la réserve,
-  rouge en manque ; le chiffre à gauche est le minimum de la période. Survole
-  un jour pour sa valeur ;
-- en fond : jours non ouvrés grisés, **indisponibilités de la blanchisserie
-  hachurées**, aujourd'hui marqué d'un trait.
-
-**Liste** : la même information jour par jour, sous forme d'étiquettes. Sur
-téléphone, elles passent en version courte avec pictogramme (« 22 p. ·
-prévu », « +23 p. · du 14/12 ») ; le libellé complet reste dans le panneau.
-
-**Tableau** : les événements et le stock propre de chaque article en fin de
-journée.
+Le stock dans le temps (courbes par article) et les lots sont dans l'onglet
+**Linge**. Les anciennes vues (Frise, Stock, Semaine, Liste, Tableau) ont été
+retirées ; leurs liens ouvrent l'agenda, ou Linge pour le stock et les lots.
 
 Hypothèse de la projection : chaque lot revient à sa date limite, sinon à la
 fin du délai convenu avec la blanchisserie, sinon 7 jours après le ramassage.
@@ -445,19 +382,23 @@ configuration.
 
 ### Explorer dans le temps
 
-En haut de chaque lieu, un graphique montre le linge propre d'un article
-jour par jour sur 60 jours : réserve en pointillé, zone orange sous la
-réserve, ▲ ramassages, ▼ retours de linge propre, point rouge les jours d'alerte.
+En haut de chaque lieu, un graphique montre le linge propre jour par jour
+sur 60 jours, pour **un ou plusieurs articles à la fois** : une courbe de
+couleur par article, sa réserve en pointillé de la même couleur, ▲ ramassages,
+▼ retours de linge propre, point rouge les jours de manque. Avec un seul
+article, la zone sous la réserve est en orange.
 
-- Choisis l'article dans la rangée de pastilles (un point orange ou rouge
-  signale celui qui passe sous la réserve ou manque). L'article le plus
-  tendu est choisi par défaut, puis ton dernier choix est retenu.
+- Coche ou décoche les articles dans les pastilles au-dessus du graphique
+  (un point orange ou rouge signale ceux qui passent sous la réserve ou
+  manquent) ; « Tous » les affiche tous, « Un seul » revient au dernier
+  touché. L'article le plus tendu est choisi par défaut, puis ta sélection
+  est retenue sur l'appareil.
 - **Touche ou glisse** sur le graphique (survol à la souris) pour choisir un jour,
   ou utilise ‹ ›, le sélecteur de date et « Aujourd'hui ». Au clavier : ← →.
 - Sous le graphique, l'état de **tous les articles** ce jour-là : pièces propres
   sur le total, barre avec la réserve, mouvements du jour (lits faits, retour),
   et les événements (ramassage, retour, lits faits, alertes).
-- Toucher un article de la liste, ou une petite projection du tableau, l'affiche en grand.
+- Toucher un article de la liste l'ajoute au graphique ou l'en retire ; toucher une petite projection du tableau l'affiche seul.
 - Lien direct vers un jour : `/stock?jour=AAAA-MM-JJ`.
 
 ### Tableau
@@ -487,11 +428,9 @@ tâches Lodgify restent la référence pour le reste (photos de fin de ménage).
 
 ![Ménage](https://raw.githubusercontent.com/kemathy/ha-lodgify-laundry-addon/main/docs/captures/menage.png)
 
-Les ménages apparaissent aussi sur **Aujourd'hui** (bloc « Ménages · 7 jours » :
-intervenant, arrivée le même jour, état du SMS) et dans le **Planning** (filtre
-« Ménage » : ligne Ménage dans la frise avec l'initiale de l'intervenant ou
-« ! » si personne, pastilles et détail dans la vue Semaine, étiquettes dans
-Liste et Tableau).
+Les ménages apparaissent aussi sur **Aujourd'hui** et dans le **Planning**
+(filtre « Ménage ») : intervenant, arrivée le même jour, état du SMS, et
+« Assigner » quand personne n'est prévu.
 
 **Rotations** (60 prochains jours). Une rotation = un départ, calculé à partir des
 réservations Lodgify : date, logement, heure de départ, arrivée suivante

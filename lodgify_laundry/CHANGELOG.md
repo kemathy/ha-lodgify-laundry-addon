@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.19.0
+
+- **Planning : une seule vue, l’agenda en fil.** Frise, Stock et « Autres vues » (Semaine, Liste, Tableau) sont retirées ; leurs anciens liens ouvrent l’agenda, ou l’onglet Linge pour le stock et les lots.
+- **Linge → Explorer dans le temps : plusieurs articles sur le même graphique.** Les articles au-dessus du graphique se cochent et se décochent (« Tous » / « Un seul ») ; une couleur par article, réserve de chacun en pointillé de sa couleur, infobulle avec la valeur de chaque article au jour choisi. Toucher une ligne du détail du jour l’ajoute ou la retire. La sélection est mémorisée sur l’appareil.
+
 ## 3.18.0
 
 - **Planning en fil** : l’agenda devient une ligne de temps continue — un point par jour (plein pour aujourd’hui), les événements le long du fil sans cartes empilées, les jours sans rien de prévu en petits nœuds repliés. Les ménages sans intervenant restent signalés (titre et icône en rouge) sans bloc rouge plein.
