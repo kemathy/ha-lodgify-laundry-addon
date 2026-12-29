@@ -358,6 +358,28 @@ Rappels des tâches. Le capteur `sensor.intendance_taches` compte les tâches à
 Les photos sont réduites par le navigateur, sans position GPS ni autres
 métadonnées, et supprimées après 6 mois (sauf celles des tâches en cours).
 
+### Todoist
+
+Facultatif. **Logement → Todoist** envoie les tâches dans le projet de ton choix.
+
+1. Dans Todoist : Paramètres → Intégrations → Développeur, copie le jeton API.
+2. Colle-le dans l'option **Jeton API Todoist** du module, enregistre et redémarre.
+3. Dans Logement → Todoist, touche **Découvrir mes projets**, puis choisis un projet
+   ou une section. Un projet créé plus tard apparaît après **Redécouvrir**.
+4. Commence en **Rodage** pour voir ce qui serait envoyé, puis passe **En service**.
+
+Chaque type de tâche a ses valeurs par défaut : envoi, destination, date prévue,
+heure, échéance, priorité, durée et rappel. Une date choisie sur la tâche passe
+toujours avant la règle. Avec la formule gratuite de Todoist, l'échéance est écrite
+dans la description.
+
+Une tâche terminée ou redatée d'un côté l'est de l'autre. Ce qui est fait ici part
+aussitôt ; ce qui est fait dans Todoist est repris toutes les 10 minutes environ. Si la
+date a changé des deux côtés, celle saisie ici l'emporte. Titre, note et échéance
+suivent toujours ce module. Une tâche supprimée dans Todoist reste à faire ici.
+La note part avec la tâche (elle peut reprendre un passage du message reçu) ; les
+photos ne partent pas.
+
 ### Rupture de stock
 
 Dans **Stock**, touche un article en rupture : date, cause, stock propre autour de
@@ -1116,6 +1138,7 @@ justement quand Home Assistant ne répond plus. Note l'URL de ping
 |---|---|---|
 | `lodgify_api_key` | oui | Clé API Lodgify. |
 | `brevo_api_key` | oui | Clé API Brevo. |
+| `todoist_api_token` | non | Jeton API Todoist (voir § 6 bis). |
 | `healthchecks_url` | non, recommandé | URL de ping `https://hc-ping.com/<uuid>`. |
 | `calendar_url` | non | Adresse locale du calendrier, par exemple `http://192.168.1.10:8100`, si le port 8100 est activé (voir § 17). |
 | `healthchecks_menage_url` | non, recommandé si SMS ménage | Ping du soir des rappels ménage (voir § 7 bis). |
@@ -1175,6 +1198,8 @@ Toutes les données sont dans `/data/state.json`, dans le dossier du module :
 | `message:<id>` | Message noté et ses actions | 13 mois |
 | `menagefait:<clé>` | Ménage signalé terminé | 13 mois |
 | `tasks:settings` | Rappels des tâches | permanente |
+| `todoist:settings`, `todoist:catalog`, `todoist:status` | Réglages Todoist, projets découverts, dernière erreur | permanente |
+| `todoist:link:<id>` | Lien entre une tâche et Todoist | 13 mois après la fin |
 | `meta:schema` | Version du module qui a ouvert les données en dernier | écrasée |
 
 Les **sauvegardes Home Assistant** incluent ce dossier : restaurer une
@@ -1215,8 +1240,12 @@ e-mail) ne sont pas stockées.
   capteurs et événements, et écouter les boutons de ses propres notifications
   (actions préfixées `LL|`, vérifiées avant exécution).
 - **Clés API** : dans les options du module, masquées dans l'interface de Home
-  Assistant. Si une clé est compromise, régénère-la chez Lodgify ou Brevo et
+  Assistant. Si une clé est compromise, régénère-la chez Lodgify, Brevo ou Todoist et
   mets à jour l'option.
+- **Todoist** : le jeton donne accès à tout le compte, Todoist n'en propose pas de
+  plus limité. Le module lit la liste des projets, sections et étiquettes, et
+  uniquement les tâches qu'il a créées (sauf pour retrouver un envoi dont la réponse
+  s'est perdue : il relit alors le projet choisi).
 - **Utilisateurs** : toute personne qui a un compte Home Assistant avec le
   panneau Blanchisserie y a accès. Pour restreindre, réserve le panneau aux
   administrateurs (Paramètres → Personnes) ou ne l'affiche pas dans la barre

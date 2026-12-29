@@ -469,7 +469,7 @@ export function layout(ctx, title, body, { counts = {}, bar = true } = {}) {
   const path = ctx.url.pathname;
   const inConfig = CONFIG_NAV.some((c) => path.startsWith(c.href)) || path === '/configuration';
   const active = (n) => (n.href === '/' ? path === '/'
-    : n.href === '/logement' ? inConfig || /^\/(logement|menage|messages|sms)(\/|$)/.test(path)
+    : n.href === '/logement' ? inConfig || /^\/(logement|menage|messages|sms|todoist)(\/|$)/.test(path)
       : n.href === '/taches' ? /^\/taches?(\/|$)/.test(path) : path.startsWith(n.href));
   const tabs = NAV.map((n) => `<a href="${n.href}" class="${active(n) ? 'on' : ''}" data-key="${n.key}"${active(n) ? ' aria-current="page"' : ''}>${icon(n.icon, 20)}<span>${esc(n.label)}</span>${counts[n.href] ? `<b class="count">${counts[n.href]}</b>` : ''}</a>`).join('');
   const MENAGE = [['/menage', 'Rotations'], ['/menage/intervenants', 'Intervenants'], ['/menage/absences', 'Indisponibilités']];

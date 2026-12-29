@@ -5,6 +5,9 @@ configuration:
   brevo_api_key:
     name: Clé API Brevo
     description: Brevo → SMTP & API → Clés API. Sert à envoyer les mails (et SMS facultatifs).
+  todoist_api_token:
+    name: Jeton API Todoist
+    description: Facultatif. Todoist → Paramètres → Intégrations → Développeur. Envoie les tâches dans Todoist ; le projet se choisit ensuite dans le module (Logement → Todoist).
   healthchecks_url:
     name: URL healthchecks.io
     description: URL de ping (https://hc-ping.com/…) pour être alerté si les passages horaires s'arrêtent. Facultatif, recommandé.

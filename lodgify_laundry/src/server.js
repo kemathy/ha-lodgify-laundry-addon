@@ -11,6 +11,7 @@ import { handleCalendar, handleIngress, runScheduled } from './app.js';
 import { processCleaning } from './cleaningRun.js';
 import { loadConfig } from './config.js';
 import { runTasks } from './tasksRun.js';
+import { syncTodoist } from './todoist.js';
 
 const INGRESS_PEERS = new Set(['172.30.32.2', '::ffff:172.30.32.2']);
 const MAX_BODY = 1024 * 1024;
@@ -124,6 +125,11 @@ export function startScheduler(env, { firstDelayMs = 30_000, cleaningEveryMs = 1
       if ((await loadConfig(env)).sites.length) await runTasks(env, new Date());
     } catch (err) {
       console.error('Tâches en échec :', err.message);
+    }
+    try {
+      await syncTodoist(env);
+    } catch (err) {
+      console.error('Todoist en échec :', err.message);
     } finally {
       running = false;
     }
@@ -142,6 +148,11 @@ export function startScheduler(env, { firstDelayMs = 30_000, cleaningEveryMs = 1
       if (config.sites.length) await processCleaning(env, new Date());
     } catch (err) {
       console.error('Ménage en échec :', err.message);
+    }
+    try {
+      await syncTodoist(env, { maxAgeMs: 70 * 60 * 1000 });
+    } catch (err) {
+      console.error('Todoist en échec :', err.message);
     } finally {
       cleaningBusy = false;
     }

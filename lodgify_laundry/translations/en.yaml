@@ -5,6 +5,9 @@ configuration:
   brevo_api_key:
     name: Brevo API key
     description: Brevo → SMTP & API → API keys. Used to send emails (and optional SMS).
+  todoist_api_token:
+    name: Todoist API token
+    description: Optional. Todoist → Settings → Integrations → Developer. Sends tasks to Todoist; the project is then chosen in the add-on (Logement → Todoist).
   healthchecks_url:
     name: healthchecks.io URL
     description: Ping URL (https://hc-ping.com/…) to get alerted if hourly runs stop. Optional, recommended.
