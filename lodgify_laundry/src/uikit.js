@@ -329,12 +329,12 @@ footer{max-width:1180px;margin:0 auto;padding:0 16px 30px;color:var(--ll-muted);
 
 const BRIDGE = `(function(){
 function lum(c){var m=c.match(/\\d+(\\.\\d+)?/g);if(!m||m.length<3)return null;return (0.299*m[0]+0.587*m[1]+0.114*m[2])/255;}
-// Marge du bas de l'iPhone : retirer la place que Home Assistant laisse déjà sous le module,
-// et prendre sa couleur de fond pour que la barre se prolonge jusqu'au bord
-function dock(){try{var p=window.parent,f=window.frameElement;if(!p||p===window||!f)return;var gap=Math.max(0,Math.round(p.innerHeight-f.getBoundingClientRect().bottom)),s=document.documentElement.style;
-s.setProperty('--sb','max(0px,calc(env(safe-area-inset-bottom,0px) - '+gap+'px))');var h=p.document.querySelector('home-assistant')||p.document.documentElement,b=p.getComputedStyle(h).getPropertyValue('--primary-background-color').trim();
-if(gap>0&&b)s.setProperty('--ll-dock',b);else s.removeProperty('--ll-dock');}catch(e){}}
-dock();window.addEventListener('resize',dock);
+// Dans Home Assistant, c'est lui qui laisse la marge de l'iPhone sous le module : ne pas en ajouter
+// une autre. Sans mesure ni accès à la page de Home Assistant, qui peuvent échouer dans son application.
+if(window.parent!==window)document.documentElement.classList.add('in-ha');
+// La barre du bas prend la couleur de fond de Home Assistant pour se prolonger jusqu'au bord
+function dock(){try{var p=window.parent;if(p===window)return;var h=p.document.querySelector('home-assistant')||p.document.documentElement,b=p.getComputedStyle(h).getPropertyValue('--primary-background-color').trim();
+if(b)document.documentElement.style.setProperty('--ll-dock',b);}catch(e){}}
 function sync(){dock();try{var p=window.parent;if(!p||p===window)return;var src=p.document.querySelector('home-assistant')||p.document.documentElement;
 var root=document.documentElement,bg=p.getComputedStyle(src).getPropertyValue('--primary-background-color').trim();if(!bg)return;var probe=document.createElement('i');probe.style.color=bg;document.body.appendChild(probe);
 var l=lum(getComputedStyle(probe).color);probe.remove();if(l!==null)root.setAttribute('data-theme',l<0.45?'dark':'light');}catch(e){}}
