@@ -29,6 +29,22 @@ async function toRequest(req, origin) {
   return new Request(new URL(req.url, origin), { method: req.method, headers, body });
 }
 
+const INGRESS_PATH = /^\/api\/hassio_ingress\/[A-Za-z0-9_-]+$/;
+
+/**
+ * Préfixe Ingress de la requête. X-Ingress-Path disparaît avec Home Assistant 2027.12,
+ * remplacé par X-Forwarded-Prefix (même valeur, depuis 2026.12). L'ancien en-tête reste
+ * lu en premier : avant 2026.12, le nouveau peut venir du navigateur. Toute valeur qui
+ * n'a pas la forme attendue est ignorée.
+ */
+export function ingressBase(headers) {
+  for (const name of ['x-ingress-path', 'x-forwarded-prefix']) {
+    const v = String(headers[name] || '').replace(/\/$/, '');
+    if (INGRESS_PATH.test(v)) return v;
+  }
+  return '';
+}
+
 /**
  * Ingress sert l'interface sous un préfixe (/api/hassio_ingress/<jeton>) qu'il
  * retire avant de transmettre : on le remet dans les liens, formulaires et
@@ -63,7 +79,7 @@ export function ingressServer(env, { calendarBase, calendarLan, allowAnyPeer = f
         res.end('Accès réservé à Home Assistant (Ingress)');
         return;
       }
-      const base = String(req.headers['x-ingress-path'] || '').replace(/\/$/, '');
+      const base = ingressBase(req.headers);
       const user = decode(req.headers['x-remote-user-display-name']) || decode(req.headers['x-remote-user-name']) || 'Home Assistant';
       const request = await toRequest(req, 'http://ingress');
       await send(res, await handleIngress(request, env, { user, calendarBase, calendarLan }), base);

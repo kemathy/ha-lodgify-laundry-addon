@@ -2,8 +2,18 @@
 // (sauvegardé avec Home Assistant). Même interface que celle utilisée par le
 // reste du code : get, put (avec expiration), delete, list par préfixe.
 
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
+
+/** Contenu du fichier → objet clé → { v, e }. Lève une erreur si ce n'est pas un magasin. */
+export function parseStore(raw) {
+  const data = JSON.parse(raw);
+  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('contenu inattendu');
+  for (const [k, rec] of Object.entries(data)) if (typeof rec?.v !== 'string') throw new Error(`entrée invalide : ${k}`);
+  return data;
+}
+
+const RETRY_MS = 30_000;
 
 export class FileStore {
   /**
@@ -18,10 +28,10 @@ export class FileStore {
     this.timer = null;
     if (file) {
       try {
-        const raw = JSON.parse(readFileSync(file, 'utf8'));
-        for (const [k, rec] of Object.entries(raw)) this.data.set(k, rec);
+        for (const [k, rec] of Object.entries(parseStore(readFileSync(file, 'utf8')))) this.data.set(k, rec);
       } catch (err) {
-        if (err.code !== 'ENOENT') console.error(`Lecture de ${file} impossible, départ à vide :`, err.message);
+        // Ne jamais repartir à vide sur un fichier présent : la première écriture l'effacerait
+        if (err.code !== 'ENOENT') throw new Error(`Lecture de ${file} impossible : ${err.message}`);
       }
     }
   }
@@ -59,19 +69,33 @@ export class FileStore {
     return { keys, list_complete: true };
   }
 
-  schedule() {
+  schedule(delayMs = this.delayMs) {
     if (!this.file || this.timer) return;
-    this.timer = setTimeout(() => this.flush(), this.delayMs);
+    this.timer = setTimeout(() => {
+      try {
+        this.flush();
+      } catch (err) {
+        // Disque plein, par exemple : les données restent en mémoire, nouvel essai plus tard
+        console.error(`Écriture de ${this.file} impossible, nouvel essai dans ${RETRY_MS / 1000} s :`, err.message);
+        this.schedule(RETRY_MS);
+      }
+    }, delayMs);
   }
 
-  /** Écriture atomique : fichier temporaire puis renommage. */
+  /** Écriture atomique : fichier temporaire, écrit jusqu'au disque, puis renommage. */
   flush() {
     clearTimeout(this.timer);
     this.timer = null;
     if (!this.file) return;
     mkdirSync(dirname(this.file), { recursive: true });
     const tmp = `${this.file}.tmp`;
-    writeFileSync(tmp, JSON.stringify(Object.fromEntries(this.data)));
+    const fd = openSync(tmp, 'w');
+    try {
+      writeFileSync(fd, JSON.stringify(Object.fromEntries(this.data)));
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
     renameSync(tmp, this.file);
   }
 }

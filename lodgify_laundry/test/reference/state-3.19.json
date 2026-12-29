@@ -1,0 +1,66 @@
+{
+ "config": {
+  "v": "{\"version\":1,\"general\":{\"alertTo\":[\"hote@exemple.fr\"],\"mailFrom\":\"hote@exemple.fr\",\"mailFromName\":\"Gîte Test\",\"sendFrom\":9,\"sendUntil\":19,\"includeTentative\":false,\"correctionMode\":\"review\",\"ha\":{\"service\":\"\",\"notify\":{\"alert\":true,\"correction\":true,\"announce\":true,\"cancel\":true,\"smsSent\":true,\"returnToday\":true,\"runFailed\":true},\"actions\":true,\"events\":true,\"sensors\":true}},\"calc\":{\"pairAdults\":true,\"smallGroupOneDouble\":true,\"fillOrder\":\"singles\",\"infants\":\"ignore\",\"unknownGuests\":0,\"mixedSharing\":true,\"soloAdultDouble\":true,\"childrenSingles\":true},\"items\":[{\"key\":\"parure160\",\"label\":\"Parure lit double\",\"basis\":\"double\",\"qty\":1},{\"key\":\"drap160\",\"label\":\"Drap housse lit double\",\"basis\":\"double\",\"qty\":1},{\"key\":\"taie\",\"label\":\"Taie de traversin\",\"basis\":\"double\",\"qty\":1},{\"key\":\"parure90\",\"label\":\"Parure lit simple\",\"basis\":\"single\",\"qty\":1},{\"key\":\"drap90\",\"label\":\"Drap housse lit simple\",\"basis\":\"single\",\"qty\":1},{\"key\":\"grande\",\"label\":\"Grande serviette\",\"basis\":\"guest\",\"qty\":1},{\"key\":\"petite\",\"label\":\"Petite serviette\",\"basis\":\"guest\",\"qty\":1},{\"key\":\"main\",\"label\":\"Serviette à mains\",\"basis\":\"stay\",\"qty\":2},{\"key\":\"tapis\",\"label\":\"Tapis de bain\",\"basis\":\"stay\",\"qty\":1},{\"key\":\"torchon\",\"label\":\"Torchon\",\"basis\":\"stay\",\"qty\":3},{\"key\":\"plage\",\"label\":\"Serviette de plage\",\"basis\":\"guest\",\"qty\":1}],\"sites\":[{\"id\":\"pins\",\"name\":\"Domaine des Pins\",\"laundry\":{\"to\":[\"blanchisserie@exemple.fr\"],\"cc\":[],\"greeting\":\"Bonjour,\",\"signature\":\"Hôte\",\"smsTo\":\"\",\"smsSender\":\"\"},\"workdays\":[1,2,3,4,5],\"publicHolidays\":true,\"noticeDays\":2,\"dirtyMaxDays\":3,\"reserveSets\":1,\"returnDays\":4,\"closures\":[{\"from\":\"2027-02-01\",\"to\":\"2027-02-14\",\"label\":\"Congés\"}],\"mail\":{\"format\":\"full\",\"subject\":\"{lieu} – linge : ramassage du {date}\",\"intro\":\"\",\"block\":\"\",\"outro\":\"Merci et bonne journée,\",\"sms\":\"{lieu} : {ramassages} Détail par mail.\",\"smsBlock\":\"Ramassage {date}, retour {retour_court}.\",\"smsCancel\":\"ANNULATION {lieu} : le ramassage du {date} est annulé (réservation annulée).\"},\"stock\":{\"parure160\":8,\"drap160\":8,\"taie\":8,\"parure90\":16,\"drap90\":16,\"grande\":32,\"petite\":32,\"main\":16,\"tapis\":8,\"torchon\":12,\"plage\":10},\"reserveOverride\":{\"torchon\":2},\"services\":[{\"id\":\"m18\",\"label\":\"Machine 18 kg\",\"price\":20},{\"id\":\"m23\",\"label\":\"Machine 23 kg\",\"price\":30}],\"billingBasis\":\"pickup\"}],\"properties\":{\"10\":{\"siteId\":\"pins\",\"enabled\":true,\"bedsDouble\":2,\"bedsSingle\":4,\"qty\":{\"torchon\":3},\"name\":\"Gîte des Pins\"},\"11\":{\"siteId\":\"pins\",\"enabled\":true,\"bedsDouble\":1,\"bedsSingle\":0,\"qty\":{\"torchon\":1},\"name\":\"Studio des Pins\"}},\"cleaning\":{\"mode\":\"test\",\"sendHour\":18,\"sendMinute\":0,\"alertDays\":90,\"horizonDays\":365,\"managerPhone\":\"\",\"sender\":\"\",\"ascii\":true,\"rotation\":\"{logement} - depart {depart}.{arrivee}\",\"message\":\"Rappel menage {quand} {date} : {rotations} Questions : {gerant}\",\"change\":\"Changement menage {quand} {date} : {rotations} Questions : {gerant}\",\"cancel\":\"Annulation : menage du {date} annule ({logements}). Questions : {gerant}\",\"sites\":{\"pins\":{\"departTime\":\"11h\",\"arriveTime\":\"16h\"}},\"labels\":{}}}",
+  "e": null
+ },
+ "cache:lodgify": {
+  "v": "{\"today\":\"2027-01-15\",\"daysBack\":3,\"fetchedAt\":\"2027-01-15T11:59:00.000Z\",\"properties\":[{\"id\":\"10\",\"name\":\"Gîte des Pins\"},{\"id\":\"11\",\"name\":\"Studio des Pins\"}],\"bookings\":[{\"id\":\"1\",\"propertyId\":\"10\",\"propertyName\":\"Gîte des Pins\",\"arrival\":\"2027-01-08\",\"departure\":\"2027-01-15\",\"status\":\"booked\",\"canceled\":false,\"guestName\":\"\",\"adults\":4,\"children\":0,\"infants\":0},{\"id\":\"2\",\"propertyId\":\"10\",\"propertyName\":\"Gîte des Pins\",\"arrival\":\"2027-01-16\",\"departure\":\"2027-01-24\",\"status\":\"booked\",\"canceled\":false,\"guestName\":\"\",\"adults\":4,\"children\":2,\"infants\":0},{\"id\":\"3\",\"propertyId\":\"10\",\"propertyName\":\"Gîte des Pins\",\"arrival\":\"2027-01-29\",\"departure\":\"2027-02-01\",\"status\":\"booked\",\"canceled\":false,\"guestName\":\"\",\"adults\":2,\"children\":0,\"infants\":0},{\"id\":\"4\",\"propertyId\":\"10\",\"propertyName\":\"Gîte des Pins\",\"arrival\":\"2027-02-01\",\"departure\":\"2027-02-08\",\"status\":\"booked\",\"canceled\":false,\"guestName\":\"\",\"adults\":2,\"children\":2,\"infants\":0},{\"id\":\"5\",\"propertyId\":\"10\",\"propertyName\":\"Gîte des Pins\",\"arrival\":\"2027-02-08\",\"departure\":\"2027-02-12\",\"status\":\"booked\",\"canceled\":false,\"guestName\":\"\",\"adults\":3,\"children\":3,\"infants\":0},{\"id\":\"6\",\"propertyId\":\"10\",\"propertyName\":\"Gîte des Pins\",\"arrival\":\"2027-02-12\",\"departure\":\"2027-02-15\",\"status\":\"booked\",\"canceled\":false,\"guestName\":\"\",\"adults\":2,\"children\":2,\"infants\":0},{\"id\":\"7\",\"propertyId\":\"10\",\"propertyName\":\"Gîte des Pins\",\"arrival\":\"2027-02-15\",\"departure\":\"2027-02-22\",\"status\":\"booked\",\"canceled\":false,\"guestName\":\"\",\"adults\":6,\"children\":0,\"infants\":0},{\"id\":\"8\",\"propertyId\":\"11\",\"propertyName\":\"Studio des Pins\",\"arrival\":\"2027-01-20\",\"departure\":\"2027-01-23\",\"status\":\"booked\",\"canceled\":false,\"guestName\":\"\",\"adults\":2,\"children\":0,\"infants\":0},{\"id\":\"9\",\"propertyId\":\"11\",\"propertyName\":\"Studio des Pins\",\"arrival\":\"2027-02-05\",\"departure\":\"2027-02-09\",\"status\":\"booked\",\"canceled\":false,\"guestName\":\"\",\"adults\":0,\"children\":0,\"infants\":0},{\"id\":\"10\",\"propertyId\":\"11\",\"propertyName\":\"Studio des Pins\",\"arrival\":\"2027-03-01\",\"departure\":\"2027-03-06\",\"status\":\"booked\",\"canceled\":false,\"guestName\":\"\",\"adults\":2,\"children\":0,\"infants\":0}]}",
+  "e": null
+ },
+ "pickup:pins:2027-01-04": {
+  "v": "{\"siteId\":\"pins\",\"date\":\"2027-01-04\",\"departures\":[\"101\"],\"stays\":[{\"id\":\"101\",\"guestName\":\"\",\"propertyName\":\"Gîte des Pins\",\"arrival\":\"2026-12-27\",\"departure\":\"2027-01-04\"}],\"items\":{\"parure160\":2,\"drap160\":2,\"taie\":2,\"grande\":4,\"petite\":4,\"main\":2,\"tapis\":1,\"torchon\":3,\"plage\":4},\"returnBy\":null,\"fingerprint\":\"x\",\"overrideAt\":null,\"notifiedAt\":\"2027-01-02T09:00:00.000Z\",\"updatedAt\":\"2027-01-02T09:00:00.000Z\",\"returnedAt\":\"2027-01-07\",\"pickedUpOn\":\"2027-01-05\"}",
+  "e": null
+ },
+ "pickup:pins:2027-01-11": {
+  "v": "{\"siteId\":\"pins\",\"date\":\"2027-01-11\",\"departures\":[\"102\"],\"stays\":[{\"id\":\"102\",\"guestName\":\"\",\"propertyName\":\"Gîte des Pins\",\"arrival\":\"2026-12-27\",\"departure\":\"2027-01-11\"}],\"items\":{\"parure160\":2,\"drap160\":2,\"taie\":2,\"grande\":4,\"petite\":4,\"main\":2,\"tapis\":1,\"torchon\":3,\"plage\":4},\"returnBy\":null,\"fingerprint\":\"x\",\"overrideAt\":null,\"notifiedAt\":\"2027-01-02T09:00:00.000Z\",\"updatedAt\":\"2027-01-02T09:00:00.000Z\",\"returnDelayTo\":\"2027-01-19\"}",
+  "e": null
+ },
+ "adjust:pins": {
+  "v": "{\"merges\":[],\"overrides\":{\"8\":{\"returnBy\":\"2027-01-29\",\"at\":\"2027-01-14T08:00:00.000Z\",\"by\":\"Hôte\"}},\"outFixes\":[]}",
+  "e": null
+ },
+ "lotarch:pins:2027-01-04": {
+  "v": "{\"site\":\"pins\",\"siteName\":\"Domaine des Pins\",\"date\":\"2027-01-04\",\"expectedReturn\":\"2027-01-08\",\"returnBy\":null,\"receivedOn\":\"2027-01-07\",\"status\":\"received\",\"manual\":true,\"pickedUpOn\":\"2027-01-05\",\"stays\":[]}",
+  "e": null
+ },
+ "lotnote:pins:2027-01-04": {
+  "v": "{\"text\":\"Une tache sur un drap\",\"at\":\"2027-01-07T10:00:00.000Z\",\"by\":\"Hôte\"}",
+  "e": null
+ },
+ "lotwash:pins:2027-01-04": {
+  "v": "{\"lines\":[{\"id\":\"m18\",\"label\":\"Machine 18 kg\",\"price\":20,\"qty\":1},{\"id\":\"m23\",\"label\":\"Machine 23 kg\",\"price\":30,\"qty\":1}],\"count\":2,\"total\":50,\"on\":\"2027-01-07\",\"at\":\"2027-01-07T10:00:00.000Z\",\"by\":\"Hôte\"}",
+  "e": null
+ },
+ "invoice:pins:2027-01": {
+  "v": "{\"amount\":55,\"note\":\"Livraison en plus\",\"at\":\"2027-01-12T10:00:00.000Z\",\"by\":\"Hôte\"}",
+  "e": null
+ },
+ "inventory:pins": {
+  "v": "[{\"at\":\"2027-01-02T10:00:00.000Z\",\"by\":\"Hôte\",\"counted\":1,\"diffs\":1,\"reason\":\"Perte\",\"lines\":[{\"key\":\"torchon\",\"label\":\"Torchon\",\"expected\":10,\"counted\":9}]}]",
+  "e": null
+ },
+ "cleaning:staff": {
+  "v": "[{\"id\":\"alice\",\"name\":\"Alice Fictive\",\"phone\":\"\",\"active\":true,\"lang\":\"fr\",\"sites\":{\"pins\":{\"role\":\"holder\",\"order\":1}}},{\"id\":\"bob\",\"name\":\"Bob Fictif\",\"phone\":\"\",\"active\":true,\"lang\":\"fr\",\"sites\":{\"pins\":{\"role\":\"backup\",\"order\":1}}}]",
+  "e": null
+ },
+ "cleaning:unavail": {
+  "v": "[{\"id\":\"u1\",\"staffId\":\"alice\",\"from\":\"2027-02-06\",\"to\":\"2027-02-13\",\"reason\":\"Congés\"}]",
+  "e": null
+ },
+ "cleaning:manual": {
+  "v": "{\"7:2027-02-22\":{\"staffId\":\"bob\"}}",
+  "e": null
+ },
+ "log:2027-01-02T09:00:00.000Z:a1": {
+  "v": "{\"at\":\"2027-01-02T09:00:00.000Z\",\"kind\":\"annonce\",\"to\":[\"blanchisserie@exemple.fr\"],\"subject\":\"Test\",\"text\":\"Test\"}",
+  "e": null
+ },
+ "configlog:2027-01-02T10:00:00.000Z:b1": {
+  "v": "{\"at\":\"2027-01-02T10:00:00.000Z\",\"by\":\"Hôte\",\"what\":\"Inventaire\"}",
+  "e": null
+ },
+ "meta:lastRun": {
+  "v": "{\"at\":\"2027-01-15T11:00:00.000Z\",\"mode\":\"cron\",\"ok\":true,\"summary\":\"\"}",
+  "e": null
+ }
+}
