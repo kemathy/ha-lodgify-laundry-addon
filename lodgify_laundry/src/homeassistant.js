@@ -250,6 +250,13 @@ export async function notifyRunFailed(env, config, error, today) {
   }
 }
 
+/** Données illisibles au démarrage : toujours signalé, une fois par reprise. */
+export async function notifyRecovery(env, config, { message, key }) {
+  if (!haAvailable(env) || !config?.general.ha.service) return false;
+  if (!(await once(env, `recovery:${key}`))) return false;
+  return haNotify(env, config.general.ha.service, { title: 'Blanchisserie : données à vérifier', message, tag: 'll-recovery' });
+}
+
 /** Capteurs pour les tableaux de bord et automatisations. */
 export async function publishSensors(env, state, alerts = []) {
   const { plans, today } = state;

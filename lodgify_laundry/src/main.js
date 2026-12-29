@@ -4,15 +4,16 @@
 import { readFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { handleNotificationAction, loadLog, saveHookEvents } from './app.js';
-import { listenActions, republishSensors } from './homeassistant.js';
+import { dailyBackup, openStore, recoveryText } from './backup.js';
+import { listenActions, notifyRecovery, republishSensors } from './homeassistant.js';
 import { loadConfig } from './config.js';
 import { handleHookEvent, markHookSeen } from './brevoHook.js';
 import { calendarServer, ingressServer, startScheduler } from './server.js';
-import { FileStore } from './store.js';
 
 const OPTIONS = process.env.OPTIONS_PATH || '/data/options.json';
 const DATA = process.env.DATA_PATH || '/data/state.json';
 const DEV = process.env.DEV === '1';
+const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 
 let options = {};
 try {
@@ -21,7 +22,10 @@ try {
   console.error(`Options illisibles (${OPTIONS}) :`, err.message);
 }
 
-const store = new FileStore(DATA);
+const { store, backup, recovery } = await openStore(DATA, { version: VERSION });
+console.log(`Lodgify Laundry ${VERSION}`);
+if (backup) console.log(`Copie de sécurité avant mise à jour : ${backup}`);
+if (recovery) console.error(recoveryText(recovery), `(${recovery.error} ; fichier mis de côté : ${recovery.aside})`);
 const env = {
   STATE: store,
   TZ: process.env.TZ || 'Europe/Paris',
@@ -52,11 +56,19 @@ const stopActions = listenActions(env, (action) => handleNotificationAction(env,
   },
   // Home Assistant vient de (re)démarrer : il a oublié les capteurs
   onConnect: async () => {
-    if ((await loadConfig(env)).general.ha.sensors) await republishSensors(env);
+    const config = await loadConfig(env);
+    if (recovery) await notifyRecovery(env, config, { message: recoveryText(recovery), key: recovery.aside }).catch((err) => console.error('Home Assistant :', err.message));
+    if (config.general.ha.sensors) await republishSensors(env);
   },
 });
 if (env.SUPERVISOR_TOKEN) console.log('API Home Assistant disponible : notifications, événements et capteurs actifs');
-const stop = () => { stopScheduler(); stopActions(); };
+// Copie quotidienne des données : peu après le démarrage, puis vérifiée toutes les heures
+const daily = () => {
+  try { dailyBackup(store); } catch (err) { console.error('Copie quotidienne impossible :', err.message); }
+};
+const firstBackup = setTimeout(daily, 60_000);
+const backups = setInterval(daily, 3_600_000);
+const stop = () => { stopScheduler(); stopActions(); clearTimeout(firstBackup); clearInterval(backups); };
 
 for (const sig of ['SIGTERM', 'SIGINT']) {
   process.on(sig, () => {

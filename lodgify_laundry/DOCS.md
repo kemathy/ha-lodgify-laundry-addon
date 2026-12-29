@@ -1118,13 +1118,29 @@ Toutes les données sont dans `/data/state.json`, dans le dossier du module :
 | `ack:<id>` | Alerte acquittée : date, auteur, texte | 90 jours |
 | `adjust:<lieu>` | Ajustements manuels : fusions, ramassages gérés à la main, linge, retour et texte imposés | jusqu'à suppression |
 | `meta:lastRun`, `meta:lastAlerts` | Dernier passage, dernières alertes envoyées | écrasées |
+| `meta:schema` | Version du module qui a ouvert les données en dernier | écrasée |
 
 Les **sauvegardes Home Assistant** incluent ce dossier : restaurer une
 sauvegarde restaure la configuration et le registre. Si le registre des
 annonces est perdu, les ramassages à venir sont simplement réannoncés au
 passage suivant.
 
-Les noms et coordonnées des voyageurs ne sont ni stockés ni envoyés.
+**Copies automatiques** dans `/data/backups`, en plus des sauvegardes Home
+Assistant :
+
+- `state-version-…` : avant la première utilisation d'une nouvelle version
+  (5 gardées) ;
+- `state-jour-…` : une par jour (3 gardées) ;
+- `state-illisible-…` : fichier abîmé, mis de côté et jamais supprimé.
+
+Si le fichier de données est illisible au démarrage, le module reprend la copie
+lisible la plus récente et te prévient par notification. Vérifie alors le stock
+et les ramassages récents : une annonce envoyée après cette copie peut repartir
+une seconde fois.
+
+Le nom des voyageurs est gardé avec les séjours et les lots (environ 13 mois pour
+l'archive des lots), donc aussi dans les copies. Leurs coordonnées (téléphone,
+e-mail) ne sont pas stockées.
 
 ## 19. Sécurité
 
@@ -1151,7 +1167,8 @@ Les noms et coordonnées des voyageurs ne sont ni stockés ni envoyés.
 
 Les nouvelles versions apparaissent dans Home Assistant comme pour les autres
 modules (Paramètres → Mises à jour). La configuration est conservée. Avant une
-mise à jour, Home Assistant propose une sauvegarde du module : accepte-la.
+mise à jour, Home Assistant propose une sauvegarde du module : accepte-la. Le
+module fait aussi sa propre copie (voir [Données et sauvegardes](#18-données-et-sauvegardes)).
 
 ## 21. Dépannage
 
@@ -1176,6 +1193,7 @@ Code source : dossier `lodgify_laundry/` du dépôt.
 | `src/main.js` | Démarrage : options, magasin, serveurs, passage horaire |
 | `src/server.js` | Serveurs HTTP (Ingress et calendrier), minuteur |
 | `src/store.js` | Magasin clé-valeur dans un fichier JSON |
+| `src/backup.js` | Copies de sécurité, reprise d'un fichier illisible, version du schéma |
 | `src/app.js` | Appels Lodgify et Brevo, registre, passage horaire, routage |
 | `src/linen.js` | Dates, jours fériés français, voyageurs, répartition dans les lits |
 | `src/planning.js` | Séjours, regroupement des ramassages, stock, dates de retour, mails |

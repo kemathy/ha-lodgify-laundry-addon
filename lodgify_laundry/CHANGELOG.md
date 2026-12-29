@@ -1,5 +1,16 @@
 # Changelog
 
+## 3.20.0
+
+Préparation de la version 4 : protection des données, sans changement à l'écran.
+
+- **Copie de sécurité avant chaque nouvelle version** : au premier démarrage, les données sont copiées dans `/data/backups` (5 dernières gardées).
+- **Copie quotidienne** des données (3 dernières gardées), incluse dans les sauvegardes Home Assistant.
+- **Fichier de données illisible** : il n'est plus écrasé. Il est mis de côté, la copie lisible la plus récente est reprise, et une notification Home Assistant le signale.
+- Écriture des données confirmée sur le disque avant de remplacer le fichier (coupure de courant) ; si le disque est plein, les données restent en mémoire et l'écriture est retentée.
+- **Home Assistant 2027.12** : prise en charge de `X-Forwarded-Prefix`, qui remplace `X-Ingress-Path`.
+- Retour à la 3.19 possible : aucune donnée existante n'est modifiée. Un test compare stocks, ruptures, dates de retour, lots, coûts et ménages à ceux calculés par la 3.19.
+
 ## 3.19.0
 
 - **Planning : une seule vue, l’agenda en fil.** Frise, Stock et « Autres vues » (Semaine, Liste, Tableau) sont retirées ; leurs anciens liens ouvrent l’agenda, ou l’onglet Linge pour le stock et les lots.
