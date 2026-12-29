@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.1.2
+
+- **iPhone** : la marge sous les onglets est bien retirée dans l'application Home Assistant ; la correction de la 4.1.1 n'y agissait pas.
+
 ## 4.1.1
 
 - **Couleur dominante au choix** : Logement → Apparence, huit couleurs ou la tienne. Les nuances claires et sombres sont ajustées pour rester lisibles.

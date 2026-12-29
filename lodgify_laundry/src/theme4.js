@@ -12,6 +12,8 @@ export const CSS4 = `
 :root{${LIGHT};--sb:env(safe-area-inset-bottom,0px);--ll-dock:var(--ll-card);--ll-font:Figtree,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--ll-radius:18px;--ll-radius-s:14px}
 :root[data-theme=dark]{${DARK}}
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]){${DARK}}}
+/* Dans Home Assistant : fonds par défaut de ses thèmes clair et sombre, si le sien n'est pas lisible */
+:root.in-ha{--sb:0px;--ll-dock:#fafafa}:root.in-ha[data-theme=dark]{--ll-dock:#111}@media (prefers-color-scheme:dark){:root.in-ha:not([data-theme=light]){--ll-dock:#111}}
 body{font-size:15px}h1{font-size:26px;line-height:32px;font-weight:700}h2{font-size:17px;line-height:23px}h1,h2{overflow-wrap:anywhere}
 .btn.primary,button.primary,.brand .logo,.wz-steps li.on span{color:var(--ll-on)}.btn.primary:hover,button.primary:hover{background:var(--ll-accent);filter:brightness(1.08)}
 .btn,button{border-color:var(--ll-line)}.btn.soft,button.soft{background:var(--ll-tint);color:var(--ll-accent-text);border-color:transparent}.btn.big,button.big{min-height:52px;width:100%;font-size:16px}
