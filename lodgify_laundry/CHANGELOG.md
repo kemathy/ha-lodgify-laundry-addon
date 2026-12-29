@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.1.1
+
+- **Couleur dominante au choix** : Logement → Apparence, huit couleurs ou la tienne. Les nuances claires et sombres sont ajustées pour rester lisibles.
+- **iPhone** : la marge vide sous les onglets n'est plus comptée deux fois, et la barre du bas prend la couleur de fond de Home Assistant au lieu de laisser une bande noire.
+
 ## 4.1.0
 
 Les tâches peuvent partir dans **Todoist** (facultatif).

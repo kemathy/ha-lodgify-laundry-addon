@@ -784,6 +784,12 @@ abonnement est encore utilisé.
 
 L'adresse donne accès au calendrier sans connexion : ne la partage pas.
 
+### Apparence
+
+Logement → **Apparence** : couleur dominante de l'interface, parmi huit ou au choix.
+La nuance est ajustée pour rester lisible en clair et en sombre. Les couleurs des
+alertes, du ménage et de la laverie ne changent pas.
+
 ### Réglages
 
 ![Page Réglages](https://raw.githubusercontent.com/kemathy/ha-lodgify-laundry-addon/main/docs/captures/reglages.png)
@@ -1200,6 +1206,7 @@ Toutes les données sont dans `/data/state.json`, dans le dossier du module :
 | `tasks:settings` | Rappels des tâches | permanente |
 | `todoist:settings`, `todoist:catalog`, `todoist:status` | Réglages Todoist, projets découverts, dernière erreur | permanente |
 | `todoist:link:<id>` | Lien entre une tâche et Todoist | 13 mois après la fin |
+| `ui:settings` | Couleur dominante | permanente |
 | `meta:schema` | Version du module qui a ouvert les données en dernier | écrasée |
 
 Les **sauvegardes Home Assistant** incluent ce dossier : restaurer une

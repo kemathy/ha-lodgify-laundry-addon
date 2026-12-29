@@ -54,6 +54,7 @@ import {
 import { clearCalendarCache, createToken, listTokens, revokeToken } from './calendar.js';
 import { cleaningRoute } from './uiCleaning.js';
 import { isOpen, loadCleanDone, nextArrival, tasksFor, dueText, isLate, TYPES } from './tasks.js';
+import { loadAccent } from './accent.js';
 import { tasksRoute } from './uiTasks.js';
 import { hookRoute } from './uiHook.js';
 import { archiveLots, loadArchive, loadNotes, lotStats, saveNote, loadWashes, saveWashes, loadInvoices, saveInvoice, washStats } from './lots.js';
@@ -2232,6 +2233,7 @@ export async function handleUi(request, env, workerCtx, baseCtx) {
 async function handleUiRoute(request, env, _workerCtx, baseCtx) {
   const ctx = { ...baseCtx, docsUrl: env.DOCS_URL || DEFAULT_DOCS_URL };
   ctx.partial = ctx.url.searchParams.get('partial') === '1';
+  ctx.accent = await loadAccent(env);
   const route = `${request.method} ${ctx.url.pathname}`;
   const form = request.method === 'POST' ? await request.formData().catch(() => new FormData()) : null;
   if (form) await clearCalendarCache(env).catch(() => {});
