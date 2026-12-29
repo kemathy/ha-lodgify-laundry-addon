@@ -3,6 +3,7 @@
 
 import { readFileSync } from 'node:fs';
 import { hostname } from 'node:os';
+import { dirname, join } from 'node:path';
 import { handleNotificationAction, loadLog, saveHookEvents } from './app.js';
 import { dailyBackup, openStore, recoveryText } from './backup.js';
 import { listenActions, notifyRecovery, republishSensors } from './homeassistant.js';
@@ -28,6 +29,7 @@ if (backup) console.log(`Copie de sécurité avant mise à jour : ${backup}`);
 if (recovery) console.error(recoveryText(recovery), `(${recovery.error} ; fichier mis de côté : ${recovery.aside})`);
 const env = {
   STATE: store,
+  PHOTOS: join(dirname(DATA), 'photos'),
   TZ: process.env.TZ || 'Europe/Paris',
   LODGIFY_API_KEY: options.lodgify_api_key || '',
   BREVO_API_KEY: options.brevo_api_key || '',

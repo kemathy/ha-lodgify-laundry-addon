@@ -1,5 +1,20 @@
 # Changelog
 
+## 4.0.0
+
+Le module devient **Intendance** : il suit toutes les tâches du logement, en plus du linge et du ménage. Même module, mêmes données ; seul le nom affiché change.
+
+- **Noter un message** : colle ou dicte un SMS, un message vocal ou un appel. Les passages reconnus sont surlignés et deviennent des actions à valider : ménage terminé, linge enlevé ou revenu, lessives du ticket, stock corrigé, réparation, achat. Rien n'est enregistré sans validation.
+- **Tâches** : réparation, achat, entretien, amélioration, administratif, avec date prévue, note, coût et photos.
+- **Échéance « avant la prochaine arrivée »** : elle suit la réservation si sa date change, et passe à l'arrivée suivante si elle est annulée.
+- **Jours sans voyageurs** proposés pour placer une réparation ou une amélioration.
+- **Rupture de stock** : nouvel écran avec la date, la cause et les achats possibles, qui deviennent une tâche.
+- **Ménage terminé** se confirme depuis le fil ou un message.
+- **Rappel quotidien** des tâches par notification Home Assistant (Logement → Rappels des tâches) et capteur `sensor.intendance_taches`.
+- **Nouvelle interface** : cinq onglets (Aujourd'hui, Planning, Tâches, Stock, Logement), une couleur par personne, clair et sombre selon Home Assistant. Les couleurs du thème Home Assistant ne sont plus reprises.
+- **Rien n'est retiré** : le Ménage, les réglages et le journal sont dans l'onglet Logement ; le linge, l'inventaire, l'explorateur, les lots et les statistiques dans Stock.
+- Retour à la 3.x possible : les tâches et messages sont dans des clés à part, ignorées par les versions antérieures.
+
 ## 3.20.0
 
 Préparation de la version 4 : protection des données, sans changement à l'écran.

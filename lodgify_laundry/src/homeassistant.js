@@ -148,7 +148,7 @@ export async function republishSensors(env) {
 }
 
 /** Une seule notification par clé (alerte, retour du jour…), pendant `ttl` secondes. */
-async function once(env, key, ttl = 30 * 86400) {
+export async function once(env, key, ttl = 30 * 86400) {
   const k = DEDUP_PREFIX + key;
   if (await env.STATE.get(k)) return false;
   await env.STATE.put(k, '1', { expirationTtl: ttl });

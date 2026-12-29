@@ -53,6 +53,8 @@ import {
 } from './app.js';
 import { clearCalendarCache, createToken, listTokens, revokeToken } from './calendar.js';
 import { cleaningRoute } from './uiCleaning.js';
+import { isOpen, loadCleanDone, nextArrival, tasksFor, dueText, isLate, TYPES } from './tasks.js';
+import { tasksRoute } from './uiTasks.js';
 import { hookRoute } from './uiHook.js';
 import { archiveLots, loadArchive, loadNotes, lotStats, saveNote, loadWashes, saveWashes, loadInvoices, saveInvoice, washStats } from './lots.js';
 import { normalizeServices } from './config.js';
@@ -333,6 +335,24 @@ function minProjection(state, horizon = 14) {
   return worst;
 }
 
+/** Tâches et ménages terminés, pour le fil et le planning. */
+async function withTasks(env, state) {
+  state.tasks = await tasksFor(env, state).catch((err) => { console.error('Tâches :', err.message); return []; });
+  state.cleanDone = await loadCleanDone(env).catch(() => ({}));
+  return state;
+}
+
+/** Tâches en retard ou à finir avant la prochaine arrivée. */
+function beforeArrival(state) {
+  const next = nextArrival(state);
+  const list = (state.tasks ?? []).filter((t) => isOpen(t) && t.due.date && (isLate(t, state.today) || (next && t.due.date <= next.arrival)))
+    .sort((a, b) => a.due.date.localeCompare(b.due.date));
+  if (!list.length) return { n: 0, html: '' };
+  const n = list.length;
+  const row = (t) => `<div class="bf"><a href="/tache?id=${t.id}"><b>${esc(t.title)}</b><small>${isLate(t, state.today) ? 'En retard · ' : ''}${esc(TYPES[t.type].label)}${t.due.kind === 'date' ? ` · ${esc(dueText(t))}` : ''}</small></a><form method="post" action="/tache/statut"><input type="hidden" name="id" value="${t.id}"><input type="hidden" name="status" value="done"><input type="hidden" name="back" value="/"><button>Terminer</button></form></div>`;
+  return { n, html: `<section class="before"><h2>${n} tâche${n > 1 ? 's' : ''} ${next && list.some((t) => !isLate(t, state.today)) ? `avant l’arrivée du ${esc(formatDay(next.arrival))}` : 'en retard'}</h2>${list.slice(0, 3).map(row).join('')}${n > 3 ? `<a class="more" href="/taches">Voir les ${n - 3} autres</a>` : ''}</section>` };
+}
+
 async function pageState(env, ctx) {
   const [stateOrErr, lastRun, log, acks] = await Promise.all([
     loadState(env).catch((err) => ({ error: err })),
@@ -378,6 +398,8 @@ async function pageState(env, ctx) {
       text: `${e.subject} · ${(e.to || []).join(', ')} · ${dt(e.at, tz)}`, help: 'Vérifie l’adresse ou le numéro, puis renvoie depuis le détail du ramassage.',
       actions: e.messageId ? [{ label: 'Suivi', icon: 'clock', drawer: `/journal/suivi?k=${encodeURIComponent(e.key)}` }] : [{ label: 'Journal', icon: 'list', href: '/journal' }] });
   }
+  await withTasks(env, state);
+  const before = beforeArrival(state);
   const openItems = items.filter((a) => !a.acked);
   state.pendingSet = new Set(plans.flatMap((pl) => classifyChanges(pl, registry).corrections.map((p) => `${pl.site.id}:${p.date}`)));
   state.lotNotes = await loadNotes(env).catch(() => ({}));
@@ -397,7 +419,7 @@ async function pageState(env, ctx) {
   const acked = items.filter((a) => a.acked);
   const hero = urgent.length
     ? `<section class="hero"><div class="hero-l">${icon('alert', 14)}À traiter maintenant${urgent.length > 1 ? ` <span class="mut">· 1 sur ${urgent.length}</span>` : ''}</div><div class="card flat inbox">${inboxItem(urgent[0], tz)}</div></section>`
-    : nextEv
+    : before.n ? '' : nextEv
       ? `<section class="hero"><div class="hero-l">${icon('clock', 14)}Prochaine étape · ${esc(nextEv.when)}</div><div class="card hero-c">
           <div class="row" style="gap:12px;align-items:flex-start;flex-wrap:nowrap"><span class="ag-ico t-${nextEv.ev.tone ?? 'neutral'}">${icon(nextEv.ev.icon, 18)}</span>
           <div class="grow"><b class="hero-t">${esc(nextEv.ev.title)}</b>${nextEv.ev.sub ? `<div class="mut">${esc(nextEv.ev.sub)}</div>` : ''}${nextEv.ev.status ? `<div class="row" style="gap:6px;margin-top:6px">${nextEv.ev.status}</div>` : ''}</div></div>
@@ -429,10 +451,12 @@ async function pageState(env, ctx) {
       <form method="post" action="/actions/run"><button type="submit">${icon('play', 18)}Lancer un passage maintenant</button></form>
       <a href="/sms?retour=%2F">${icon('send', 18)}Envoyer un SMS…</a><a href="/planning">${icon('planning', 18)}Planning</a></div></details>`;
   const low = worst && worst.min < worst.reserve;
+  const nextArr = nextArrival(state);
   const body = `
-  <div class="head"><div><h1>Aujourd’hui</h1><p class="sub row" style="gap:8px">${esc(formatDay(today))} ${status}</p></div>
+  <div class="head"><div><h1>Aujourd’hui</h1><p class="sub row" style="gap:8px">${esc(formatDay(today))} ${status}</p>${nextArr ? `<p class="sub">Prochaine arrivée ${nextArr.arrival === today ? 'aujourd’hui' : nextArr.arrival === tomorrow ? 'demain' : `le ${esc(formatDay(nextArr.arrival))}`}, ${nextArr.setup.guests} pers.</p>` : ''}</div>
     <div class="row">${refreshButton('/', state.lodgifyAt, tz)}${headMenu}</div></div>
   ${notices.map((a) => `<a class="notice" href="${esc(a.actions?.[0]?.href ?? '/planning')}">${icon(a.icon, 16)}<span><b>${esc(a.title)}</b>${a.text ? ` <span class="mut">· ${esc(a.text)}</span>` : ''}</span></a>`).join('')}
+  ${before.html}
   <div id="a-traiter">${hero}
   ${others.length ? `<details class="ag-quiet hero-more"><summary>${icon('arrow', 14)} ${others.length} autre${others.length > 1 ? 's' : ''} à traiter</summary><div class="card flat inbox">${others.map((a) => inboxItem(a, tz)).join('')}</div></details>` : ''}</div>
   <div class="feed" style="margin-top:22px">${dayBlock(today, 'Aujourd’hui')}${dayBlock(tomorrow, 'Demain')}</div>
@@ -442,7 +466,7 @@ async function pageState(env, ctx) {
     <a class="chip t-neutral" href="/stock?vue=lots" title="Linge chez la blanchisserie">${icon('truck', 14)}${atLaundry.length ? `${atLaundry.length} lot${atLaundry.length > 1 ? 's' : ''} à la blanchisserie` : 'aucun lot à la blanchisserie'}</a>
   </div>
   ${acked.length ? `<details class="ag-quiet" style="margin-top:12px"><summary>Alertes ignorées ou reportées (${acked.length})</summary><div class="card flat inbox">${acked.map((a) => inboxItem(a, tz)).join('')}</div></details>` : ''}`;
-  return page(ctx, 'Aujourd’hui', body, { counts: { '/': openItems.filter((a) => a.tone !== 'neutral').length } });
+  return page(ctx, 'Aujourd’hui', body, { counts: { '/': openItems.filter((a) => a.tone !== 'neutral').length, '/taches': before.n } });
 }
 
 // --- Stock -------------------------------------------------------------------------
@@ -581,7 +605,7 @@ async function pageStock(env, ctx) {
       const minDay = days[values.indexOf(min)];
       const neg = days.find((d) => (d.clean[i.key] ?? 0) < 0);
       const tone = neg ? 'bad' : min < s.reserve[i.key] ? 'warn' : 'ok';
-      return { tone, html: `<li class="stk-l"><span class="dot t-${tone}"></span><span><b>${esc(i.label)}</b><br><span class="mut small">${esc(stockPhrase(s.clean[i.key], i.label, s.reserve[i.key]))} au placard · ${s.out[i.key]} sorti${s.out[i.key] > 1 ? 's' : ''}${neg ? ` · <b class="negc">rupture le ${esc(formatDay(neg.date))}</b>` : min < s.reserve[i.key] ? ` · sous la réserve le ${esc(formatDay(minDay.date))}` : ''}</span></span></li>` };
+      return { tone, html: `<li class="stk-l"><span class="dot t-${tone}"></span><span><b>${esc(i.label)}</b><br><span class="mut small">${esc(stockPhrase(s.clean[i.key], i.label, s.reserve[i.key]))} au placard · ${s.out[i.key]} sorti${s.out[i.key] > 1 ? 's' : ''}${neg ? ` · <b class="negc">rupture le ${esc(formatDay(neg.date))}</b>` : min < s.reserve[i.key] ? ` · sous la réserve le ${esc(formatDay(minDay.date))}` : ''}</span></span>${neg ? `<a class="cover" href="/stock/rupture?site=${encodeURIComponent(site.id)}&article=${encodeURIComponent(i.key)}" aria-label="Rupture prévue : ${esc(i.label)}"></a>` : ''}</li>` };
     }) : [];
     const attention = shortRows.filter((r) => r.tone !== 'ok');
     const fine = shortRows.filter((r) => r.tone === 'ok');
@@ -602,7 +626,7 @@ async function pageStock(env, ctx) {
     const hist = all.length ? fold(`Inventaires${config.sites.length > 1 ? ` · ${esc(site.name)}` : ''}`, `${all.length} enregistré${all.length > 1 ? 's' : ''}`, `<ul>${all.map((v) => `<li><b>${esc(dt(v.at, state?.tz ?? 'Europe/Paris'))}</b>${v.by ? ` · ${esc(v.by)}` : ''} · ${v.counted} compté${v.counted > 1 ? 's' : ''}, ${v.diffs} écart${v.diffs > 1 ? 's' : ''}${v.reason ? ` · ${esc(v.reason)}` : ''}${v.lines.some((l) => l.counted !== l.expected) ? `<br><span class="mut small">${v.lines.filter((l) => l.counted !== l.expected).map((l) => `${esc(l.label)} : ${l.expected} → ${l.counted}`).join(' · ')}</span>` : ''}</li>`).join('')}</ul>`) : '';
     return hist + `<div class="ag-ann ${last ? 'mut' : 't-info'}">${icon('check', 14)}<span>${config.sites.length > 1 ? `${esc(site.name)} : ` : ''}${last ? `dernier inventaire le ${esc(dt(last.at, state?.tz ?? 'Europe/Paris'))} (${last.diffs ? `${last.diffs} écart${last.diffs > 1 ? 's' : ''} corrigé${last.diffs > 1 ? 's' : ''}` : 'aucun écart'})` : 'aucun inventaire enregistré'} · <a href="/stock/inventaire?site=${encodeURIComponent(site.id)}">Faire un inventaire</a></span></div>`;
   }).join('');
-  return page(ctx, 'Linge', `<div class="head"><div><h1>Linge</h1><p class="sub">Stock calculé d’après les séjours et les lots ; touche une valeur pour la corriger, ou fais un inventaire.</p></div><a class="btn" href="/stock/inventaire?site=${encodeURIComponent(config.sites[0].id)}">${icon('check', 16)}Inventaire</a></div>${lingeTabs('stock')}${invLine}${stepSheet()}
+  return page(ctx, 'Linge', `<div class="head"><div><h1>Linge</h1><p class="sub">Stock calculé d’après les séjours et les lots ; touche une valeur pour la corriger, ou fais un inventaire.</p></div></div>${lingeTabs('stock')}<div class="two"><a class="btn soft" href="#fx-sx-${config.sites[0].id.replace(/[^a-z0-9_-]/gi, '')}" onclick="var x=document.getElementById(this.hash.slice(1));if(x){x.open=true;x.scrollIntoView();}">${icon('chart', 16)}Dans le temps</a><a class="btn soft" href="/stock/inventaire?site=${encodeURIComponent(config.sites[0].id)}">${icon('check', 16)}Inventaire</a></div>${invLine}${stepSheet()}
     ${state ? '' : '<div class="card t-warn">Lodgify ne répond pas : colonnes calculées indisponibles.</div>'}${body}
     <p class="mut small">Sorti : dans les lits, sale ou à la blanchisserie. Propre : au placard. Dispo : propre moins la réserve. Min. 30 j et projection : stock propre en fin de journée sur les 30 prochains jours (touche une projection pour l’explorer en grand).</p>
     <style>${EXPLORER_CSS}</style><script>${EXPLORER_JS}</script>`);
@@ -1481,7 +1505,7 @@ async function pagePlanning2(env, ctx, state, view) {
   const siteFilter = plans.some((pl) => pl.site.id === q.get('site')) ? q.get('site') : '';
   const shown = { ...state, plans: siteFilter ? plans.filter((pl) => pl.site.id === siteFilter) : plans };
   shown.stockAlerts = stockAlertsOf(shown, offset + span);
-  const flux = ['tout', 'linge', 'menage'].includes(q.get('flux')) ? q.get('flux') : 'tout';
+  const flux = ['tout', 'linge', 'menage', 'taches'].includes(q.get('flux')) ? q.get('flux') : 'tout';
   const stays = q.get('sejours') !== '0';
   const sms = q.get('sms') !== '0';
   const link = (extra) => {
@@ -1492,7 +1516,7 @@ async function pagePlanning2(env, ctx, state, view) {
   const head = `<div class="head"><div><h1>Planning</h1><p class="sub">Données Lodgify de ${esc(dt(state.lodgifyAt, state.tz))}</p></div>${refreshButton('/planning', state.lodgifyAt, state.tz)}</div>`;
 
   const back = link({});
-  const chips = [['tout', 'Tout'], ['linge', 'Linge'], ['menage', 'Ménage']].map(([k, l]) => `<a href="${link({ flux: k })}" class="filter${flux === k ? ' on' : ''}" aria-pressed="${flux === k}">${esc(l)}</a>`).join('');
+  const chips = [['tout', 'Tout'], ['linge', 'Linge'], ['menage', 'Ménage'], ['taches', 'Tâches']].map(([k, l]) => `<a href="${link({ flux: k })}" class="filter${flux === k ? ' on' : ''}" aria-pressed="${flux === k}">${esc(l)}</a>`).join('');
   const opts = `<details class="menu"><summary class="btn small ghost" aria-label="Options d’affichage">${icon('sliders', 16)}</summary><div class="menu-pop" role="menu"><div class="menu-head"><b>Afficher</b></div>
     <a href="${link({ sejours: stays ? '0' : '' })}">${icon(stays ? 'check' : 'home', 18)}Départs et arrivées</a>
     <a href="${link({ sms: sms ? '0' : '' })}">${icon(sms ? 'check' : 'send', 18)}SMS manuels</a>
@@ -1505,7 +1529,7 @@ async function pagePlanning2(env, ctx, state, view) {
   const nav = `<div class="seg">${[[link({ debut: String(prevOffset) }), icon('arrow', 16).replace('<svg', '<svg style="transform:rotate(180deg)"'), 'ArrowLeft'], [link({ debut: '0' }), 'Aujourd’hui', 't'], [link({ debut: String(nextOffset) }), icon('arrow', 16), 'ArrowRight']].map(([h, l, k]) => `<a href="${h}" data-key="${k}">${l}</a>`).join('')}</div>`;
   const days = [];
   const stockCache = new Map();
-  const stockOf = (d) => (flux === 'menage' ? '' : dayStockHtml(shown, d, stockCache));
+  const stockOf = (d) => (flux === 'menage' || flux === 'taches' ? '' : dayStockHtml(shown, d, stockCache));
   let quiet = [];
   const flushQuiet = () => {
     if (!quiet.length) return;
@@ -1584,6 +1608,7 @@ async function pageTimeline(env, ctx) {
   const state = await loadState(env).catch((err) => ({ error: err }));
   if (state.error) return page(ctx, 'Planning', `<div class="head"><h1>Planning</h1>${refreshButton('/planning')}</div><div class="card t-bad">${esc(lodgifyErrorText(state.error.message))}</div>`);
   await withCleaning(env, state);
+  await withTasks(env, state);
   if (!state.plans.length) return page(ctx, 'Planning', '<div class="head"><h1>Planning</h1></div><div class="card mut">Aucun lieu configuré.</div>');
   return pagePlanning2(env, ctx, state, 'agenda');
 }
@@ -2218,6 +2243,8 @@ async function handleUiRoute(request, env, _workerCtx, baseCtx) {
     const res = await cleaningRoute(env, ctx, route, form);
     if (res) return res;
   }
+  const tk = await tasksRoute(env, ctx, route, form);
+  if (tk) return tk;
   if (ctx.url.pathname === '/configuration/suivi-sms') {
     const res = await hookRoute(env, ctx, route, form);
     if (res) return res;

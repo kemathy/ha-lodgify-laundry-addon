@@ -2,12 +2,12 @@
 // gabarit de page (onglets, panneau latéral, palette de commandes), statuts.
 //
 // L'interface s'affiche dans Home Assistant (Ingress, iframe de même origine).
-// Le thème de Home Assistant ne traverse pas l'iframe : un petit script lit
-// les variables CSS du document parent (liste blanche) et les recopie dans
-// nos jetons --ll-*. Sans accès au parent (accès direct, erreur), les valeurs
-// par défaut claires et sombres s'appliquent.
+// Le thème de Home Assistant ne traverse pas l'iframe : un petit script lit la couleur
+// de fond du document parent pour choisir le mode clair ou sombre. Sans accès au parent,
+// la préférence de l'appareil s'applique. Les couleurs sont celles de theme4.js.
 
 import { esc, formatDay } from './linen.js';
+import { CSS4, JS4 } from './theme4.js';
 
 // --- Icônes (SVG en ligne, trait 2 px, 24 × 24) --------------------------------------------
 
@@ -49,6 +49,8 @@ const PATHS = {
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   key: '<circle cx="7.5" cy="15.5" r="3.5"/><path d="M10 13l9-9"/><path d="M16 7l2 2"/><path d="M14 9l2 2"/>',
   broom: '<path d="M14 3l7 7"/><path d="M18 7l-7.5 7.5"/><path d="M10.5 14.5c-2 0-4.5 1-6.5 6.5 5.5-2 6.5-4.5 6.5-6.5z"/><path d="M7 17.5l-1.5-1.5"/>',
+  camera: '<path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/>',
+  tasks: '<path d="M4 6l1.5 1.5L8 5M4 12l1.5 1.5L8 11M4 18l1.5 1.5L8 17"/><path d="M12 6h8M12 12h8M12 18h8"/>',
   pause: '<path d="M8 5v14M16 5v14"/>',
 };
 
@@ -325,14 +327,9 @@ footer{max-width:1180px;margin:0 auto;padding:0 16px 30px;color:var(--ll-muted);
 // --- Scripts (amélioration progressive : tout fonctionne aussi sans) ----------------------
 
 const BRIDGE = `(function(){
-var MAP={'--ll-bg':['--primary-background-color'],'--ll-card':['--ha-card-background','--card-background-color'],'--ll-raised':['--card-background-color'],
-'--ll-text':['--primary-text-color'],'--ll-muted':['--secondary-text-color'],'--ll-line':['--divider-color'],'--ll-accent':['--primary-color'],
-'--ll-font':['--ha-font-family-body','--paper-font-body1_-_font-family']};
 function lum(c){var m=c.match(/\\d+(\\.\\d+)?/g);if(!m||m.length<3)return null;return (0.299*m[0]+0.587*m[1]+0.114*m[2])/255;}
 function sync(){try{var p=window.parent;if(!p||p===window)return;var src=p.document.querySelector('home-assistant')||p.document.documentElement;
-var cs=p.getComputedStyle(src),root=document.documentElement,k,i,v;
-for(k in MAP){for(i=0;i<MAP[k].length;i++){v=cs.getPropertyValue(MAP[k][i]).trim();if(v){root.style.setProperty(k,v);break;}}}
-var bg=getComputedStyle(root).getPropertyValue('--ll-bg').trim();var probe=document.createElement('i');probe.style.color=bg;document.body.appendChild(probe);
+var root=document.documentElement,bg=p.getComputedStyle(src).getPropertyValue('--primary-background-color').trim();if(!bg)return;var probe=document.createElement('i');probe.style.color=bg;document.body.appendChild(probe);
 var l=lum(getComputedStyle(probe).color);probe.remove();if(l!==null)root.setAttribute('data-theme',l<0.45?'dark':'light');}catch(e){}}
 document.addEventListener('DOMContentLoaded',sync);document.addEventListener('visibilitychange',function(){if(!document.hidden)sync();});setInterval(sync,30000);
 })();`;
@@ -415,9 +412,9 @@ document.querySelectorAll('.sms-tpl').forEach(function(box){
 export const NAV = [
   { href: '/', label: 'Aujourd’hui', icon: 'today', key: '1' },
   { href: '/planning', label: 'Planning', icon: 'planning', key: '2' },
-  { href: '/stock', label: 'Linge', icon: 'stock', key: '3' },
-  { href: '/menage', label: 'Ménage', icon: 'broom', key: '4' },
-  { href: '/configuration', label: 'Configuration', icon: 'settings', key: '5' },
+  { href: '/taches', label: 'Tâches', icon: 'tasks', key: '3' },
+  { href: '/stock', label: 'Stock', icon: 'stock', key: '4' },
+  { href: '/logement', label: 'Logement', icon: 'home', key: '5' },
 ];
 
 export const CONFIG_NAV = [
@@ -433,6 +430,10 @@ export const CONFIG_NAV = [
 ];
 
 const PALETTE_ACTIONS = [
+  { href: '/noter', label: 'Noter un message', icon: 'pencil', kbd: 'n' },
+  { href: '/tache/nouvelle', label: 'Ajouter une tâche', icon: 'plus' },
+  { href: '/menage', label: 'Ménage : rotations', icon: 'broom' },
+  { href: '/configuration', label: 'Configuration', icon: 'settings' },
   { href: '/actions/actualiser', label: 'Actualiser les données Lodgify', icon: 'refresh', post: true, kbd: 'r' },
   { href: '/actions/run', label: 'Lancer un passage maintenant', icon: 'play', post: true },
   { href: '/sms', label: 'Envoyer un SMS (ménage, blanchisserie, libre)', icon: 'send' },
@@ -453,7 +454,7 @@ function palette() {
     ? `<form method="post" action="${e.href}" style="margin:0"><button type="submit">${icon(e.icon)}${esc(e.label)}</button></form>`
     : `<a href="${e.href}">${icon(e.icon)}${esc(e.label)}${e.kbd ? `<kbd>${e.kbd}</kbd>` : ''}</a>`}</li>`).join('')}</ul></div></div>
   <div class="overlay" id="keys" role="dialog" aria-label="Raccourcis clavier"><div class="keys"><h3 style="margin-bottom:8px">Raccourcis</h3>
-    <div>Palette de commandes<kbd>/</kbd></div><div>Aujourd’hui, Planning, Stock, Configuration<kbd>1 – 4</kbd></div>
+    <div>Palette de commandes<kbd>/</kbd></div><div>Aujourd’hui, Planning, Tâches, Stock, Logement<kbd>1 – 5</kbd></div><div>Noter un message<kbd>n</kbd></div>
     <div>Planning : période précédente / suivante<kbd>← →</kbd></div><div>Planning : revenir à aujourd’hui<kbd>t</kbd></div><div>Actualiser les données Lodgify<kbd>r</kbd></div>
     <div>Fermer le panneau<kbd>Échap</kbd></div><div>Cette aide<kbd>?</kbd></div></div></div>`;
 }
@@ -462,12 +463,14 @@ function palette() {
  * Page complète, ou fragment seul quand le panneau latéral la demande (?partial=1).
  * @param opts { counts: { '/': n }, section }
  */
-export function layout(ctx, title, body, { counts = {} } = {}) {
+export function layout(ctx, title, body, { counts = {}, bar = true } = {}) {
   const headers = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'x-robots-tag': 'noindex' };
   if (ctx.partial) return new Response(body, { headers });
   const path = ctx.url.pathname;
   const inConfig = CONFIG_NAV.some((c) => path.startsWith(c.href)) || path === '/configuration';
-  const active = (n) => (n.href === '/' ? path === '/' : n.href === '/configuration' ? inConfig : path.startsWith(n.href));
+  const active = (n) => (n.href === '/' ? path === '/'
+    : n.href === '/logement' ? inConfig || /^\/(logement|menage|messages|sms)(\/|$)/.test(path)
+      : n.href === '/taches' ? /^\/taches?(\/|$)/.test(path) : path.startsWith(n.href));
   const tabs = NAV.map((n) => `<a href="${n.href}" class="${active(n) ? 'on' : ''}" data-key="${n.key}"${active(n) ? ' aria-current="page"' : ''}>${icon(n.icon, 20)}<span>${esc(n.label)}</span>${counts[n.href] ? `<b class="count">${counts[n.href]}</b>` : ''}</a>`).join('');
   const MENAGE = [['/menage', 'Rotations'], ['/menage/intervenants', 'Intervenants'], ['/menage/absences', 'Indisponibilités']];
   const sub = inConfig && path !== '/configuration'
@@ -478,15 +481,15 @@ export function layout(ctx, title, body, { counts = {} } = {}) {
   const toast = flash ? `<div class="toast" role="status">${icon('check')}${esc(flash)}</div>` : err ? `<div class="toast t-bad" role="alert">${icon('alert')}${esc(err)}</div>` : '';
   return new Response(`<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex">
-<title>${esc(title)} – Blanchisserie</title><style>${CSS}</style><script>${BRIDGE}</script></head><body>
-<header class="top"><div class="in"><a class="brand" href="/">${'<span class="logo">'}${icon('shirt', 18)}</span><span>Blanchisserie</span></a>
+<title>${esc(title)} – Intendance</title><style>${CSS}${CSS4}</style><script>${BRIDGE}</script></head><body${bar ? '' : ' class="nobar"'}>
+<header class="top"><div class="in"><a class="brand" href="/">${'<span class="logo">'}${icon('home', 18)}</span><span>Intendance</span></a>
 <nav class="tabs" aria-label="Navigation principale">${tabs}</nav>
-<div class="topact"><button class="iconbtn only-desktop" type="button" onclick="document.getElementById('palette').classList.add('on');document.querySelector('#palette input').focus()" title="Palette de commandes (/)" aria-label="Palette de commandes">${icon('search', 20)}</button>
+<div class="topact">${bar ? `<a class="capture" href="/noter" data-key="n">Noter un message<i>${icon('plus', 16)}</i></a>` : ''}<button class="iconbtn only-desktop" type="button" onclick="document.getElementById('palette').classList.add('on');document.querySelector('#palette input').focus()" title="Palette de commandes (/)" aria-label="Palette de commandes">${icon('search', 20)}</button>
 <a class="iconbtn" href="${esc(ctx.docsUrl)}" target="_blank" rel="noopener noreferrer" title="Aide" aria-label="Aide">${icon('help', 20)}</a></div></div></header>
-${sub}<main id="main">${body}</main>
+${sub}<main id="main">${body}</main>${bar ? `<div class="capbar"><a class="capture" href="/noter">Colle ou dicte un message<i>${icon('plus', 20)}</i></a></div>` : ''}
 <footer>Connecté : ${esc(ctx.user)} · <a href="${esc(ctx.docsUrl)}" target="_blank" rel="noopener noreferrer">Documentation</a> · <a href="#" onclick="document.getElementById('keys').classList.add('on');return false">Raccourcis</a></footer>
 <div class="scrim" data-close></div><aside class="drawer" id="drawer" aria-hidden="true" aria-label="Détail"><div class="dh"><b class="grow">Détail</b><button class="iconbtn" type="button" data-close aria-label="Fermer">${icon('close', 20)}</button></div><div class="db" id="drawer-body"></div></aside>
-${palette()}${toast}<script>${APP}</script></body></html>`, { headers });
+${palette()}${toast}<script>${APP}</script><script>${JS4}</script></body></html>`, { headers });
 }
 
 export function sparkSvg(values, { reserve = null, cls = 'spark', w = 120, h = 28 } = {}) {
