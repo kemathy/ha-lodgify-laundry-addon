@@ -4,6 +4,7 @@
 // une action principale visible par ligne (le reste dans « ⋯ »).
 
 import { addDays, closureOn, esc, formatDay } from './linen.js';
+import { TYPES, dueText, isLate, tasksOn } from './tasks.js';
 import { chip, icon, pickupState } from './uikit.js';
 
 const minutes = (t) => { const m = String(t ?? '').match(/^(\d{1,2})h(\d{2})?$/); return m ? Number(m[1]) * 60 + Number(m[2] ?? 0) : null; };
@@ -79,27 +80,31 @@ export function alertsFold(list) {
   return `<details class="ag-al"><summary>${icon('alert', 14)}<span>${n} alerte${n > 1 ? 's' : ''}</span><em>Voir</em><svg class="fold-c" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary><ul>${list.map((w) => `<li>${esc(w.charAt(0).toUpperCase() + w.slice(1))}</li>`).join('')}</ul></details>`;
 }
 
+/** Couleur de la personne concernée, sauf quand la ligne signale un problème. */
+const WHO_OF = { broom: 'menage', truck: 'laverie', undo: 'laverie' };
+export const who = (ev) => (ev.tone === 'bad' || ev.tone === 'warn' ? '' : ev.who ? ` w-${ev.who}` : WHO_OF[ev.icon] ? ` w-${WHO_OF[ev.icon]}` : '');
+
 /** Une ligne d'agenda. */
 function row(ev) {
   const main = ev.href ? `<a class="ag-main" href="${ev.href}"${ev.drawer ? ' data-drawer' : ''}>` : '<div class="ag-main">';
   return `<div class="ag-row${ev.past ? ' past' : ''}${ev.tone === 'bad' ? ' bad' : ''}">
     <span class="ag-time">${esc(ev.time ?? '')}</span>
-    <span class="ag-ico t-${ev.tone ?? 'neutral'}">${icon(ev.icon, 18)}</span>
+    <span class="ag-ico t-${ev.tone ?? 'neutral'}${who(ev)}">${icon(ev.icon, 18)}</span>
     ${main}<b>${esc(ev.title)}</b>${ev.sub ? `<small>${esc(ev.sub)}</small>` : ''}${ev.status ?? ''}${ev.href ? '</a>' : '</div>'}
     <div class="ag-acts">${primary(ev.primary)}${menu(ev.title, ev.more ?? [])}</div>${alertsFold(ev.alerts)}</div>`;
 }
 
 /**
  * Événements d'un jour, triés (heure, puis événements sans heure).
- * @param flux 'tout' | 'linge' | 'menage'
+ * @param flux 'tout' | 'linge' | 'menage' | 'taches'
  */
 export function dayEvents(state, date, { flux = 'tout', stays = true, sms = true, back = '/' } = {}) {
   const { today, plans, config } = state;
   const multi = plans.length > 1;
   const times = (sid) => config.cleaning?.sites?.[sid] ?? { departTime: '11h', arriveTime: '16h' };
   const out = [];
-  const linge = flux !== 'menage';
-  const menage = flux !== 'linge';
+  const linge = flux === 'tout' || flux === 'linge';
+  const menage = flux === 'tout' || flux === 'menage';
   const nowMin = date === today ? (() => { const [h, m] = new Intl.DateTimeFormat('en-GB', { timeZone: state.tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date()).split(':').map(Number); return h * 60 + m; })() : null;
   for (const plan of plans) {
     const sid = plan.site.id;
@@ -124,7 +129,8 @@ export function dayEvents(state, date, { flux = 'tout', stays = true, sms = true
       for (const r of (state.cleaningRots ?? []).filter((x) => x.siteId === sid && x.date === date)) {
         const sms = r.sms ?? {};
         const smsBad = sms.tone === 'bad';
-        const status = !r.covered ? chip('bad', 'alert', 'Sans intervenant', '', 'personne')
+        const done = state.cleanDone?.[r.key];
+        const status = done ? chip('ok', 'check', 'Terminé', '', 'terminé') : !r.covered ? chip('bad', 'alert', 'Sans intervenant', '', 'personne')
           : smsBad ? chip('bad', 'alert', `SMS ${sms.label}`, '', sms.short)
             : r.warning ? chip('warn', 'alert', r.warning, '', 'indispo')
               : sms.short === 'délivré' ? chip('ok', 'check', 'SMS délivré', '', 'SMS ✓')
@@ -135,13 +141,17 @@ export function dayEvents(state, date, { flux = 'tout', stays = true, sms = true
           { label: 'SMS exceptionnel…', icon: 'send', href: `/sms?${new URLSearchParams({ etape: '2', sujet: `m:${r.key}`, retour: back })}` },
         ];
         let prim = null;
-        if (!r.covered) prim = { label: 'Assigner', icon: 'broom', href: '/menage' };
+        const doneForm = { post: '/noter/menage', fields: [['key', r.key], ['back', back.startsWith('/planning') ? '/planning' : '/']] };
+        if (done) more.unshift({ label: 'Annuler « terminé »', icon: 'undo', ...doneForm, fields: [...doneForm.fields, ['undo', '1']] });
+        else if (date <= today && r.covered) more.unshift({ label: 'Ménage terminé', icon: 'check', ...doneForm });
+        if (done) prim = null;
+        else if (!r.covered) prim = { label: 'Assigner', icon: 'broom', href: '/menage' };
         else if (config.cleaning.mode !== 'off' && (smsBad || (date === today && sms.short !== 'envoyé' && sms.short !== 'délivré'))) {
           prim = { label: smsBad ? 'Renvoyer le SMS' : 'Envoyer le SMS', icon: 'send', post: `/menage/renvoyer?date=${date}&staff=${enc(r.staffId)}&back=${enc(back)}` };
         } else if (r.staffId && config.cleaning.mode !== 'off' && sms.short === 'prévu') more.unshift({ label: 'Envoyer le rappel maintenant', icon: 'send', post: `/menage/renvoyer?date=${date}&staff=${enc(r.staffId)}&back=${enc(back)}` });
         else if (r.staffId && config.cleaning.mode !== 'off') more.unshift({ label: 'Renvoyer le rappel', icon: 'send', post: `/menage/renvoyer?date=${date}&staff=${enc(r.staffId)}&back=${enc(back)}` });
         out.push({
-          sort: minutes(r.departTime), time: r.departTime, icon: FLOW.broom, tone: !r.covered || smsBad ? 'bad' : 'ok',
+          sort: minutes(r.departTime), time: r.departTime, icon: FLOW.broom, tone: !done && (!r.covered || smsBad) ? 'bad' : 'ok',
           title: `Ménage · ${r.label}${r.covered ? ` · ${first(r.staffName)}` : ''}`,
           sub: `${r.dateForced || r.timeForced ? `prévu initialement le ${formatDay(r.originalDate ?? r.date)}${r.timeForced ? ` à ${r.originalTime}` : ''} · ` : ''}${r.next ? (r.next.sameDay ? `arrivée ${r.next.arriveTime} · ${r.next.guests} pers.` : `arrivée suivante ${formatDay(r.next.arrival)}`) : 'pas d’arrivée prévue'}${multi && r.siteName !== r.label ? ` · ${r.siteName}` : ''}`,
           status, href: '/menage', primary: prim, more,
@@ -227,6 +237,16 @@ export function dayEvents(state, date, { flux = 'tout', stays = true, sms = true
       for (const m of (state.manualSms ?? []).filter((x) => x.siteId === sid && x.date === date)) {
         out.push({ sort: 9002, icon: FLOW.sms, tone: 'info', title: `SMS manuel → ${m.toName}`, sub: m.subject, href: `/journal/suivi?k=${enc(m.logKey)}`, drawer: true });
       }
+    }
+  }
+  // Tâches : au jour prévu, sinon à l'échéance ; en retard, aujourd'hui
+  if (flux === 'tout' || flux === 'taches') {
+    const shown = new Set(plans.map((pl) => pl.site.id));
+    for (const t of tasksOn(state.tasks ?? [], date, today).filter((x) => !x.siteId || shown.has(x.siteId))) {
+      const late = isLate(t, today);
+      out.push({ sort: 9004, icon: TYPES[t.type].icon, who: 'moi', tone: late ? 'bad' : 'neutral', title: t.title,
+        sub: [TYPES[t.type].label, dueText(t)].filter(Boolean).join(' · '), status: late ? chip('bad', 'clock', 'En retard', '', 'en retard') : t.status === 'blocked' ? chip('warn', 'pause', 'Bloquée') : '',
+        href: `/tache?id=${t.id}`, primary: date <= today ? { label: 'Terminer', icon: 'check', post: '/tache/statut', fields: [['id', t.id], ['status', 'done'], ['back', back.startsWith('/planning') ? '/planning' : '/']] } : null });
     }
   }
   // Alertes de stock (jours de franchissement du seuil seulement)

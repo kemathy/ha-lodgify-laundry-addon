@@ -1,7 +1,7 @@
-# Lodgify Laundry — module complémentaire Home Assistant
+# Intendance (Lodgify) — module complémentaire Home Assistant
 
-Prévient automatiquement la blanchisserie à chaque départ de voyageurs
-enregistré dans [Lodgify](https://www.lodgify.com) :
+Suit le linge, la blanchisserie, le ménage, le stock et les tâches d'un
+logement géré dans [Lodgify](https://www.lodgify.com) :
 
 - **regroupe** les départs proches en un seul ramassage, sans laisser le linge
   sale attendre plus de quelques jours ;
@@ -11,8 +11,12 @@ enregistré dans [Lodgify](https://www.lodgify.com) :
 - envoie **correctifs** et **annulations** quand une réservation change ;
 - gère **plusieurs logements**, regroupés en lieux (une adresse = un stock,
   une blanchisserie) ;
-- s'utilise depuis une **interface web** intégrée à Home Assistant, aux
-  couleurs de ton thème : « À faire » du jour, planning des séjours et des
+- transforme un **message reçu** (SMS, vocal, appel), collé ou dicté, en actions
+  à valider ;
+- suit les **tâches** : réparations, achats, entretien, améliorations, avec une
+  échéance calée sur la prochaine arrivée ;
+- s'utilise depuis une **interface web** intégrée à Home Assistant, claire ou
+  sombre : « À faire » du jour, planning des séjours et des
   passages avec stock projeté, panneau de détail d'un ramassage, stock,
   configuration ;
 - publie un **calendrier** pour l'intégration « Calendrier distant » ;
@@ -25,6 +29,10 @@ enregistré dans [Lodgify](https://www.lodgify.com) :
 
 ![Aujourd'hui](docs/captures/etat.png)
 
+| Noter un message | Tâches | Rupture de stock |
+|---|---|---|
+| ![Noter un message](docs/captures/noter-mobile.png) | ![Tâches](docs/captures/taches-mobile.png) | ![Rupture](docs/captures/rupture-mobile.png) |
+
 | Panneau d'un ramassage | Planning (thème sombre) |
 |---|---|
 | ![Panneau](docs/captures/etat-panneau.png) | ![Planning](docs/captures/planning-sombre.png) |
@@ -35,7 +43,7 @@ enregistré dans [Lodgify](https://www.lodgify.com) :
 
 Ou : Paramètres → Modules complémentaires → Boutique → ⋮ → Dépôts →
 `https://github.com/kemathy/ha-lodgify-laundry-addon`, puis installer
-**Lodgify Laundry**.
+**Intendance (Lodgify)**.
 
 Nécessite Home Assistant OS (ou Supervised), sur aarch64 ou amd64.
 

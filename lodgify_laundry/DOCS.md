@@ -21,6 +21,7 @@ calendrier.
 4. [Aujourd'hui](#4-aujourdhui)
 5. [Le panneau d'un ramassage](#5-le-panneau-dun-ramassage)
 6. [Planning](#6-planning)
+6 bis. [Messages et tâches](#6-bis-messages-et-tâches)
 7. [Stock](#7-stock)
 7 bis. [Ménage](#7-bis-ménage)
 8. [Configuration](#8-configuration)
@@ -56,31 +57,35 @@ Quelques mots utilisés partout :
 
 ## 2. Ouvrir l'interface et s'y déplacer
 
-Dans Home Assistant, clique sur **Blanchisserie** dans le menu latéral (ou
-Paramètres → Modules complémentaires → Lodgify Laundry → **Ouvrir l'interface
+Dans Home Assistant, clique sur **Intendance** dans le menu latéral (ou
+Paramètres → Modules complémentaires → Intendance (Lodgify) → **Ouvrir l'interface
 web**). Elle s'ouvre aussi depuis l'application Home Assistant, chez toi comme
 à distance, avec ta connexion Home Assistant habituelle : pas de mot de passe
 supplémentaire. Ton nom Home Assistant apparaît dans le Journal à côté de
 chaque modification.
 
-L'interface reprend les couleurs de ton thème Home Assistant, en clair comme en
-sombre.
+L'interface suit le mode clair ou sombre de Home Assistant. Une couleur par
+personne : vert pour le ménage, bleu pour la blanchisserie, orange pour toi.
 
-**Quatre onglets** (en haut sur ordinateur, en bas sur téléphone) :
+**Cinq onglets** (en haut sur ordinateur, en bas sur téléphone) :
 
 | Onglet | Pour |
 |---|---|
 | **Aujourd'hui** | ce qu'il faut faire maintenant et les prochains ramassages. Le compteur indique le nombre de points à traiter. |
 | **Planning** | l’agenda en fil : séjours, ménages, ramassages et retours, jour par jour. |
-| **Stock** | le stock de linge, sa projection et la saisie des quantités. |
-| **Configuration** | lieux et blanchisseries, logements, articles, règles de calcul, calendriers, réglages, journal. |
+| **Tâches** | réparations, achats, entretien, améliorations, administratif. |
+| **Stock** | le stock de linge, sa projection, l'inventaire, les lots et les statistiques. |
+| **Logement** | ménage, coûts, messages notés, journal, et tous les réglages. |
+
+La barre **Colle ou dicte un message** est présente sur chaque onglet (bouton
+**Noter un message** en haut sur ordinateur, touche <kbd>n</kbd>).
 
 Un ramassage s'ouvre dans un **panneau latéral**, par-dessus la page (en plein
 écran sur téléphone) : la liste ou le planning restent visibles derrière.
 
 **Clavier** (ordinateur) : <kbd>/</kbd> ou <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>K</kbd>
 ouvre la palette de commandes (aller à une page, lancer un passage) ;
-<kbd>1</kbd> à <kbd>4</kbd> changent d'onglet ; dans le Planning, <kbd>←</kbd>
+<kbd>1</kbd> à <kbd>5</kbd> changent d'onglet ; dans le Planning, <kbd>←</kbd>
 <kbd>→</kbd> changent de période et <kbd>t</kbd> revient à aujourd'hui ;
 <kbd>Échap</kbd> ferme le panneau ; <kbd>?</kbd> affiche l'aide-mémoire.
 
@@ -310,9 +315,57 @@ retirées ; leurs liens ouvrent l'agenda, ou Linge pour le stock et les lots.
 Hypothèse de la projection : chaque lot revient à sa date limite, sinon à la
 fin du délai convenu avec la blanchisserie, sinon 7 jours après le ramassage.
 
+## 6 bis. Messages et tâches
+
+### Noter un message
+
+L'intervenant et la blanchisserie n'ont pas accès à l'application : tu y notes ce
+qu'ils te disent par SMS, message vocal ou téléphone.
+
+1. Touche **Colle ou dicte un message**, puis choisis de qui il vient.
+2. Colle le texte, ou touche le micro du clavier pour dicter.
+3. **Trouver les actions** : les passages reconnus sont surlignés, avec une action
+   proposée pour chacun. Décoche, corrige ou ajoute une tâche.
+4. **Enregistrer**. Le message est gardé avec ses actions (Logement → Messages notés).
+
+| Exemple | Action proposée |
+|---|---|
+| « C'est fini » (ménage) | ménage terminé, sur le dernier départ |
+| « Linge récupéré » (blanchisserie) | enlèvement confirmé, à la date du message (« hier » est compris) |
+| « Linge déposé » (blanchisserie) | retour du plus ancien lot attendu |
+| « 2 machines de 23 kg » | lessives du dernier lot sans saisie (tarifs du lieu nécessaires) |
+| « Il reste 3 torchons » | stock propre corrigé, si l'article est suivi |
+| « Plus de papier toilette », « il manque des éponges » | achat |
+| « L'évier est bouché » | réparation |
+
+La lecture se fait par mots-clés, dans le module, sans service externe. Elle peut
+se tromper : c'est pour cela que tu valides.
+
+### Tâches
+
+Une tâche a un type, une date prévue, une échéance, une note, un coût et jusqu'à
+8 photos. L'échéance **Avant la prochaine arrivée** est attachée à une
+réservation : elle suit sa date, passe à l'arrivée suivante si elle est annulée,
+et reste « en retard » une fois l'arrivée passée.
+
+La carte verte d'**Aujourd'hui** montre les tâches en retard ou à finir avant la
+prochaine arrivée. Le **Planning** les affiche au jour prévu, sinon à l'échéance
+(filtre « Tâches »). La page d'une tâche propose les **jours sans voyageurs**.
+
+Un rappel quotidien par notification Home Assistant se règle dans Logement →
+Rappels des tâches. Le capteur `sensor.intendance_taches` compte les tâches à faire.
+
+Les photos sont réduites par le navigateur, sans position GPS ni autres
+métadonnées, et supprimées après 6 mois (sauf celles des tâches en cours).
+
+### Rupture de stock
+
+Dans **Stock**, touche un article en rupture : date, cause, stock propre autour de
+cette date, et effet de chaque achat possible. **Créer l'achat** l'ajoute aux tâches.
+
 ## 7. Linge (stock, lots, statistiques)
 
-L'onglet **Linge** a trois volets : **Stock**, **Lots** et **Statistiques**.
+L'onglet **Stock** a trois volets : **Stock**, **Lots** et **Statistiques**.
 
 **Lots** : les lots **à la blanchisserie** (enlevés, retour attendu), **à
 enlever** (prochains ramassages) et **revenus** (60 derniers jours). Pour
@@ -421,7 +474,7 @@ avec un **motif** (visible dans le Journal).
 
 ## 7 bis. Ménage
 
-L'onglet **Ménage** gère qui fait le ménage à chaque départ de voyageurs, les
+La page **Ménage** (onglet Logement) gère qui fait le ménage à chaque départ de voyageurs, les
 absences, et envoie à l'intervenant un **SMS de rappel la veille** (Lodgify
 prévient quand une tâche est assignée, mais ne rappelle pas la veille). Les
 tâches Lodgify restent la référence pour le reste (photos de fin de ménage).
@@ -1118,12 +1171,18 @@ Toutes les données sont dans `/data/state.json`, dans le dossier du module :
 | `ack:<id>` | Alerte acquittée : date, auteur, texte | 90 jours |
 | `adjust:<lieu>` | Ajustements manuels : fusions, ramassages gérés à la main, linge, retour et texte imposés | jusqu'à suppression |
 | `meta:lastRun`, `meta:lastAlerts` | Dernier passage, dernières alertes envoyées | écrasées |
+| `task:<id>` | Tâche ; une tâche close est gardée 13 mois | permanente tant qu'elle est ouverte |
+| `message:<id>` | Message noté et ses actions | 13 mois |
+| `menagefait:<clé>` | Ménage signalé terminé | 13 mois |
+| `tasks:settings` | Rappels des tâches | permanente |
 | `meta:schema` | Version du module qui a ouvert les données en dernier | écrasée |
 
 Les **sauvegardes Home Assistant** incluent ce dossier : restaurer une
 sauvegarde restaure la configuration et le registre. Si le registre des
 annonces est perdu, les ramassages à venir sont simplement réannoncés au
 passage suivant.
+
+Les photos des tâches sont dans `/data/photos`.
 
 **Copies automatiques** dans `/data/backups`, en plus des sauvegardes Home
 Assistant :
@@ -1199,6 +1258,10 @@ Code source : dossier `lodgify_laundry/` du dépôt.
 | `src/planning.js` | Séjours, regroupement des ramassages, stock, dates de retour, mails |
 | `src/config.js` | Modèle de configuration et normalisation des saisies |
 | `src/calendar.js` | Calendrier iCal, jetons, cache |
+| `src/tasks.js`, `src/tasksRun.js` | Tâches, échéances, messages, rappels |
+| `src/capture.js` | Lecture d'un message par mots-clés |
+| `src/uiTasks.js`, `src/photos.js` | Pages Tâches, Noter, Rupture, Logement ; photos |
+| `src/theme4.js` | Couleurs et style de la version 4 |
 | `src/ui.js` | Interface web (HTML rendu côté serveur, sans JavaScript) |
 
 ```sh
