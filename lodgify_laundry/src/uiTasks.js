@@ -14,6 +14,7 @@ import {
   STATUSES, TYPES, WHO, amount, dueText, freeWindows, groupTasks, isDate, isId, isLate, isOpen, loadCleanDone, loadMessage, loadMessages,
   loadSettings, loadTask, newId, nextArrival, refreshDue, saveMessage, saveSettings, saveTask, setCleanDone, setStatus, tasksFor,
 } from './tasks.js';
+import { ACCENTS, saveAccent } from './accent.js';
 import { kick } from './todoist.js';
 import { todoistBlock, todoistRoute, todoistRow, todoistWarning } from './uiTodoist.js';
 import { CONFIG_NAV, chip, icon, layout } from './uikit.js';
@@ -486,6 +487,21 @@ async function postSettings(env, ctx, form) {
   return redirect('/taches/reglages', 'Réglages enregistrés');
 }
 
+function pageLook(ctx) {
+  const custom = !ACCENTS[ctx.accent];
+  const sw = (v, label, on, color) => `<label><input type="radio" name="accent" value="${v}"${on ? ' checked' : ''}><span><i style="background:${color}"></i>${label}</span></label>`;
+  return layout(ctx, 'Apparence', `<a class="backl" href="/logement">Logement</a><h1 style="margin-bottom:14px">Apparence</h1>
+    <form method="post" action="/apparence" class="card"><h2 style="margin-top:0">Couleur dominante</h2>
+      <div class="sw" role="radiogroup" aria-label="Couleur dominante">${Object.entries(ACCENTS).map(([v, l]) => sw(v, l, v === ctx.accent, v)).join('')}${sw('autre', 'Autre', custom, custom ? ctx.accent : 'conic-gradient(red,#fc0,#0a0,#08f,#90f,red)')}</div>
+      <label for="a-c">Autre couleur</label><input id="a-c" type="color" name="custom" value="${ctx.accent}" oninput="this.form.querySelector('[value=autre]').checked=true">
+      <p class="mut small">La nuance est ajustée pour rester lisible en clair et en sombre. Les couleurs des alertes, du ménage et de la laverie ne changent pas.</p>
+      <div class="actions"><button class="primary">Appliquer</button></div></form>`);
+}
+async function postLook(env, form) {
+  const v = String(form.get('accent') ?? '');
+  try { await saveAccent(env, v === 'autre' ? form.get('custom') : v); return redirect('/apparence', 'Couleur appliquée'); } catch (err) { return redirect('/apparence', err.message, 'err'); }
+}
+
 function photo(env, ctx) {
   const data = readPhoto(env, ctx.url.searchParams.get('n'));
   if (!data) return new Response('Photo introuvable', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8' } });
@@ -505,6 +521,8 @@ async function ownRoute(env, ctx, route, form) {
     case 'GET /taches': return pageTasks(env, ctx);
     case 'GET /taches/reglages': return pageSettings(env, ctx);
     case 'POST /taches/reglages': return postSettings(env, ctx, form);
+    case 'GET /apparence': return pageLook(ctx);
+    case 'POST /apparence': return postLook(env, form);
     case 'GET /tache/nouvelle': return pageNew(env, ctx);
     case 'GET /tache': return pageTask(env, ctx);
     case 'POST /tache': return postTask(env, ctx, form);
