@@ -1,5 +1,5 @@
 name: Intendance (Lodgify)
-version: "4.0.0"
+version: "4.1.0"
 slug: lodgify_laundry
 description: Linge, blanchisserie, ménage, stock et tâches d’un logement Lodgify
 url: https://github.com/kemathy/ha-lodgify-laundry-addon
@@ -24,6 +24,7 @@ options:
 schema:
   lodgify_api_key: password
   brevo_api_key: password
+  todoist_api_token: password?
   healthchecks_url: url?
   calendar_url: url?
   healthchecks_menage_url: url?

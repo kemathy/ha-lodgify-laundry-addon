@@ -14,7 +14,8 @@ logement géré dans [Lodgify](https://www.lodgify.com) :
 - transforme un **message reçu** (SMS, vocal, appel), collé ou dicté, en actions
   à valider ;
 - suit les **tâches** : réparations, achats, entretien, améliorations, avec une
-  échéance calée sur la prochaine arrivée ;
+  échéance calée sur la prochaine arrivée, et les envoie dans le projet
+  **Todoist** de ton choix (facultatif) ;
 - s'utilise depuis une **interface web** intégrée à Home Assistant, claire ou
   sombre : « À faire » du jour, planning des séjours et des
   passages avec stock projeté, panneau de détail d'un ramassage, stock,

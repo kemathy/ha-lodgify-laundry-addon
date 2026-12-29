@@ -1,5 +1,17 @@
 # Changelog
 
+## 4.1.0
+
+Les tâches peuvent partir dans **Todoist** (facultatif).
+
+- **Connexion** : colle ton jeton dans la nouvelle option **Jeton API Todoist**, puis ouvre Logement → Todoist.
+- **Découverte des projets** : le module liste tes projets, sous-projets et sections ; tu choisis la destination. Un type de tâche, ou une seule tâche, peut aller ailleurs.
+- **Valeurs par défaut** par type : envoi automatique, à la demande ou jamais, date prévue, heure, échéance, priorité, durée, rappel ; étiquettes communes.
+- **Rodage** : montre ce qui serait envoyé, sans rien écrire dans Todoist.
+- **Suivi dans les deux sens** : une tâche terminée ou redatée d'un côté l'est de l'autre. L'échéance suit la réservation.
+- Les tâches créées avant la mise en service ne partent que si tu le demandes.
+- Sans jeton, rien ne change et aucun appel n'est fait. Retour à la 4.0 possible.
+
 ## 4.0.0
 
 Le module devient **Intendance** : il suit toutes les tâches du logement, en plus du linge et du ménage. Même module, mêmes données ; seul le nom affiché change.

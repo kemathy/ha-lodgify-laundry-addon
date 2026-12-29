@@ -33,6 +33,7 @@ const env = {
   TZ: process.env.TZ || 'Europe/Paris',
   LODGIFY_API_KEY: options.lodgify_api_key || '',
   BREVO_API_KEY: options.brevo_api_key || '',
+  TODOIST_API_TOKEN: (options.todoist_api_token || '').trim(),
   HC_PING_URL: (options.healthchecks_url || '').replace(/\/$/, ''),
   HC_CLEANING_URL: (options.healthchecks_menage_url || '').replace(/\/$/, ''),
   SUPERVISOR_TOKEN: process.env.SUPERVISOR_TOKEN || '',

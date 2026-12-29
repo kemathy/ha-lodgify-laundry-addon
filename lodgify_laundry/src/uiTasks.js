@@ -14,6 +14,8 @@ import {
   STATUSES, TYPES, WHO, amount, dueText, freeWindows, groupTasks, isDate, isId, isLate, isOpen, loadCleanDone, loadMessage, loadMessages,
   loadSettings, loadTask, newId, nextArrival, refreshDue, saveMessage, saveSettings, saveTask, setCleanDone, setStatus, tasksFor,
 } from './tasks.js';
+import { kick } from './todoist.js';
+import { todoistBlock, todoistRoute, todoistRow, todoistWarning } from './uiTodoist.js';
 import { CONFIG_NAV, chip, icon, layout } from './uikit.js';
 
 const enc = encodeURIComponent;
@@ -57,6 +59,7 @@ async function pageTasks(env, ctx) {
   const list = (title, rows, cls = '') => (rows.length ? `<section class="tk-g ${cls}"><h2>${title}</h2>${rows.map((t) => taskRow(t, { today: state.today, names })).join('')}</section>` : '');
   const open = tasks.filter(isOpen).length;
   return layout(ctx, 'Tâches', `<div class="head"><div><h1>Tâches</h1><p class="sub">${open ? `${plural(open, 'tâche')} à faire` : 'Rien à faire'}</p></div><a class="btn soft" href="/tache/nouvelle">${icon('plus', 16)}Ajouter</a></div>
+    ${await todoistWarning(env)}
     ${open ? '' : `<div class="card mut">Colle ou dicte un message reçu, ou ajoute une tâche : réparation, achat, entretien, amélioration.</div>`}
     ${list('En retard', g.late, 'late')}
     ${list(g.next ? `Avant l’arrivée du ${esc(formatDay(g.next.arrival))}` : 'Avant la prochaine arrivée', g.arrival)}
@@ -156,6 +159,7 @@ async function pageTask(env, ctx) {
     ${t.note ? `<div class="card" style="white-space:pre-wrap">${esc(t.note)}</div>` : ''}
     ${msg ? `<h2>Message d’origine</h2><div class="bubble w-${esc(msg.who)}"><b>${esc(WHO[msg.who] ?? '')}, ${esc(when(msg.at, tz))}</b><div>${esc(msg.text)}</div></div>` : ''}
     ${windows.length ? `<h2>Jours sans voyageurs</h2><div class="chipsrow">${windows.map((w) => post('/tache/date', { date: w.from }, `${esc(formatDay(w.from))}${w.days > 1 ? ` <span class="mut">(${w.days} jours)</span>` : ''}`, 'small')).join('')}</div>` : ''}
+    ${await todoistBlock(env, t, state)}
     <h2>Photos</h2><div class="photos">${t.photos.map((p) => `<div><a href="/photo?n=${p}" target="_blank" rel="noopener"><img src="/photo?n=${p}" alt="Photo de la tâche" loading="lazy"></a>${post('/tache/photo/supprimer', { photo: p }, 'Supprimer', 'small ghost')}</div>`).join('')}</div>
     ${t.photos.length < 8 ? `<form method="post" action="/tache/photo" enctype="multipart/form-data" data-autosubmit><input type="hidden" name="id" value="${t.id}">${photoInput()}<noscript><button>Envoyer</button></noscript></form>` : ''}
     <details class="fold"><summary><span class="fold-t"><b>Modifier</b><span class="fold-s">titre, dates, note, coût${t.cost == null ? '' : ` (${String(t.cost).replace('.', ',')} €)`}</span></span></summary>${taskForm(t, { state, isNew: false })}</details>
@@ -466,7 +470,7 @@ async function pageHome(env, ctx) {
   return layout(ctx, 'Logement', `<h1>${esc(title)}</h1>
     <h2>Ménage</h2><div class="links">${row('/menage', 'Rotations', 'qui, quand, SMS', 'broom')}${row('/menage/intervenants', 'Intervenants', crew.map((s) => s.name.split(' ')[0]).join(', ') || 'aucun')}${row('/menage/absences', 'Indisponibilités', away ? `${away} à venir` : 'aucune')}</div>
     <h2>Suivi</h2><div class="links">${row('/stock?vue=stats', 'Coûts et facture de la blanchisserie', '', 'calc')}${row('/taches', 'Coûts des tâches ce mois-ci', `${String(Math.round(cost * 100) / 100).replace('.', ',')} €`)}${row('/messages', 'Messages notés', messages.length ? String(messages.length) : 'aucun', 'list')}${row('/sms?retour=%2F', 'Envoyer un SMS', '', 'send')}${row('/journal', 'Journal', 'envois et modifications')}</div>
-    <h2>Réglages</h2><div class="links">${row('/taches/reglages', 'Rappels des tâches', settings.remind ? `à ${settings.remindHour} h` : 'désactivés', 'clock')}${CONFIG_NAV.filter((c) => c.href !== '/journal').map((c) => row(c.href, c.label, '', c.icon)).join('')}</div>`);
+    <h2>Réglages</h2><div class="links">${row('/taches/reglages', 'Rappels des tâches', settings.remind ? `à ${settings.remindHour} h` : 'désactivés', 'clock')}${row('/todoist', 'Todoist', await todoistRow(env), 'check')}${CONFIG_NAV.filter((c) => c.href !== '/journal').map((c) => row(c.href, c.label, '', c.icon)).join('')}</div>`);
 }
 
 async function pageSettings(env, ctx) {
@@ -490,6 +494,13 @@ function photo(env, ctx) {
 
 /** Routes des tâches ; null si l'adresse n'est pas de ce module. */
 export async function tasksRoute(env, ctx, route, form) {
+  const res = await todoistRoute(env, ctx, route, form) ?? await ownRoute(env, ctx, route, form);
+  // Tâche créée, modifiée ou terminée : Todoist suit, sans faire attendre la page
+  if (res && route.startsWith('POST ') && res.status === 303) kick(env);
+  return res;
+}
+
+async function ownRoute(env, ctx, route, form) {
   switch (route) {
     case 'GET /taches': return pageTasks(env, ctx);
     case 'GET /taches/reglages': return pageSettings(env, ctx);
