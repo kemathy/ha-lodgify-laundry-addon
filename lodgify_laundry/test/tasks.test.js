@@ -77,6 +77,18 @@ describe('échéance « avant la prochaine arrivée »', () => {
   });
 });
 
+describe('fermeture de la blanchisserie', () => {
+  it('n’est montrée qu’une fois sur Aujourd’hui, et n’est pas la prochaine étape', async () => {
+    vi.setSystemTime(new Date(`${TODAY}T20:00:00Z`));
+    bookings = [raw(2, '2026-12-04', '2026-12-20')];
+    await env.STATE.put(CONFIG_KEY, JSON.stringify(config({ sites: [site('pins', { closures: [{ from: '2026-12-01', to: '2026-12-10', label: 'Congés' }] })] })));
+    const page = await html('/');
+    expect(page.match(/Blanchisserie (indisponible du|fermée jusqu)/g)).toHaveLength(1);
+    expect(page.match(/Prochaine étape[\s\S]*?hero-t">([^<]*)/)[1]).toContain('Arrivée');
+    expect(await html('/planning')).toContain('Blanchisserie fermée jusqu’au');
+  });
+});
+
 describe('tâches', () => {
   it('jours libres : entre un départ et l’arrivée suivante, sans ces deux jours', async () => {
     expect(freeWindows(await loadState(env)).slice(0, 2)).toEqual([{ from: '2026-12-04', to: '2026-12-04', days: 1 }, { from: '2026-12-09', to: '2026-12-13', days: 5 }]);

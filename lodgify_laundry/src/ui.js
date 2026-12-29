@@ -412,7 +412,7 @@ async function pageState(env, ctx) {
   let nextEv = null;
   for (let i = 0; i < 14 && !nextEv; i += 1) {
     const d = addDays(today, i);
-    const ev = agendaEvents(state, d, { back: '/' }).events.find((e) => !e.past);
+    const ev = agendaEvents(state, d, { back: '/', closures: false }).events.find((e) => !e.past);
     if (ev) nextEv = { ev, when: `${i === 0 ? 'aujourd’hui' : i === 1 ? 'demain' : formatDay(d)}${ev.time ? ` ${ev.time}` : ''}` };
   }
   const notices = openItems.filter((a) => a.tone === 'neutral');
@@ -431,7 +431,7 @@ async function pageState(env, ctx) {
     ? `<a class="chip t-warn" href="#a-traiter">${icon('alert', 14)}${urgent.length} à traiter</a>`
     : `<span class="chip t-ok">${icon('check', 14)}rien d’urgent</span>`;
   const dayBlock = (d, label) => {
-    const html = agendaDay(state, d, { back: '/' });
+    const html = agendaDay(state, d, { back: '/', closures: false });
     return `<section class="ag-day"><h2 class="ag-h${d === today ? ' today' : ''}">${label}${d === today ? '' : ` · ${esc(formatDay(d))}`}</h2>${announceLine(state, d)}${html ? `<div class="ag-list">${html}</div>` : '<p class="ag-empty">Rien de prévu.</p>'}</section>`;
   };
   // Résumé des 5 jours suivants

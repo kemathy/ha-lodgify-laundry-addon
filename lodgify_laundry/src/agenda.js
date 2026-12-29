@@ -97,8 +97,9 @@ function row(ev) {
 /**
  * Événements d'un jour, triés (heure, puis événements sans heure).
  * @param flux 'tout' | 'linge' | 'menage' | 'taches'
+ * @param closures false : fermetures déjà montrées ailleurs (bandeau d'Aujourd'hui)
  */
-export function dayEvents(state, date, { flux = 'tout', stays = true, sms = true, back = '/' } = {}) {
+export function dayEvents(state, date, { flux = 'tout', stays = true, sms = true, closures = true, back = '/' } = {}) {
   const { today, plans, config } = state;
   const multi = plans.length > 1;
   const times = (sid) => config.cleaning?.sites?.[sid] ?? { departTime: '11h', arriveTime: '16h' };
@@ -112,7 +113,7 @@ export function dayEvents(state, date, { flux = 'tout', stays = true, sms = true
     const t = times(sid);
     // Fermeture de la blanchisserie (le premier jour, et aujourd'hui)
     const closed = closureOn(date, plan.rules);
-    if (linge && closed && (date === closed.from || date === today)) {
+    if (closures && linge && closed && (date === closed.from || date === today)) {
       out.push({ sort: -1, icon: FLOW.closed, tone: 'warn', title: `Blanchisserie fermée jusqu’au ${formatDay(closed.to)}`, sub: `${closed.label || 'ramassages et retours décalés'}${tag}` });
     }
     // Départs et arrivées (contexte : ils déclenchent ménage et linge)
