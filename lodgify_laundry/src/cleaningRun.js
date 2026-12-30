@@ -2,6 +2,7 @@
 // envoi des rappels SMS de la veille (avec changements et annulations), alertes
 // au gérant, capteurs Home Assistant et ping healthchecks.io du soir.
 
+import { inSendWindow } from './config.js';
 import { brevo, brevoErrorText, loadState, logSent, refreshDeliveries, sendMail } from './app.js';
 import {
   HASH_VERSION, assignRotations, computeRotations, groupByStaff, maskPhone, normalizeStaff, normalizeUnavail,
@@ -105,6 +106,7 @@ const minutesIn = (tz, now) => {
   const [h, m] = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(now).split(':').map(Number);
   return h * 60 + m;
 };
+const departMinutes = (t) => { const m = /^(\d{1,2})\D*(\d{2})?/.exec(String(t ?? '')); return m ? Number(m[1]) * 60 + Number(m[2] ?? 0) : 11 * 60; };
 const hhmm = (c) => `${c.sendHour}h${String(c.sendMinute).padStart(2, '0')}`;
 
 /** État du rappel d'une rotation, pour l'affichage. */
@@ -193,6 +195,16 @@ async function processCleaningNow(env, now = new Date(), { state: given = null, 
     }
     await saveRem(env, rec);
   };
+  // Hors de la plage d'envoi : attendre son ouverture. Deux exceptions : le rappel de la veille, à l'heure
+  // choisie pour lui, et un ménage du jour qui aurait lieu avant l'ouverture de la plage.
+  let held = false;
+  const hold = (date, kind, rots = []) => {
+    if (inSendWindow(config.general, nowMin)) return false;
+    if (kind === 'reminder' && date === tomorrow && nowMin >= sendMinutes(c) && nowMin < sendMinutes(c) + 60) return false;
+    if (date === today && rots.length && Math.min(...rots.map((r) => departMinutes(r.departTime))) <= config.general.sendFrom * 60) return false;
+    if (date === tomorrow) held = true;
+    return true;
+  };
   const waiting = (rec) => rec?.lastAttempt && now - new Date(rec.lastAttempt) < RETRY_MS;
 
   if (c.mode !== 'off') {
@@ -234,6 +246,7 @@ async function processCleaningNow(env, now = new Date(), { state: given = null, 
           rec = { ...rec, status: 'pending', attempts: 0, lastAttempt: null };
         }
         if (!forced && waiting(rec)) continue;
+        if (!forced && hold(date, rec?.everSent ? 'change' : 'reminder', rots)) continue;
         const next = { date, staffId, ...(rec ?? {}), keys: rots.map((r) => r.key), labels: rots.map((r) => r.label), hash, hashV: HASH_VERSION, phone, status: 'pending' };
         await attempt(next, rec?.everSent ? 'change' : 'reminder', rots);
       }
@@ -241,7 +254,7 @@ async function processCleaningNow(env, now = new Date(), { state: given = null, 
       for (const [k, rec] of view.reminders) {
         if (!k.startsWith(`${date}:`) || groups.has(rec.staffId)) continue;
         if (!rec.everSent || rec.status === 'cancelled') continue;
-        if (rec.status === 'failed' || waiting(rec)) continue;
+        if (rec.status === 'failed' || waiting(rec) || hold(date, 'cancel')) continue;
         await attempt({ ...rec, status: 'pending' }, 'cancel', []);
       }
     }
@@ -293,7 +306,7 @@ async function processCleaningNow(env, now = new Date(), { state: given = null, 
     const groups = groupByStaff(view.rotations, tomorrow);
     const pending = [...groups.keys()].some((id) => !recs.some((r) => r.staffId === id && r.status === 'sent'));
     const failed = recs.filter((r) => r.status === 'failed');
-    if ((!pending || failed.length) && await once(env, `hc:${today}`, 3 * 86400)) {
+    if ((!pending || held || failed.length) && await once(env, `hc:${today}`, 3 * 86400)) {
       const body = failed.length ? `Rappels non envoyés : ${failed.length}` : `Rappels du ${tomorrow} : ${groups.size} intervenant(s)`;
       await fetch(`${env.HC_CLEANING_URL}${failed.length ? '/fail' : ''}`, { method: 'POST', body, signal: AbortSignal.timeout(10000) }).catch((err) => console.error('healthchecks ménage injoignable', err.message));
     }

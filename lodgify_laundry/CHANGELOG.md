@@ -1,5 +1,12 @@
 # Changelog
 
+## 4.1.3
+
+- **Correctifs désactivables** : Réglages → Mails et correctifs → **Désactivés**. Quand un ramassage déjà annoncé change, rien ne part à la blanchisserie et rien n'est à valider. Le stock suit le changement, et le ramassage indique « Modifié, non signalé » ; tu peux toujours envoyer un correctif depuis son menu ⋯. Les annonces et les annulations restent automatiques.
+- **Plage d'envoi pour tous les messages** : Réglages → Mails et correctifs. Elle ne valait que pour les annonces ; elle s'applique maintenant aussi aux correctifs, aux annulations et aux SMS de changement ou d'annulation du ménage, qui attendent l'ouverture au lieu de partir la nuit. Le rappel de la veille garde son heure.
+- **Corrigé** : enregistrer « Mails et correctifs » remettait à zéro les réglages de notification Home Assistant.
+- Si tu reviens à une version antérieure, les correctifs redeviennent automatiques.
+
 ## 4.1.2
 
 - **iPhone** : la marge sous les onglets est bien retirée dans l'application Home Assistant ; la correction de la 4.1.1 n'y agissait pas.

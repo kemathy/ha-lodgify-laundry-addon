@@ -82,6 +82,7 @@ export function chip(tone, iconName, label, title = '', short = '') {
 export function pickupState(p, today, { pending = false } = {}) {
   if (!p.departures.length && p.announced) return { tone: 'bad', icon: 'x', label: 'Annulation à envoyer' };
   if (p.announced && pending) return { tone: 'warn', icon: 'pencil', label: 'Correctif en attente' };
+  if (p.announced && p.unsent) return { tone: 'neutral', icon: 'pencil', label: 'Modifié, non signalé' };
   if (p.announced) return { tone: 'info', icon: 'check', label: 'Annoncé' };
   if (p.skipped) return { tone: 'neutral', icon: 'hand', label: 'Géré à la main' };
   if (p.notifyBy <= today) return { tone: 'warn', icon: 'clock', label: 'À annoncer' };
@@ -433,7 +434,7 @@ export const CONFIG_NAV = [
   { href: '/configuration/menage', label: 'Ménage', icon: 'broom', desc: 'SMS de rappel (rodage, en service), heure d’envoi, horaires, libellés et modèles des SMS.' },
   { href: '/configuration/suivi-sms', label: 'Suivi des SMS en direct', icon: 'send', desc: 'État des SMS en quelques secondes grâce au webhook Brevo relayé par Home Assistant (Nabu Casa).' },
   { href: '/calendrier', label: 'Calendriers', icon: 'rss', desc: 'Abonnements iCal pour Home Assistant ou un agenda.' },
-  { href: '/reglages', label: 'Réglages', icon: 'sliders', desc: 'Expéditeur, alertes, plage d’envoi, validation des correctifs.' },
+  { href: '/reglages', label: 'Réglages', icon: 'sliders', desc: 'Expéditeur, alertes, plage d’envoi, correctifs.' },
   { href: '/journal', label: 'Journal', icon: 'list', desc: 'Mails envoyés et modifications de configuration.' },
 ];
 
