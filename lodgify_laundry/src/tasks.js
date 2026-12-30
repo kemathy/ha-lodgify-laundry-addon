@@ -116,14 +116,16 @@ export function nextArrival(state, propertyId = '') {
  * Échéance « avant la prochaine arrivée », attachée à une réservation précise : elle suit
  * une date qui change, passe à l'arrivée suivante si la réservation est annulée, et reste
  * en retard une fois l'arrivée passée (au lieu de glisser au séjour suivant).
+ * Une tâche reprogrammée après cette arrivée (ici ou dans Todoist) vise celle qui suit sa date.
  */
 export function refreshDue(task, state) {
   if (!isOpen(task) || task.due.kind !== 'arrival') return task;
   const { due } = task;
+  const postponed = Boolean(task.date && due.date && task.date > due.date);
   const same = due.bookingId ? staysOf(state, task.propertyId).find((s) => s.id === due.bookingId) : null;
-  if (same) return same.arrival === due.date ? task : { ...task, due: { ...due, date: same.arrival } };
-  if (due.bookingId && due.date && due.date <= state.today) return task;
-  const next = nextArrival(state, task.propertyId);
+  if (same && !postponed) return same.arrival === due.date ? task : { ...task, due: { ...due, date: same.arrival } };
+  if (!postponed && due.bookingId && due.date && due.date <= state.today) return task;
+  const next = task.date > state.today ? staysOf(state, task.propertyId).find((s) => s.arrival >= task.date) : nextArrival(state, task.propertyId);
   const wanted = { kind: 'arrival', date: next?.arrival ?? null, bookingId: next?.id ?? null };
   return wanted.date === due.date && wanted.bookingId === due.bookingId ? task : { ...task, due: wanted };
 }
@@ -167,6 +169,9 @@ export const isLate = (t, today) => isOpen(t) && Boolean(t.due.date) && t.due.da
 const sortKey = (t) => [t.date, t.due.date].filter(Boolean).sort()[0] ?? '9999';
 export const byDate = (a, b) => sortKey(a).localeCompare(sortKey(b)) || a.createdAt.localeCompare(b.createdAt);
 
+/** À finir avant cette arrivée, sauf si la tâche est prévue plus tard. */
+export const isBefore = (t, arrival) => Boolean(t.due.date) && t.due.date <= arrival && !(t.date > arrival);
+
 /** Listes de l'onglet Tâches ; chaque tâche n'apparaît qu'une fois. */
 export function groupTasks(tasks, state) {
   const { today } = state;
@@ -176,7 +181,7 @@ export function groupTasks(tasks, state) {
     if (!isOpen(t)) g.done.push(t);
     else if (t.status === 'blocked') g.blocked.push(t);
     else if (isLate(t, today)) g.late.push(t);
-    else if (next && t.due.date && t.due.date <= next.arrival) g.arrival.push(t);
+    else if (next && isBefore(t, next.arrival)) g.arrival.push(t);
     else if (t.type === 'amelioration') g.improve.push(t);
     else if (t.date || t.due.date) g.dated.push(t);
     else g.undated.push(t);

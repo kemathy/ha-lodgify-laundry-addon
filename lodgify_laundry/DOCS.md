@@ -350,6 +350,9 @@ Une tâche a un type, une date prévue, une échéance, une note, un coût et ju
 réservation : elle suit sa date, passe à l'arrivée suivante si elle est annulée,
 et reste « en retard » une fois l'arrivée passée.
 
+Si tu la reprogrammes après cette arrivée, ici ou dans Todoist, elle vise la première
+arrivée à partir de sa nouvelle date et quitte l'encadré d'Aujourd'hui.
+
 La carte verte d'**Aujourd'hui** montre les tâches en retard ou à finir avant la
 prochaine arrivée. Le **Planning** les affiche au jour prévu, sinon à l'échéance
 (filtre « Tâches »). La page d'une tâche propose les **jours sans voyageurs**.

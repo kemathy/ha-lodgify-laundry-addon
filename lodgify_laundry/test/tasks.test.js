@@ -7,8 +7,9 @@ import { CONFIG_KEY } from '../src/config.js';
 import { savePhoto, purgePhotos, stripJpeg } from '../src/photos.js';
 import { FileStore } from '../src/store.js';
 import { runTasks } from '../src/tasksRun.js';
-import { amount, freeWindows, isLate, loadMessages, loadTasks, normalizeTask, refreshDue, saveTask, tasksOn } from '../src/tasks.js';
+import { amount, freeWindows, isLate, loadMessages, loadTask, loadTasks, normalizeTask, refreshDue, saveTask, tasksOn } from '../src/tasks.js';
 import { config, property, site } from './fixtures.js';
+import { addDays } from '../src/linen.js';
 import { raw } from './helpers.js';
 
 const TODAY = '2026-12-03';
@@ -74,6 +75,31 @@ describe('échéance « avant la prochaine arrivée »', () => {
   it('ne touche pas une tâche terminée, et ne déplace rien sur des données anciennes', async () => {
     const done = { ...t(), status: 'done' };
     expect(refreshDue(done, await fresh())).toBe(done);
+  });
+});
+
+describe('tâche reprogrammée après l’arrivée visée', () => {
+  it('quitte l’encadré et vise l’arrivée suivante', async () => {
+    const saved = await saveTask(env, { title: 'Acheter des alèses', type: 'achat', due: { kind: 'arrival' } });
+    const first = (await loadState(env)).plans[0].stays.map((s) => s.arrival).filter((d) => d > TODAY).sort();
+    expect(await html('/')).toContain('1 tâche avant l’arrivée');
+    const later = addDays(first[0], 1);
+    await post('/tache/date', { id: saved.id, date: later });
+    const page = await html('/');
+    expect(page).not.toContain('1 tâche avant l’arrivée');
+    const t = await loadTask(env, saved.id);
+    expect(t.due).toMatchObject({ kind: 'arrival', date: first.find((d) => d >= later) ?? null });
+    // Stable d'une page à l'autre
+    await html('/taches');
+    expect((await loadTask(env, saved.id)).due).toEqual(t.due);
+  });
+  it('le jour même de l’arrivée, ou avant : rien ne change', async () => {
+    const saved = await saveTask(env, { title: 'Acheter des alèses', type: 'achat', due: { kind: 'arrival' } });
+    await html('/');
+    const { due } = await loadTask(env, saved.id);
+    await post('/tache/date', { id: saved.id, date: due.date });
+    expect(await html('/')).toContain('1 tâche avant l’arrivée');
+    expect((await loadTask(env, saved.id)).due).toEqual(due);
   });
 });
 

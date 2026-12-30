@@ -57,7 +57,7 @@ import {
 } from './app.js';
 import { clearCalendarCache, createToken, listTokens, revokeToken } from './calendar.js';
 import { cleaningRoute } from './uiCleaning.js';
-import { isOpen, loadCleanDone, nextArrival, tasksFor, dueText, isLate, TYPES } from './tasks.js';
+import { isBefore, isOpen, loadCleanDone, nextArrival, tasksFor, dueText, isLate, TYPES } from './tasks.js';
 import { loadAccent } from './accent.js';
 import { loadOthers } from './todoist.js';
 import { tasksRoute } from './uiTasks.js';
@@ -360,7 +360,7 @@ async function withTasks(env, state) {
 /** Tâches en retard ou à finir avant la prochaine arrivée. */
 function beforeArrival(state) {
   const next = nextArrival(state);
-  const list = (state.tasks ?? []).filter((t) => isOpen(t) && t.due.date && (isLate(t, state.today) || (next && t.due.date <= next.arrival)))
+  const list = (state.tasks ?? []).filter((t) => isOpen(t) && t.due.date && (isLate(t, state.today) || (next && isBefore(t, next.arrival))))
     .sort((a, b) => a.due.date.localeCompare(b.due.date));
   if (!list.length) return { n: 0, html: '' };
   const n = list.length;
