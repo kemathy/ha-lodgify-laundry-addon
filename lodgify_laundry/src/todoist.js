@@ -9,7 +9,7 @@
 import { randomUUID } from 'node:crypto';
 import { loadState } from './app.js';
 import { addDays, formatDay } from './linen.js';
-import { TYPES, WHO, freeWindows, isOpen, loadMessage, loadTask, saveTask, setStatus, tasksFor } from './tasks.js';
+import { TYPES, WHO, freeWindows, isOpen, loadMessage, loadTask, refreshDue, saveTask, setStatus, tasksFor } from './tasks.js';
 
 const API = 'https://api.todoist.com/api/v1';
 const SETTINGS_KEY = 'todoist:settings';
@@ -139,7 +139,8 @@ export async function payloadFor(env, task, { settings, catalog, state }) {
   // « Avant l'arrivée » : l'échéance Todoist est un jour, sans heure ; la veille par défaut
   // (ou le jour même si la veille était déjà passée à la création). Ne dépend pas du jour courant.
   const eve = task.due.kind === 'arrival' && task.due.date ? addDays(task.due.date, -t.eve) : null;
-  const due = eve && eve >= task.createdAt.slice(0, 10) ? eve : task.due.date ?? null;
+  // Jamais avant le jour prévu : tâche prévue le jour même de l'arrivée
+  const due = eve && eve >= task.createdAt.slice(0, 10) && !(task.date > eve) ? eve : task.due.date ?? null;
   const deadline = t.deadline ? due : null;
   const weekday = new Date(`${today}T12:00:00Z`).getUTCDay();
   const rule = {
@@ -348,6 +349,9 @@ async function pass(env, { now = new Date(), maxAgeMs } = {}) {
           const moved = task.date !== (link.sent.local ?? null);
           if (!moved && r.date !== link.sent.date) {
             task = await saveTask(env, { ...task, date: r.date }, { by: 'Todoist', what: r.date ? `Prévue le ${formatDay(r.date)}` : 'Date retirée' });
+            // Reportée après l'arrivée visée : l'échéance passe à l'arrivée suivante
+            const later = refreshDue(task, state);
+            if (later !== task) task = await saveTask(env, later);
             out.dated += 1;
             link = { ...link, sent: { ...link.sent, date: r.date, local: r.date } };
             await saveLink(env, task.id, link);

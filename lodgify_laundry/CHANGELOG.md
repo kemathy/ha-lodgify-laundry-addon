@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.2.2
+
+- **Corrigé** : une tâche « avant l'arrivée » reprogrammée après cette arrivée, ici ou dans Todoist, restait dans l'encadré coloré d'Aujourd'hui. Son échéance passe maintenant à la première arrivée à partir de la nouvelle date, aussi dans Todoist.
+
 ## 4.2.1
 
 - **Todoist relu à l'ouverture** : ouvrir Aujourd'hui, Planning ou Tâches, ou revenir dans l'application, relit Todoist (au plus toutes les 30 secondes) et met la page à jour si quelque chose a changé. La relecture toutes les 10 minutes reste en place.

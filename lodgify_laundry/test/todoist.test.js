@@ -284,6 +284,15 @@ describe('suivi', () => {
     await syncTodoist(env); expect(only().due.date).toBe('2026-12-11T09:00:00');
   });
 
+  it('reportée dans Todoist après l’arrivée : échéance à l’arrivée suivante, des deux côtés', async () => {
+    await saveTask(env, { ...await loadTask(env, t.id), due: { kind: 'arrival' } }); await syncTodoist(env);
+    expect(only().deadline.date).toBe('2026-12-07');
+    only().due = { date: '2026-12-09' }; await syncTodoist(env);
+    expect(await loadTask(env, t.id)).toMatchObject({ date: '2026-12-09', due: { kind: 'arrival', date: '2026-12-14' } });
+    expect(only()).toMatchObject({ due: { date: '2026-12-09' }, deadline: { date: '2026-12-13' } });
+    expect(await html('/')).not.toContain('tâche avant l’arrivée');
+  });
+
   it('date changée des deux côtés : celle saisie ici l’emporte', async () => {
     only().due = { date: '2026-12-11' };
     await post('/tache/date', { id: t.id, date: '2026-12-12' });
