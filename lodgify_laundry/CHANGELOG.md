@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.2.0
+
+- **Tâches Todoist dans l'application** : les tâches planifiées (date ou échéance) des projets ou sections choisis s'affichent dans l'onglet Tâches, et à leur jour dans Aujourd'hui et Planning. Tu peux les terminer ici ; toucher le titre les ouvre dans Todoist. Se désactive dans Logement → Todoist.
+- **Envoi vers Todoist plus clair** : la page dit si l'envoi est en service et quand a eu lieu le dernier échange. S'il est désactivé ou en rodage, elle le signale avec un bouton **Mettre en service**, et chaque tâche l'indique aussi. L'envoi est proposé « En service » à la première configuration.
+
 ## 4.1.4
 
 - **Flèche retour** en haut à gauche de toutes les pages intérieures, avec le nom de la page précédente. Elle ramène toujours à la page d'où tu viens, à l'endroit où tu l'avais laissée, même après un enregistrement.

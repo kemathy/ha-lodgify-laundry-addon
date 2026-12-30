@@ -16,7 +16,7 @@ import {
 } from './tasks.js';
 import { ACCENTS, saveAccent } from './accent.js';
 import { kick } from './todoist.js';
-import { todoistBlock, todoistRoute, todoistRow, todoistWarning } from './uiTodoist.js';
+import { othersSection, todoistBlock, todoistRoute, todoistRow, todoistWarning } from './uiTodoist.js';
 import { CONFIG_NAV, chip, icon, layout } from './uikit.js';
 
 const enc = encodeURIComponent;
@@ -65,6 +65,7 @@ async function pageTasks(env, ctx) {
     ${list('En retard', g.late, 'late')}
     ${list(g.next ? `Avant l’arrivée du ${esc(formatDay(g.next.arrival))}` : 'Avant la prochaine arrivée', g.arrival)}
     ${list('À venir', g.dated)}${list('Sans date', g.undated)}${list('Bloquées', g.blocked)}${list('Améliorations', g.improve)}
+    ${await othersSection(env, state.today)}
     ${g.done.length ? `<details class="ag-quiet"><summary>${icon('arrow', 14)} ${plural(g.done.length, 'terminée')} ou annulée${g.done.length > 1 ? 's' : ''}</summary>${g.done.slice(0, 60).map((t) => taskRow(t, { today: state.today, names })).join('')}</details>` : ''}`,
   { counts: { '/taches': g.late.length + g.arrival.length } });
 }
