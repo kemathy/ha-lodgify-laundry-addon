@@ -2,8 +2,9 @@
 //
 // - Lecture du catalogue (projets, sections, étiquettes) et écritures par /sync. Chaque
 //   commande porte un uuid enregistré AVANT l'envoi : la renvoyer ne crée pas de doublon.
-// - Suivi tâche par tâche : seules celles créées par ce module sont lues.
-// Clés du magasin : todoist:settings, todoist:catalog, todoist:status, todoist:link:<tâche>.
+// - Suivi tâche par tâche de celles créées par ce module.
+// - Affichage (au choix) des autres tâches planifiées des projets ou sections choisis.
+// Clés du magasin : todoist:settings, todoist:catalog, todoist:status, todoist:others, todoist:link:<tâche>.
 
 import { randomUUID } from 'node:crypto';
 import { loadState } from './app.js';
@@ -14,6 +15,7 @@ const API = 'https://api.todoist.com/api/v1';
 const SETTINGS_KEY = 'todoist:settings';
 const CATALOG_KEY = 'todoist:catalog';
 const STATUS_KEY = 'todoist:status';
+const OTHERS_KEY = 'todoist:others';
 const LINK_PREFIX = 'todoist:link:';
 const DAY = 86400e3;
 const REF = (id) => `Réf. Intendance ${id}`;
@@ -49,6 +51,8 @@ export function normalizeSettings(s = {}) {
     mode: MODES[s?.mode] ? s.mode : 'off',
     dest: DEST.test(s?.dest ?? '') ? s.dest ?? '' : '',
     labels: [...new Set((Array.isArray(s?.labels) ? s.labels : ['gite']).map((l) => String(l).trim().replace(/^@/, '').slice(0, 60)).filter(Boolean))].slice(0, 10),
+    // Montrer aussi les tâches planifiées déjà présentes dans ces projets ou sections
+    show: s?.show !== false,
     // Seules les tâches créées après la mise en service partent d'elles-mêmes
     enabledAt: s?.enabledAt ?? null,
     types,
@@ -241,7 +245,9 @@ async function findCreated(env, id, projectId) {
 let chain = Promise.resolve();
 /** Un seul passage à la fois. */
 export function syncTodoist(env, opts = {}) {
-  const run = chain.then(() => pass(env, opts));
+  const run = chain.then(async () => {
+    try { return await pass(env, opts); } finally { await refreshOthers(env).catch((err) => console.error('Tâches Todoist :', err.message)); }
+  });
   chain = run.catch(() => {});
   return run;
 }
@@ -257,7 +263,10 @@ async function pass(env, { now = new Date(), maxAgeMs } = {}) {
     if (!catalog || now.getTime() - Date.parse(catalog.at) > DAY) catalog = await discover(env);
     // Lodgify en panne : attendre, les échéances dépendent des réservations
     const state = await loadState(env, now, { maxAgeMs }).catch(() => null);
-    if (!state || state.lodgifyStale) return out;
+    if (!state || state.lodgifyStale) {
+      await setTaskStatus(env, new TodoistError('Lodgify ne répond pas : l’envoi vers Todoist reprendra ensuite', { transient: true }));
+      return out;
+    }
     const ctx = { settings, catalog, state };
     const problems = [];
     const jobs = [];
@@ -361,6 +370,65 @@ async function pass(env, { now = new Date(), maxAgeMs } = {}) {
     await setTaskStatus(env, err instanceof TodoistError ? err : new TodoistError(err.message, { transient: true }));
     throw err;
   }
+}
+
+// --- Tâches déjà présentes dans Todoist ----------------------------------------------------------------
+
+/** Texte simple d'un titre Todoist (liens et gras retirés). */
+const plain = (s) => String(s ?? '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\*\*|__|`/g, '').trim().slice(0, 300);
+
+/** Relit les tâches des destinations choisies. Les listes incomplètes ne remplacent pas la précédente. */
+export async function refreshOthers(env) {
+  const settings = await loadSettings(env);
+  if (!env.TODOIST_API_TOKEN || !settings.show || !settings.dest) { await env.STATE.delete(OTHERS_KEY); return; }
+  const catalog = await loadCatalog(env);
+  const dests = [...new Set([settings.dest, ...Object.values(settings.types).filter((t) => t.send !== 'never').map((t) => t.dest)].filter(Boolean))];
+  const section = new Map((catalog?.sections ?? []).map((s) => [s.id, s.name]));
+  const project = new Map((catalog?.projects ?? []).map((p) => [p.id, p.name]));
+  const found = new Map();
+  let undated = 0;
+  for (const d of dests) {
+    const dest = resolveDest(d, catalog);
+    if (!dest) continue;
+    let cursor = '';
+    for (let i = 0; i < 10; i += 1) {
+      const page = await call(env, `/tasks?${new URLSearchParams({ ...(dest.sectionId ? { section_id: dest.sectionId } : { project_id: dest.projectId }), limit: '200', ...(cursor ? { cursor } : {}) })}`);
+      for (const t of page.results ?? []) {
+        const id = String(t.id);
+        if (found.has(id) || yes(t.checked) || yes(t.is_deleted)) continue;
+        const date = dayOf(t.due?.date, env.TZ);
+        const deadline = dayOf(t.deadline?.date, env.TZ);
+        const at = String(t.due?.date ?? '');
+        if (!date && !deadline) undated += 1;
+        found.set(id, { id, title: plain(t.content), date, deadline, recurring: yes(t.due?.is_recurring), priority: 5 - (Number(t.priority) || 1),
+          time: /T/.test(at) ? (/Z$/.test(at) ? new Intl.DateTimeFormat('fr-FR', { timeZone: env.TZ || 'Europe/Paris', hour: '2-digit', minute: '2-digit' }).format(new Date(at)) : at.slice(11, 16)) : '',
+          where: section.get(String(t.section_id)) ?? project.get(String(t.project_id)) ?? '' });
+      }
+      cursor = page.next_cursor;
+      if (!cursor) break;
+    }
+  }
+  await env.STATE.put(OTHERS_KEY, JSON.stringify({ at: new Date().toISOString(), undated, tasks: [...found.values()].filter((t) => t.date || t.deadline) }));
+}
+
+/** Tâches Todoist planifiées à montrer, sans celles qui viennent du module. */
+export async function loadOthers(env) {
+  const o = await env.STATE.get(OTHERS_KEY, 'json');
+  if (!o || !env.TODOIST_API_TOKEN) return [];
+  const { keys } = await env.STATE.list({ prefix: LINK_PREFIX });
+  const own = new Set((await Promise.all(keys.map((k) => env.STATE.get(k.name, 'json')))).map((l) => l?.todoistId).filter(Boolean));
+  return o.tasks.filter((t) => !own.has(t.id)).map((t) => ({ ...t, day: t.date ?? t.deadline, url: taskUrl({ todoistId: t.id }) }))
+    .sort((a, b) => a.day.localeCompare(b.day) || a.priority - b.priority);
+}
+
+/** Termine une tâche Todoist affichée ici (une tâche récurrente passe à la date suivante). */
+export async function closeOther(env, id) {
+  const o = await env.STATE.get(OTHERS_KEY, 'json');
+  if (!o?.tasks.some((t) => t.id === id)) throw new TodoistError('Tâche Todoist introuvable');
+  const uuid = randomUUID();
+  const r = (await send(env, [{ type: 'item_close', uuid, args: { id } }])).status[uuid];
+  if (r !== 'ok') throw new TodoistError(`Todoist refuse : ${r?.error ?? 'réponse inattendue'}`);
+  await env.STATE.put(OTHERS_KEY, JSON.stringify({ ...o, tasks: o.tasks.filter((t) => t.id !== id) }));
 }
 
 /** Tâches ouvertes qui ne sont pas dans Todoist (créées avant la mise en service, ou à la demande). */

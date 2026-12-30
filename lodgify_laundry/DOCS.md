@@ -368,7 +368,9 @@ Facultatif. **Logement → Todoist** envoie les tâches dans le projet de ton ch
 2. Colle-le dans l'option **Jeton API Todoist** du module, enregistre et redémarre.
 3. Dans Logement → Todoist, touche **Découvrir mes projets**, puis choisis un projet
    ou une section. Un projet créé plus tard apparaît après **Redécouvrir**.
-4. Commence en **Rodage** pour voir ce qui serait envoyé, puis passe **En service**.
+4. Règle **Envoi** sur **En service** : rien ne part en *Rodage* (qui montre ce qui serait
+   envoyé) ni en *Désactivé*. L'encadré en haut de la page indique l'état et le dernier
+   échange.
 
 Chaque type de tâche a ses valeurs par défaut : envoi, destination, date prévue,
 heure, échéance, priorité, durée et rappel. Une date choisie sur la tâche passe
@@ -379,6 +381,12 @@ Une tâche terminée ou redatée d'un côté l'est de l'autre. Ce qui est fait i
 aussitôt ; ce qui est fait dans Todoist est repris toutes les 10 minutes environ. Si la
 date a changé des deux côtés, celle saisie ici l'emporte. Titre, note et échéance
 suivent toujours ce module. Une tâche supprimée dans Todoist reste à faire ici.
+Les autres tâches **planifiées** (date ou échéance) des projets et sections choisis
+s'affichent dans l'onglet Tâches et à leur jour dans Aujourd'hui et Planning, relues
+toutes les 10 minutes environ. Tu peux les terminer ici ; le reste se modifie dans
+Todoist. Celles en retard ne figurent que dans l'onglet Tâches. Case à décocher dans
+Logement → Todoist si tu ne les veux pas.
+
 La note part avec la tâche (elle peut reprendre un passage du message reçu) ; les
 photos ne partent pas.
 
@@ -1207,6 +1215,7 @@ Toutes les données sont dans `/data/state.json`, dans le dossier du module :
 | `menagefait:<clé>` | Ménage signalé terminé | 13 mois |
 | `tasks:settings` | Rappels des tâches | permanente |
 | `todoist:settings`, `todoist:catalog`, `todoist:status` | Réglages Todoist, projets découverts, dernière erreur | permanente |
+| `todoist:others` | Tâches Todoist planifiées affichées ici | relue toutes les 10 min |
 | `todoist:link:<id>` | Lien entre une tâche et Todoist | 13 mois après la fin |
 | `ui:settings` | Couleur dominante | permanente |
 | `meta:schema` | Version du module qui a ouvert les données en dernier | écrasée |
@@ -1252,9 +1261,8 @@ e-mail) ne sont pas stockées.
   Assistant. Si une clé est compromise, régénère-la chez Lodgify, Brevo ou Todoist et
   mets à jour l'option.
 - **Todoist** : le jeton donne accès à tout le compte, Todoist n'en propose pas de
-  plus limité. Le module lit la liste des projets, sections et étiquettes, et
-  uniquement les tâches qu'il a créées (sauf pour retrouver un envoi dont la réponse
-  s'est perdue : il relit alors le projet choisi).
+  plus limité. Le module lit la liste des projets, sections et étiquettes, les tâches
+  qu'il a créées et, si l'affichage est activé, celles des projets et sections choisis.
 - **Utilisateurs** : toute personne qui a un compte Home Assistant avec le
   panneau Blanchisserie y a accès. Pour restreindre, réserve le panneau aux
   administrateurs (Paramètres → Personnes) ou ne l'affiche pas dans la barre

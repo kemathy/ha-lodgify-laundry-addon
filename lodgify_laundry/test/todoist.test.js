@@ -45,7 +45,7 @@ function fakeTodoist() {
       return json({ sync_status, temp_id_mapping });
     }
     if (path === '/tasks/completed/by_completion_date') return json({ items: [...s.tasks.values()].filter((t) => t.checked), next_cursor: null });
-    if (path === '/tasks') return json({ results: [...s.tasks.values()].filter((t) => !t.checked && t.project_id === url.searchParams.get('project_id')), next_cursor: null });
+    if (path === '/tasks') return json({ results: [...s.tasks.values()].filter((t) => !t.checked && (url.searchParams.get('section_id') ? t.section_id === url.searchParams.get('section_id') : t.project_id === url.searchParams.get('project_id'))), next_cursor: null });
     const t = s.tasks.get(path.split('/')[2]);
     return t && !t.checked ? json(t) : json({}, 404);
   };
@@ -188,8 +188,9 @@ describe('envoi', () => {
 
   it('refus de Todoist : signalé, sans insister', async () => {
     await live(); const t = await add(); td.refuse = 'Invalid'; await syncTodoist(env);
-    const n = td.calls.length; await syncTodoist(env);
-    expect(td.calls.length).toBe(n);
+    const posts = () => td.calls.filter((c) => c.startsWith('POST')).length;
+    const n = posts(); await syncTodoist(env);
+    expect(posts()).toBe(n);
     expect(await html(`/tache?id=${t.id}`)).toContain('Todoist a refusé : Invalid');
     td.refuse = null; await post('/todoist/envoyer', { id: t.id }); only();
   });
@@ -198,6 +199,67 @@ describe('envoi', () => {
     await live(); td.sections = []; await discover(env); await add(); await syncTodoist(env);
     expect(td.tasks.size).toBe(0);
     expect((await loadStatus(env)).error).toContain('n’existe plus');
+  });
+});
+
+describe('tâches déjà dans Todoist', () => {
+  const put = (id, t) => td.tasks.set(id, { id, checked: false, project_id: 'pGite', section_id: 'sCour', priority: 1, content: id, ...t });
+
+  it('affiche les tâches planifiées de la section choisie, sans doublon avec les nôtres', async () => {
+    put('x1', { content: '**Payer** la [taxe](https://exemple.fr)', due: { date: '2026-12-05' } });
+    put('x2', { content: 'Sans date' });
+    put('x3', { content: 'Ailleurs', section_id: null, due: { date: '2026-12-05' } });
+    put('x4', { content: 'Vieille tâche', due: { date: '2026-12-01' } });
+    put('x5', { content: 'Assurance', deadline: { date: '2026-12-04' } });
+    await live(); await add(); await syncTodoist(env);
+    const p = await html('/taches');
+    expect(p).toContain('Planifiées dans Todoist');
+    expect(p).toContain('<b>Payer la taxe</b>');
+    expect(p).toContain('app.todoist.com/app/task/x1');
+    expect(p).toMatch(/En retard · mardi 1(er)? décembre/);
+    expect(p).not.toMatch(/Sans date<\/b>|Ailleurs/);
+    expect(p.match(/Changer l’ampoule<\/b>/g)).toHaveLength(1);
+    const home = await html('/');
+    expect(home).toContain('Assurance'); // demain
+    expect(home).not.toContain('Vieille tâche');
+    expect(await html('/planning')).toContain('Payer la taxe');
+  });
+
+  it('même envoi désactivé ; rien si l’affichage est décoché', async () => {
+    put('x1', { content: 'Payer', due: { date: '2026-12-05' } });
+    await live({ mode: 'off' }); await syncTodoist(env);
+    expect(await html('/taches')).toContain('Payer');
+    await live({ mode: 'off', show: false }); await syncTodoist(env);
+    expect(await html('/taches')).not.toContain('Payer');
+  });
+
+  it('se termine d’ici', async () => {
+    put('x1', { content: 'Payer', due: { date: '2026-12-05' } });
+    await live(); await syncTodoist(env);
+    expect(await post('/todoist/terminer', { id: 'x1', back: '/taches' })).toContain('Terminée dans Todoist');
+    expect(td.tasks.get('x1').checked).toBe(true);
+    expect(await html('/taches')).not.toContain('Payer');
+    expect(await post('/todoist/terminer', { id: 'inconnue' })).toContain('introuvable');
+  });
+
+  it('panne de Todoist : garde la dernière liste', async () => {
+    put('x1', { content: 'Payer', due: { date: '2026-12-05' } });
+    await live(); await syncTodoist(env); td.fail = 503;
+    await syncTodoist(env).catch(() => {});
+    expect(await html('/taches')).toContain('Payer');
+  });
+
+  it('envoi désactivé : dit clairement que rien ne part, et se met en service en un geste', async () => {
+    const t = await add({ createdAt: '2026-12-01T10:00:00Z' });
+    await discover(env);
+    expect(await post('/todoist', { mode: 'off', dest: 's:sCour', show: '1' })).toContain('rien ne partira');
+    expect(await html('/todoist')).toContain('Envoi désactivé : rien ne part');
+    expect(await html(`/tache?id=${t.id}`)).toContain('Rien ne part');
+    await post('/todoist/activer');
+    const p = await html('/todoist');
+    expect(p).toContain('Dernier échange'); expect(p).toContain('Envoyer cette tâche');
+    await post('/tache', { title: 'Nouvelle', type: 'reparation', dueKind: 'none' });
+    expect([...td.tasks.values()].map((x) => x.content)).toContain('Nouvelle');
   });
 });
 

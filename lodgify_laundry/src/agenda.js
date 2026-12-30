@@ -86,7 +86,7 @@ export const who = (ev) => (ev.tone === 'bad' || ev.tone === 'warn' ? '' : ev.wh
 
 /** Une ligne d'agenda. */
 function row(ev) {
-  const main = ev.href ? `<a class="ag-main" href="${ev.href}"${ev.drawer ? ' data-drawer' : ''}>` : '<div class="ag-main">';
+  const main = ev.href ? `<a class="ag-main" href="${ev.href}"${ev.drawer ? ' data-drawer' : ev.external ? ' target="_blank" rel="noopener noreferrer"' : ''}>` : '<div class="ag-main">';
   return `<div class="ag-row${ev.past ? ' past' : ''}${ev.tone === 'bad' ? ' bad' : ''}">
     <span class="ag-time">${esc(ev.time ?? '')}</span>
     <span class="ag-ico t-${ev.tone ?? 'neutral'}${who(ev)}">${icon(ev.icon, 18)}</span>
@@ -248,6 +248,13 @@ export function dayEvents(state, date, { flux = 'tout', stays = true, sms = true
       out.push({ sort: 9004, icon: TYPES[t.type].icon, who: 'moi', tone: late ? 'bad' : 'neutral', title: t.title,
         sub: [TYPES[t.type].label, dueText(t)].filter(Boolean).join(' · '), status: late ? chip('bad', 'clock', 'En retard', '', 'en retard') : t.status === 'blocked' ? chip('warn', 'pause', 'Bloquée') : '',
         href: `/tache?id=${t.id}`, primary: date <= today ? { label: 'Terminer', icon: 'check', post: '/tache/statut', fields: [['id', t.id], ['status', 'done'], ['back', back.startsWith('/planning') ? '/planning' : '/']] } : null });
+    }
+  }
+  // Tâches planifiées dans Todoist, à leur jour (les retards restent dans l'onglet Tâches)
+  if (flux === 'tout' || flux === 'taches') {
+    for (const t of (state.todoist ?? []).filter((x) => x.day === date)) {
+      out.push({ sort: 9005, time: t.time ? t.time.replace(':', 'h') : undefined, icon: 'check', who: 'moi', tone: 'neutral', title: t.title, sub: ['Todoist', t.where, t.date ? '' : 'échéance'].filter(Boolean).join(' · '),
+        href: t.url, external: true, primary: date <= today ? { label: 'Terminer', icon: 'check', post: '/todoist/terminer', fields: [['id', t.id], ['back', back.startsWith('/planning') ? '/planning' : '/']] } : null });
     }
   }
   // Alertes de stock (jours de franchissement du seuil seulement)

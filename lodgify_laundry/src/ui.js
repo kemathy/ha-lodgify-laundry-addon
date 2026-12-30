@@ -59,6 +59,7 @@ import { clearCalendarCache, createToken, listTokens, revokeToken } from './cale
 import { cleaningRoute } from './uiCleaning.js';
 import { isOpen, loadCleanDone, nextArrival, tasksFor, dueText, isLate, TYPES } from './tasks.js';
 import { loadAccent } from './accent.js';
+import { loadOthers } from './todoist.js';
 import { tasksRoute } from './uiTasks.js';
 import { hookRoute } from './uiHook.js';
 import { archiveLots, loadArchive, loadNotes, lotStats, saveNote, loadWashes, saveWashes, loadInvoices, saveInvoice, washStats } from './lots.js';
@@ -351,6 +352,7 @@ function minProjection(state, horizon = 14) {
 /** Tâches et ménages terminés, pour le fil et le planning. */
 async function withTasks(env, state) {
   state.tasks = await tasksFor(env, state).catch((err) => { console.error('Tâches :', err.message); return []; });
+  state.todoist = await loadOthers(env).catch(() => []);
   state.cleanDone = await loadCleanDone(env).catch(() => ({}));
   return state;
 }
@@ -437,7 +439,7 @@ async function pageState(env, ctx) {
           <div class="row" style="gap:12px;align-items:flex-start;flex-wrap:nowrap"><span class="ag-ico t-${nextEv.ev.tone ?? 'neutral'}">${icon(nextEv.ev.icon, 18)}</span>
           <div class="grow"><b class="hero-t">${esc(nextEv.ev.title)}</b>${nextEv.ev.sub ? `<div class="mut">${esc(nextEv.ev.sub)}</div>` : ''}${nextEv.ev.status ? `<div class="row" style="gap:6px;margin-top:6px">${nextEv.ev.status}</div>` : ''}</div></div>
           ${alertsFold(nextEv.ev.alerts)}
-          <div class="hero-a">${agendaPrimary(nextEv.ev.primary)}${nextEv.ev.href ? `<a class="btn small ghost" href="${nextEv.ev.href}"${nextEv.ev.drawer ? ' data-drawer' : ''}>Détail</a>` : ''}${agendaMenu(nextEv.ev.title, nextEv.ev.more ?? [])}</div></div></section>`
+          <div class="hero-a">${agendaPrimary(nextEv.ev.primary)}${nextEv.ev.href ? `<a class="btn small ghost" href="${nextEv.ev.href}"${nextEv.ev.drawer ? ' data-drawer' : nextEv.ev.external ? ' target="_blank" rel="noopener noreferrer"' : ''}>Détail</a>` : ''}${agendaMenu(nextEv.ev.title, nextEv.ev.more ?? [])}</div></div></section>`
       : `<section class="hero"><div class="card hero-c mut">${icon('check', 18)} Rien de prévu dans les 14 prochains jours.</div></section>`;
   const status = urgent.length
     ? `<a class="chip t-warn" href="#a-traiter">${icon('alert', 14)}${urgent.length} à traiter</a>`
