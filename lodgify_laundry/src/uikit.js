@@ -8,7 +8,7 @@
 
 import { accentCss } from './accent.js';
 import { esc, formatDay } from './linen.js';
-import { CSS_NAV, JS_NAV, backBar } from './nav.js';
+import { CSS_NAV, JS_FRESH, JS_NAV, backBar } from './nav.js';
 import { CSS4, JS4 } from './theme4.js';
 
 // --- Icônes (SVG en ligne, trait 2 px, 24 × 24) --------------------------------------------
@@ -495,7 +495,7 @@ export function layout(ctx, title, body, { counts = {}, bar = true } = {}) {
 ${backBar(ctx, title)}<main id="main">${sub}${body}</main>${bar ? `<div class="capbar"><a class="capture" href="/noter">Colle ou dicte un message<i>${icon('plus', 20)}</i></a></div>` : ''}
 <footer>Connecté : ${esc(ctx.user)} · <a href="${esc(ctx.docsUrl)}" target="_blank" rel="noopener noreferrer">Documentation</a> · <a href="#" onclick="document.getElementById('keys').classList.add('on');return false">Raccourcis</a></footer>
 <div class="scrim" data-close></div><aside class="drawer" id="drawer" aria-hidden="true" aria-label="Détail"><div class="dh"><b class="grow">Détail</b><button class="iconbtn" type="button" data-close aria-label="Fermer">${icon('close', 20)}</button></div><div class="db" id="drawer-body"></div></aside>
-${palette()}${toast}<script>${APP}</script><script>${JS4}</script><script>${JS_NAV}</script></body></html>`, { headers });
+${palette()}${toast}<script>${APP}</script><script>${JS4}</script><script>${JS_NAV}</script>${ctx.todoist ? `<script>${JS_FRESH}</script>` : ''}</body></html>`, { headers });
 }
 
 export function sparkSvg(values, { reserve = null, cls = 'spark', w = 120, h = 28 } = {}) {

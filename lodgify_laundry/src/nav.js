@@ -34,6 +34,22 @@ export const CSS_NAV = `
 .backbar+main{padding-top:4px}
 @media (max-width:720px){.backbar:not(.root){position:sticky;top:0;z-index:15}}`;
 
+/**
+ * Todoist : à l'ouverture (ou au retour dans l'application), demande une relecture, puis recharge
+ * la page si quelque chose a changé et que l'utilisateur n'est pas en train d'y faire quelque chose.
+ */
+export const JS_FRESH = `(function(){var d=document,bar=d.querySelector('.backbar');if(!bar||!/^\\/(planning|taches)?$/.test(bar.getAttribute('data-path')))return;
+var path=bar.getAttribute('data-path'),base=location.pathname.slice(0,-path.length),last=0,touched=false;
+['pointerdown','keydown'].forEach(function(n){d.addEventListener(n,function(){touched=Date.now();},true);});
+function busy(){var a=d.activeElement;return Date.now()-touched<1500||(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName))||d.querySelector('.drawer.on,.palette.on,#palette.on,details.menu[open],.sheet-bg:not([hidden])');}
+function go(n){if(d.hidden)return;if(busy()){if(n<20)setTimeout(function(){go(n+1);},1500);return;}
+ var q=new URLSearchParams(location.search);q.delete('ok');q.delete('err');q=q.toString();var u=location.pathname+(q?'?'+q:'');
+ if(u!==location.pathname+location.search)history.replaceState(history.state,'',u+location.hash);location.reload();}
+function ask(){if(d.hidden||Date.now()-last<30000)return;last=Date.now();
+ fetch(base+'/todoist/relire',{cache:'no-store'}).then(function(r){return r.ok?r.json():{};}).then(function(j){if(j.changed)go(0);}).catch(function(){});}
+ask();d.addEventListener('visibilitychange',ask);window.addEventListener('pageshow',function(e){if(e.persisted)ask();});
+})();`;
+
 export const JS_NAV = `(function(){var bar=document.querySelector('.backbar');if(!bar)return;
 var K='intendance:nav',F='intendance:nav-flag',path=bar.getAttribute('data-path'),full=location.pathname;
 var base=full.slice(-path.length)===path?full.slice(0,-path.length):'';
