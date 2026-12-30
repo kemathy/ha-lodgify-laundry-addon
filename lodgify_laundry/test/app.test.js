@@ -1478,7 +1478,10 @@ describe('ménage : interface', () => {
     expect(cfg).toMatchObject({ mode: 'test', sendHour: 19, sendMinute: 30, alertDays: 60, managerPhone: '+33639980001', sender: 'GiteTest' });
     expect(cfg.sites.pins).toEqual({ departTime: '11h', arriveTime: '17h' });
     html = await (await get(e, '/configuration/menage')).text();
-    expect(html).toContain('aria-label="Configuration"'); // dans la configuration, pas dans l'onglet Ménage
+    expect(html).toContain('aria-label="Retour : Logement"'); // page de réglage : flèche retour, pas les onglets du Ménage
+    expect(html).not.toContain('class="msub');
+    expect(await (await get(e, '/menage')).text()).toContain('class="msub');
+    expect(await (await get(e, '/logement')).text()).toMatch(/class="backbar root"[^>]* hidden>/); // onglet : pas de flèche
     expect(loc(await get(e, '/menage/reglages'))).toBe('/configuration/menage');
     expect(html).toContain('Rappel menage demain 12/01 : Logement - depart 11h. Arrivee 16h');
 

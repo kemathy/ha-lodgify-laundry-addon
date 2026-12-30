@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.1.4
+
+- **Flèche retour** en haut à gauche de toutes les pages intérieures, avec le nom de la page précédente. Elle ramène toujours à la page d'où tu viens, à l'endroit où tu l'avais laissée, même après un enregistrement.
+- Les bulles qui listaient tous les réglages en haut de chaque page disparaissent : la liste est dans **Logement**.
+
 ## 4.1.3
 
 - **Correctifs désactivables** : Réglages → Mails et correctifs → **Désactivés**. Quand un ramassage déjà annoncé change, rien ne part à la blanchisserie et rien n'est à valider. Le stock suit le changement, et le ramassage indique « Modifié, non signalé » ; tu peux toujours envoyer un correctif depuis son menu ⋯. Les annonces et les annulations restent automatiques.

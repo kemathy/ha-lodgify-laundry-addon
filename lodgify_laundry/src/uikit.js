@@ -8,6 +8,7 @@
 
 import { accentCss } from './accent.js';
 import { esc, formatDay } from './linen.js';
+import { CSS_NAV, JS_NAV, backBar } from './nav.js';
 import { CSS4, JS4 } from './theme4.js';
 
 // --- Icônes (SVG en ligne, trait 2 px, 24 × 24) --------------------------------------------
@@ -122,9 +123,6 @@ a{color:var(--ll-accent-text)}.ic{flex:none;vertical-align:middle}
 .tabs .count{background:var(--t-warn-bg);color:var(--t-warn-fg);border-radius:999px;font-size:11px;font-weight:700;padding:0 6px;line-height:18px}
 .topact{display:flex;gap:4px}.iconbtn{display:inline-grid;place-items:center;width:36px;height:36px;border-radius:50%;border:0;background:none;color:var(--ll-muted);cursor:pointer;padding:0}
 .iconbtn:hover{background:var(--t-neutral-bg);color:var(--ll-text)}
-.subnav{max-width:1180px;margin:0 auto;padding:10px 16px 0;display:flex;gap:6px;flex-wrap:wrap}
-.subnav a{padding:6px 12px;border-radius:999px;color:var(--ll-muted);text-decoration:none;font-weight:500;font-size:13px;border:1px solid var(--ll-line);background:var(--ll-card)}
-.subnav a.on{background:var(--t-info-bg);color:var(--t-info-fg);border-color:transparent}
 main{max-width:1180px;margin:0 auto;padding:18px 16px 64px}main>h1+.sub{margin-bottom:16px}main>h1{margin-bottom:2px}
 h1{font-size:22px;font-weight:600;margin:0;letter-spacing:-.01em}h2{font-size:16px;font-weight:600;margin:26px 0 10px}h3{font-size:15px;font-weight:600;margin:0}
 .head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px}.sub{color:var(--ll-muted);font-size:13px;margin:2px 0 0}
@@ -482,23 +480,22 @@ export function layout(ctx, title, body, { counts = {}, bar = true } = {}) {
       : n.href === '/taches' ? /^\/taches?(\/|$)/.test(path) : path.startsWith(n.href));
   const tabs = NAV.map((n) => `<a href="${n.href}" class="${active(n) ? 'on' : ''}" data-key="${n.key}"${active(n) ? ' aria-current="page"' : ''}>${icon(n.icon, 20)}<span>${esc(n.label)}</span>${counts[n.href] ? `<b class="count">${counts[n.href]}</b>` : ''}</a>`).join('');
   const MENAGE = [['/menage', 'Rotations'], ['/menage/intervenants', 'Intervenants'], ['/menage/absences', 'Indisponibilités']];
-  const sub = inConfig && path !== '/configuration'
-    ? `<nav class="subnav" aria-label="Configuration">${CONFIG_NAV.map((c) => `<a href="${c.href}" class="${path.startsWith(c.href) ? 'on' : ''}">${esc(c.label)}</a>`).join('')}</nav>`
-    : path.startsWith('/menage') ? `<nav class="subnav" aria-label="Ménage">${MENAGE.map(([h, l]) => `<a href="${h}" class="${(h === '/menage' ? path === h : path.startsWith(h)) ? 'on' : ''}">${l}</a>`).join('')}</nav>` : '';
+  const sub = MENAGE.some(([h]) => h === path)
+    ? `<nav class="msub seg" aria-label="Ménage">${MENAGE.map(([h, l]) => `<a href="${h}" class="${path === h ? 'on' : ''}"${path === h ? ' aria-current="page"' : ''}>${l}</a>`).join('')}</nav>` : '';
   const flash = ctx.url.searchParams.get('ok');
   const err = ctx.url.searchParams.get('err');
   const toast = flash ? `<div class="toast" role="status">${icon('check')}${esc(flash)}</div>` : err ? `<div class="toast t-bad" role="alert">${icon('alert')}${esc(err)}</div>` : '';
   return new Response(`<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex">
-<title>${esc(title)} – Intendance</title><style>${CSS}${CSS4}${accentCss(ctx.accent)}</style><script>${BRIDGE}</script></head><body${bar ? '' : ' class="nobar"'}>
+<title>${esc(title)} – Intendance</title><style>${CSS}${CSS4}${CSS_NAV}${accentCss(ctx.accent)}</style><script>${BRIDGE}</script></head><body${bar ? '' : ' class="nobar"'}>
 <header class="top"><div class="in"><a class="brand" href="/">${'<span class="logo">'}${icon('home', 18)}</span><span>Intendance</span></a>
 <nav class="tabs" aria-label="Navigation principale">${tabs}</nav>
 <div class="topact">${bar ? `<a class="capture" href="/noter" data-key="n">Noter un message<i>${icon('plus', 16)}</i></a>` : ''}<button class="iconbtn only-desktop" type="button" onclick="document.getElementById('palette').classList.add('on');document.querySelector('#palette input').focus()" title="Palette de commandes (/)" aria-label="Palette de commandes">${icon('search', 20)}</button>
 <a class="iconbtn" href="${esc(ctx.docsUrl)}" target="_blank" rel="noopener noreferrer" title="Aide" aria-label="Aide">${icon('help', 20)}</a></div></div></header>
-${sub}<main id="main">${body}</main>${bar ? `<div class="capbar"><a class="capture" href="/noter">Colle ou dicte un message<i>${icon('plus', 20)}</i></a></div>` : ''}
+${backBar(ctx, title)}<main id="main">${sub}${body}</main>${bar ? `<div class="capbar"><a class="capture" href="/noter">Colle ou dicte un message<i>${icon('plus', 20)}</i></a></div>` : ''}
 <footer>Connecté : ${esc(ctx.user)} · <a href="${esc(ctx.docsUrl)}" target="_blank" rel="noopener noreferrer">Documentation</a> · <a href="#" onclick="document.getElementById('keys').classList.add('on');return false">Raccourcis</a></footer>
 <div class="scrim" data-close></div><aside class="drawer" id="drawer" aria-hidden="true" aria-label="Détail"><div class="dh"><b class="grow">Détail</b><button class="iconbtn" type="button" data-close aria-label="Fermer">${icon('close', 20)}</button></div><div class="db" id="drawer-body"></div></aside>
-${palette()}${toast}<script>${APP}</script><script>${JS4}</script></body></html>`, { headers });
+${palette()}${toast}<script>${APP}</script><script>${JS4}</script><script>${JS_NAV}</script></body></html>`, { headers });
 }
 
 export function sparkSvg(values, { reserve = null, cls = 'spark', w = 120, h = 28 } = {}) {

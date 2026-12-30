@@ -117,7 +117,7 @@ async function pageNew(env, ctx) {
   try { state = await loadState(env); } catch (err) { return failed(ctx, 'Nouvelle tâche', err); }
   const q = ctx.url.searchParams;
   const t = { type: TYPES[q.get('type')] ? q.get('type') : 'reparation', title: '', note: '', date: null, due: { kind: 'arrival' }, propertyId: defaultProperty(state.config), cost: null, photos: [] };
-  return layout(ctx, 'Nouvelle tâche', `<a class="backl" href="/taches">Tâches</a><h1>Nouvelle tâche</h1>${taskForm(t, { state, isNew: true })}`);
+  return layout(ctx, 'Nouvelle tâche', `<h1>Nouvelle tâche</h1>${taskForm(t, { state, isNew: true })}`);
 }
 
 async function postTask(env, ctx, form) {
@@ -143,7 +143,7 @@ async function postTask(env, ctx, form) {
 
 async function pageTask(env, ctx) {
   const found = await loadTask(env, ctx.url.searchParams.get('id'));
-  if (!found) return layout(ctx, 'Tâche', '<a class="backl" href="/taches">Tâches</a><h1>Tâche introuvable</h1>');
+  if (!found) return layout(ctx, 'Tâche', '<h1>Tâche introuvable</h1>');
   let state;
   try { state = await loadState(env); } catch (err) { return failed(ctx, 'Tâche', err); }
   const { today, tz } = state;
@@ -153,8 +153,7 @@ async function pageTask(env, ctx) {
   const box = (l, v, cls = '') => `<div class="fact3 ${cls}"><span>${l}</span><b>${v}</b></div>`;
   const windows = isOpen(t) && t.type !== 'achat' && t.type !== 'administratif' ? freeWindows(state, t.propertyId) : [];
   const post = (action, fields, inner, cls) => `<form method="post" action="${action}">${Object.entries({ id: t.id, ...fields }).map(([k, v]) => `<input type="hidden" name="${k}" value="${esc(v)}">`).join('')}<button class="${cls}">${inner}</button></form>`;
-  return layout(ctx, t.title, `<a class="backl" href="/taches">Tâches</a>
-    <h1>${esc(t.title)}</h1><p class="sub">${esc([TYPES[t.type].label, activeProps(state.config).length > 1 ? state.config.properties[t.propertyId]?.name : ''].filter(Boolean).join(' · '))}${isOpen(t) ? '' : ` · ${esc(STATUSES[t.status].toLowerCase())}${t.doneAt ? ` le ${esc(when(t.doneAt, tz))}` : ''}`}</p>
+  return layout(ctx, t.title, `<h1>${esc(t.title)}</h1><p class="sub">${esc([TYPES[t.type].label, activeProps(state.config).length > 1 ? state.config.properties[t.propertyId]?.name : ''].filter(Boolean).join(' · '))}${isOpen(t) ? '' : ` · ${esc(STATUSES[t.status].toLowerCase())}${t.doneAt ? ` le ${esc(when(t.doneAt, tz))}` : ''}`}</p>
     <div class="facts3">${box('Prévue', t.date ? (t.date === today ? 'aujourd’hui' : esc(formatDay(t.date))) : 'sans date')}${box('Échéance', t.due.date ? esc(formatDay(t.due.date)) : t.due.kind === 'arrival' ? 'prochaine arrivée' : 'aucune', late ? 'late' : '')}${box('Statut', late ? 'en retard' : esc(STATUSES[t.status].toLowerCase()), late ? 'late' : '')}</div>
     <div class="tk-acts">${isOpen(t) ? `${post('/tache/statut', { status: 'done', back: '/taches' }, `${icon('check', 18)}Terminer`, 'primary')}${t.status === 'blocked' ? post('/tache/statut', { status: 'open', back: `/tache?id=${t.id}` }, 'Débloquer', '') : post('/tache/statut', { status: 'blocked', back: `/tache?id=${t.id}` }, 'Bloquée', '')}` : post('/tache/statut', { status: 'open', back: `/tache?id=${t.id}` }, `${icon('undo', 18)}Rouvrir`, '')}</div>
     ${t.note ? `<div class="card" style="white-space:pre-wrap">${esc(t.note)}</div>` : ''}
@@ -390,7 +389,7 @@ async function postNoteSave(env, ctx, form) {
 async function pageMessages(env, ctx) {
   const tz = env.TZ || 'Europe/Paris';
   const list = await loadMessages(env);
-  return layout(ctx, 'Messages notés', `<a class="backl" href="/logement">Logement</a><h1>Messages notés</h1>
+  return layout(ctx, 'Messages notés', `<h1>Messages notés</h1>
     ${list.length ? list.map((m) => `<div class="bubble w-${esc(m.who)}"><b>${esc(WHO[m.who] ?? '')}, ${esc(when(m.at, tz))}</b><div style="white-space:pre-wrap">${esc(m.text)}</div>${m.actions.length ? `<ul>${m.actions.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>` : '<span class="mut small">Gardé sans action</span>'}</div>`).join('') : '<div class="card mut">Aucun message noté pour l’instant.</div>'}`);
 }
 
@@ -428,12 +427,11 @@ async function pageShortage(env, ctx) {
   const plan = state.plans.find((p) => p.site.id === q.get('site')) ?? state.plans[0];
   const item = state.config.items.find((i) => i.key === q.get('article'));
   const s = plan && item ? shortageOf(plan, item, state.today) : null;
-  if (!s) return layout(ctx, 'Rupture', '<a class="backl" href="/stock">Stock</a><h1>Pas de rupture prévue</h1><p class="mut">Cet article ne manque pas dans les 60 prochains jours.</p>');
+  if (!s) return layout(ctx, 'Rupture', '<h1>Pas de rupture prévue</h1><p class="mut">Cet article ne manque pas dans les 60 prochains jours.</p>');
   const lab = (n) => pluralLabel(item.label, n).toLowerCase();
   const closure = (plan.rules.closures ?? []).find((c) => c.from <= s.date && c.to >= addDays(s.date, -21));
   const buy = (n, effect, on) => `<label class="act"><input type="radio" name="qty" value="${n}"${on ? ' checked' : ''}><span class="grow"><b>Acheter ${n} ${esc(lab(n))}</b><small>${effect}</small></span></label>`;
-  return layout(ctx, 'Rupture', `<a class="backl" href="/stock">Stock</a>
-    <div class="alertbox"><h1>Il manquera ${s.count} ${esc(lab(s.count))} le ${esc(formatDay(s.date))}</h1><p>${closure ? `La blanchisserie est fermée du ${esc(formatDay(closure.from))} au ${esc(formatDay(closure.to))}.` : 'Les séjours s’enchaînent plus vite que les retours de linge.'}${s.need > s.count ? ` Le manque monte à ${s.need} dans les 60 jours.` : ''}</p></div>
+  return layout(ctx, 'Rupture', `<div class="alertbox"><h1>Il manquera ${s.count} ${esc(lab(s.count))} le ${esc(formatDay(s.date))}</h1><p>${closure ? `La blanchisserie est fermée du ${esc(formatDay(closure.from))} au ${esc(formatDay(closure.to))}.` : 'Les séjours s’enchaînent plus vite que les retours de linge.'}${s.need > s.count ? ` Le manque monte à ${s.need} dans les 60 jours.` : ''}</p></div>
     <h2>${esc(item.label)} : propre au placard</h2><div class="steps5">${s.steps.map((x) => `<div class="${x.n < 0 ? 'bad' : x.n < s.reserve ? 'low' : ''}"><b>${x.n < 0 ? `−${-x.n}` : x.n}</b><span>${esc(formatDay(x.date).replace(/^\S+ /, ''))}</span></div>`).join('')}</div>
     <p class="mut">Réserve à garder : ${s.reserve}. <a href="/stock?jour=${s.date}">Voir dans le temps</a></p>
     <form method="post" action="/stock/rupture" class="note"><input type="hidden" name="site" value="${esc(plan.site.id)}"><input type="hidden" name="article" value="${esc(item.key)}"><h2>Que faire ?</h2>
@@ -476,7 +474,7 @@ async function pageHome(env, ctx) {
 
 async function pageSettings(env, ctx) {
   const s = await loadSettings(env);
-  return layout(ctx, 'Rappels des tâches', `<a class="backl" href="/logement">Logement</a><h1>Rappels des tâches</h1>
+  return layout(ctx, 'Rappels des tâches', `<h1>Rappels des tâches</h1>
     <form method="post" action="/taches/reglages" class="card"><label class="inline"><input type="checkbox" name="remind" value="1"${s.remind ? ' checked' : ''}>Me prévenir par notification Home Assistant</label>
       <label for="s-h">À partir de</label>${select('remindHour', Array.from({ length: 16 }, (_, i) => [i + 6, `${i + 6} h`]), s.remindHour, 'id="s-h"')}
       <p class="mut small">Une notification par jour au plus, pour les tâches prévues le jour même ou dont l’échéance tombe le jour même ou le lendemain. Elle utilise le service de notification choisi dans Réglages.</p><div class="actions"><button class="primary">Enregistrer</button></div></form>`);
@@ -490,7 +488,7 @@ async function postSettings(env, ctx, form) {
 function pageLook(ctx) {
   const custom = !ACCENTS[ctx.accent];
   const sw = (v, label, on, color) => `<label><input type="radio" name="accent" value="${v}"${on ? ' checked' : ''}><span><i style="background:${color}"></i>${label}</span></label>`;
-  return layout(ctx, 'Apparence', `<a class="backl" href="/logement">Logement</a><h1 style="margin-bottom:14px">Apparence</h1>
+  return layout(ctx, 'Apparence', `<h1 style="margin-bottom:14px">Apparence</h1>
     <form method="post" action="/apparence" class="card"><h2 style="margin-top:0">Couleur dominante</h2>
       <div class="sw" role="radiogroup" aria-label="Couleur dominante">${Object.entries(ACCENTS).map(([v, l]) => sw(v, l, v === ctx.accent, v)).join('')}${sw('autre', 'Autre', custom, custom ? ctx.accent : 'conic-gradient(red,#fc0,#0a0,#08f,#90f,red)')}</div>
       <label for="a-c">Autre couleur</label><input id="a-c" type="color" name="custom" value="${ctx.accent}" oninput="this.form.querySelector('[value=autre]').checked=true">

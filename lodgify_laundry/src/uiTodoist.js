@@ -78,7 +78,7 @@ function typeFields(k, t, catalog) {
 }
 
 async function page(env, ctx) {
-  const head = '<a class="backl" href="/logement">Logement</a><h1 style="margin-bottom:14px">Todoist</h1>';
+  const head = '<h1 style="margin-bottom:14px">Todoist</h1>';
   if (!env.TODOIST_API_TOKEN) {
     return layout(ctx, 'Todoist', `${head}<div class="card"><p>Les tâches du logement peuvent partir dans le projet Todoist de ton choix.</p><ol><li>Dans Todoist : Paramètres → Intégrations → Développeur, copie le <b>jeton API</b>.</li><li>Dans Home Assistant : Paramètres → Modules → Intendance → Configuration, colle-le dans <b>Jeton API Todoist</b> et enregistre.</li><li>Redémarre le module, puis reviens ici pour découvrir tes projets.</li></ol><p class="mut small">Ce jeton donne accès à tout ton compte Todoist. Il reste dans la configuration du module.</p></div>`);
   }
