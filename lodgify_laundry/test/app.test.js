@@ -163,19 +163,34 @@ describe('traitement horaire', () => {
     expect((await runPipeline(makeEnv(), { now: at('2026-12-03T06:00:00Z'), force: true })).sites[0].announced).toEqual(['2026-12-07']);
   });
 
+  it('retient correctifs et annulations hors de la plage d’envoi', async () => {
+    const e = makeEnv();
+    await runScheduled(e, THURSDAY_9H);
+    calls = [];
+    bookings[1] = raw(2, '2026-12-04', '2026-12-06', { adults: 6 });
+    expect((await runPipeline(e, { now: at('2026-12-03T21:00:00Z') })).sites[0].corrected).toEqual([]); // 22 h
+    expect(mails()).toHaveLength(0);
+    expect((await runPipeline(e, { now: at('2026-12-04T08:00:00Z') })).sites[0].corrected).toEqual(['2026-12-07']); // 9 h
+    bookings[0].status = 'Declined'; bookings[1].status = 'Declined'; calls = [];
+    expect((await runPipeline(e, { now: at('2026-12-04T18:00:00Z') })).sites[0].cancelled).toEqual([]); // 19 h
+    expect(pickupKeys(e)).toEqual(['pickup:pins:2026-12-07']);
+    expect((await runPipeline(e, { now: at('2026-12-04T18:30:00Z'), force: true })).sites[0].cancelled).toEqual(['2026-12-07']);
+    expect(mails()[0].subject.startsWith('ANNULATION')).toBe(true);
+  });
+
   it('envoie un correctif puis une annulation dans l’heure', async () => {
     const e = makeEnv();
     await runScheduled(e, THURSDAY_9H);
     calls = [];
     bookings[1] = raw(2, '2026-12-04', '2026-12-06', { adults: 6 });
-    const r1 = await runPipeline(e, { now: at('2026-12-03T21:00:00Z') }); // 22 h : correctif quand même
+    const r1 = await runPipeline(e, { now: at('2026-12-03T15:00:00Z') });
     expect(r1.sites[0].corrected).toEqual(['2026-12-07']);
     expect(mails()[0].subject.startsWith('CORRECTIF')).toBe(true);
 
     bookings[0].status = 'Declined';
     bookings[1].status = 'Declined';
     calls = [];
-    const r2 = await runPipeline(e, { now: at('2026-12-03T22:00:00Z') });
+    const r2 = await runPipeline(e, { now: at('2026-12-03T16:00:00Z') });
     expect(r2.sites[0].cancelled).toEqual(['2026-12-07']);
     expect(mails()[0].subject.startsWith('ANNULATION')).toBe(true);
     expect(pickupKeys(e)).toEqual([]);
@@ -671,6 +686,54 @@ describe('interface', () => {
     expect((await runPipeline(e, { now: at('2026-12-03T11:00:00Z') })).pending).toEqual([]);
   });
 
+  it('correctifs désactivés : rien ne part, le stock suit, envoi possible à la main', async () => {
+    const e = makeEnv(config({ general: { mailFrom: 'hote@exemple.fr', mailFromName: 'Gîte Test', alertTo: ['hote@exemple.fr'], correctionMode: 'off' } }));
+    await runScheduled(e, THURSDAY_9H);
+    expect(mails().length).toBeGreaterThan(0); // l'annonce part toujours
+    const reg = () => JSON.parse(e.STATE.data.get('pickup:pins:2026-12-07'));
+    const before = reg().items;
+    calls = [];
+    bookings[1] = raw(2, '2026-12-04', '2026-12-06', { adults: 6 });
+    const home = async () => (await get(e, '/')).text();
+    expect(await home()).not.toContain('Correctif à envoyer');
+    const r = await runPipeline(e, { now: at('2026-12-03T10:00:00Z') });
+    expect(r.sites[0].corrected).toEqual([]);
+    expect(r.pending).toEqual([]);
+    expect(mails()).toHaveLength(0);
+    expect(reg().unsent).toBe(true);
+    expect(reg().items).not.toEqual(before);
+    const page = await (await get(e, '/ramassage?site=pins&anchor=1')).text();
+    expect(page).toContain('Modifié, non signalé');
+    expect(page).toContain('Envoyer un correctif');
+    // Réactivés : l'ancien changement ne part pas tout seul
+    const c = storedConfig(e); c.general.correctionMode = 'auto'; e.STATE.data.set(CONFIG_KEY, JSON.stringify(c));
+    await runPipeline(e, { now: at('2026-12-03T11:00:00Z') });
+    expect(mails()).toHaveLength(0);
+    // À la main
+    await post(e, '/actions/envoyer?site=pins&anchor=1', {});
+    expect(mails()[0].subject.startsWith('CORRECTIF')).toBe(true);
+    expect(reg().unsent).toBeUndefined();
+    // Une annulation part toujours
+    c.general.correctionMode = 'off'; e.STATE.data.set(CONFIG_KEY, JSON.stringify(c));
+    calls = []; bookings.splice(0, 2);
+    await runPipeline(e, { now: at('2026-12-03T12:00:00Z') });
+    expect(mails()).toHaveLength(1);
+    expect(e.STATE.data.has('pickup:pins:2026-12-07')).toBe(false);
+  });
+
+  it('refuse une plage d’envoi vide', async () => {
+    const e = makeEnv();
+    const r = await post(e, '/reglages', { mailFrom: 'hote@exemple.fr', sendFrom: '19', sendUntil: '9' });
+    expect(decodeURIComponent(r.headers.get('location'))).toContain('la fin doit être après');
+    expect(storedConfig(e).general.sendUntil).not.toBe(9);
+  });
+
+  it('enregistrer les mails garde les notifications Home Assistant', async () => {
+    const e = makeEnv(config({ general: { mailFrom: 'hote@exemple.fr', alertTo: ['hote@exemple.fr'], ha: { service: 'notify.mobile_app_iphone', notify: { announce: false } } } }));
+    await post(e, '/reglages', { mailFrom: 'hote@exemple.fr', alertTo: 'hote@exemple.fr', sendFrom: '9', sendUntil: '19', correctionMode: 'off' });
+    expect(storedConfig(e).general).toMatchObject({ correctionMode: 'off', ha: { service: 'notify.mobile_app_iphone', notify: { announce: false } } });
+  });
+
   it('vérifie Brevo et envoie un mail de test', async () => {
     const e = makeEnv();
     let html = await (await post(e, '/reglages/brevo/verifier', {})).text();
@@ -1124,6 +1187,8 @@ describe('ménage : rappels SMS et alertes', () => {
   // Numéros fictifs (plage réservée à la fiction)
   const HOLDER = { id: 'a', name: 'Alice Fictive', phone: '+33639980011', sites: { pins: { role: 'holder' } } };
   const BACKUP = { id: 'b', name: 'Bruno Fictif', phone: '+33639980012', sites: { pins: { role: 'backup', order: 1 } } };
+  /** Plage d'envoi du module (par défaut toute la journée). */
+  const allDay = (e, from = 0, until = 24) => { const c = storedConfig(e); Object.assign(c.general, { sendFrom: from, sendUntil: until }); e.STATE.data.set(CONFIG_KEY, JSON.stringify(c)); return e; };
   const cleanEnv = (cleaning = {}, staff = [HOLDER, BACKUP]) => {
     const e = makeEnv(config({ cleaning: { mode: 'live', managerPhone: '+33639980001', sender: 'GiteTest', ...cleaning } }));
     e.STATE.data.set('cleaning:staff', JSON.stringify(staff));
@@ -1155,7 +1220,7 @@ describe('ménage : rappels SMS et alertes', () => {
   });
 
   it('envoie tout de suite une rotation qui apparaît après l’heure, et un changement après envoi', async () => {
-    const e = cleanEnv();
+    const e = allDay(cleanEnv());
     await processCleaning(e, PARIS_18H05);
     bookings[1] = raw(2, '2026-12-04', '2026-12-06', { adults: 6 }); // l'arrivée du jour change
     await runPipeline(e, { now: at('2026-12-03T17:40:00Z'), dryRun: true }).catch(() => {});
@@ -1166,7 +1231,7 @@ describe('ménage : rappels SMS et alertes', () => {
   });
 
   it('annule le rappel si la réservation est annulée après l’envoi', async () => {
-    const e = cleanEnv();
+    const e = allDay(cleanEnv());
     await processCleaning(e, PARIS_18H05);
     bookings.splice(0, 1);
     await processCleaning(e, at('2026-12-03T19:30:00Z'));
@@ -1242,7 +1307,7 @@ describe('ménage : rappels SMS et alertes', () => {
   it('jamais de nouvel SMS après un redémarrage, une mise à jour ou un changement de réglage', async () => {
     const { FileStore } = await import('../src/store.js');
     const file = `/tmp/ll-restart-${process.pid}-${Date.now()}.json`;
-    const base = cleanEnv();
+    const base = allDay(cleanEnv());
     let st = new FileStore(file, { delayMs: 1 });
     for (const [k, v] of base.STATE.data) await st.put(k, v);
     await processCleaning({ ...base, STATE: st }, at('2026-12-04T06:00:00Z')); // matin de la rotation
@@ -1283,7 +1348,7 @@ describe('ménage : rappels SMS et alertes', () => {
   });
 
   it('changements en rafale : au plus un SMS par heure, 3 par jour, puis alerte', async () => {
-    const e = cleanEnv();
+    const e = allDay(cleanEnv());
     await processCleaning(e, PARIS_18H05);
     const bump = async (adults, iso) => {
       bookings[1] = raw(2, '2026-12-04', '2026-12-06', { adults });
@@ -1300,6 +1365,25 @@ describe('ménage : rappels SMS et alertes', () => {
     await bump(7, '2026-12-03T21:20:00Z'); // 4e : bloqué, gérant prévenu
     expect(sms()).toHaveLength(0);
     expect(mails().some((m) => /3 SMS lui ont déjà été envoyés/.test(m.textContent))).toBe(true);
+  });
+
+  it('plage d’envoi : rappel à son heure, changements retenus jusqu’à l’ouverture', async () => {
+    const e = allDay(cleanEnv(), 9, 17); // plage fermée à l'heure du rappel (18 h)
+    await processCleaning(e, PARIS_18H05);
+    expect(sms()).toHaveLength(1);
+    const pass = async (iso) => { await runPipeline(e, { now: at(iso), dryRun: true }).catch(() => {}); return processCleaning(e, at(iso)); };
+    bookings[1] = raw(2, '2026-12-04', '2026-12-06', { adults: 5 });
+    await pass('2026-12-03T21:00:00Z');
+    await pass('2026-12-04T06:00:00Z'); // 7 h
+    expect(sms()).toHaveLength(1);
+    await pass('2026-12-04T08:05:00Z'); // 9 h 05
+    expect(sms()).toHaveLength(2);
+  });
+
+  it('plage d’envoi : un ménage du jour avant l’ouverture est signalé tout de suite', async () => {
+    const e = allDay(cleanEnv(), 14, 19);
+    await processCleaning(e, at('2026-12-04T07:00:00Z'));
+    expect(sms()).toHaveLength(1);
   });
 
   it('mode désactivé : aucun SMS', async () => {

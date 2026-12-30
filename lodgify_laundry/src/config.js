@@ -82,6 +82,13 @@ export function defaultProperty() {
   return { siteId: '', enabled: false, bedsDouble: 2, bedsSingle: 4, qty: {} };
 }
 
+/** Plage d'envoi des messages automatiques (blanchisserie et ménage), minutes depuis minuit. */
+export const inSendWindow = (general, minutes) => minutes >= general.sendFrom * 60 && minutes < general.sendUntil * 60;
+export const windowText = (g) => `entre ${g.sendFrom} h et ${g.sendUntil} h`;
+
+/** Que faire quand un ramassage déjà annoncé change. */
+export const CORRECTION_MODES = { auto: 'correctifs automatiques', review: 'correctifs à valider', off: 'correctifs désactivés' };
+
 export function defaultConfig() {
   return {
     version: 1,
@@ -157,7 +164,7 @@ export function normalizeConfig(raw) {
     sendFrom: int(g.sendFrom, 9, 0, 23),
     sendUntil: int(g.sendUntil, 19, 1, 24),
     includeTentative: Boolean(g.includeTentative),
-    correctionMode: g.correctionMode === 'review' ? 'review' : 'auto',
+    correctionMode: CORRECTION_MODES[g.correctionMode] ? g.correctionMode : 'auto',
     ha: normalizeHa(g.ha),
   };
 

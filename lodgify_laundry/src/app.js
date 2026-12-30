@@ -9,7 +9,7 @@
 // - Données : magasin clé-valeur (env.STATE), un fichier JSON dans /data.
 
 import { calendarResponse, clearCalendarCache } from './calendar.js';
-import { loadConfig, saveConfig, siteProperties } from './config.js';
+import { inSendWindow, loadConfig, saveConfig, siteProperties } from './config.js';
 import { addDays, formatDay, hourIn, isLaundryDay, laundryDaysAfter, normalizeBooking, todayIn } from './linen.js';
 import { afterRun, haNotify, notifyRunFailed } from './homeassistant.js';
 import { smsHookParams } from './brevoHook.js';
@@ -501,7 +501,7 @@ export async function saveAdjust(env, siteId, adjust) {
   await env.STATE.put(ADJUST_PREFIX + siteId, JSON.stringify(adjust));
 }
 
-async function remember(env, siteId, pickup, nowIso, previous) {
+async function remember(env, siteId, pickup, nowIso, previous, { unsent = false } = {}) {
   const expires = new Date(`${pickup.date}T00:00:00Z`).getTime() / 1000 + RETENTION_DAYS * 86400;
   await env.STATE.put(
     PICKUP_PREFIX + regKey(siteId, pickup.date),
@@ -517,6 +517,8 @@ async function remember(env, siteId, pickup, nowIso, previous) {
       overrideAt: pickup.override?.at ?? null,
       notifiedAt: previous?.notifiedAt ?? nowIso,
       updatedAt: nowIso,
+      // Changement enregistré ici sans que la blanchisserie en soit prévenue
+      ...(unsent ? { unsent: true } : {}),
     }),
     { expiration: Math.max(Math.floor(expires), Math.floor(Date.now() / 1000) + 3600) },
   );
@@ -815,6 +817,12 @@ export function classifyChanges(plan, registry) {
   return { corrections, silent, cancellations };
 }
 
+/** Correctifs en attente d'envoi : aucun quand ils sont désactivés. */
+export const pendingCorrections = (state, plan) => (state.config.general.correctionMode === 'off' ? [] : classifyChanges(plan, state.registry).corrections);
+/** Ramassage annoncé puis modifié sans prévenir la blanchisserie. */
+export const isUnsent = (state, plan, p) => Boolean(p.announced && (state.registry.get(regKey(plan.site.id, p.date))?.unsent
+  || (state.config.general.correctionMode === 'off' && classifyChanges(plan, state.registry).corrections.includes(p))));
+
 /**
  * Envoi immédiat, depuis l'interface, de l'annonce (ou du correctif si déjà
  * annoncé) d'un ramassage, même avant la date d'annonce prévue.
@@ -843,7 +851,7 @@ export async function sendPickupNow(env, { siteId, anchor, now = new Date() }) {
 
 /**
  * @param opts
- *   - force : annoncer même hors de la plage horaire d'envoi (bouton « Lancer maintenant »)
+ *   - force : envoyer même hors de la plage horaire d'envoi (bouton « Lancer maintenant »)
  *   - dryRun : calcule sans rien envoyer ni enregistrer
  */
 export async function runPipeline(env, { now = new Date(), force = false, dryRun = false } = {}) {
@@ -858,14 +866,19 @@ export async function runPipeline(env, { now = new Date(), force = false, dryRun
   for (const plan of plans) {
     const { site, pickups, shortages, rules, multi } = plan;
     const msgOpts = { site, items: config.items, multi };
-    const { corrections: changed, silent, cancellations } = classifyChanges(plan, registry);
+    const { corrections: changed, silent, cancellations: toCancel } = classifyChanges(plan, registry);
     // Mode « à valider » : les correctifs attendent un envoi manuel depuis l'interface
+    const inHours = inSendWindow(general, hour * 60);
+    const canSend = inHours || force;
     const review = general.correctionMode === 'review';
-    const corrections = review ? [] : changed;
+    // Mode « désactivés » : le changement est suivi ici (linge, stock), la blanchisserie n'est pas prévenue
+    const off = general.correctionMode === 'off';
+    // Hors de la plage d'envoi, correctifs et annulations attendent son ouverture
+    const corrections = review || off || !canSend ? [] : changed;
+    const cancellations = canSend ? toCancel : [];
     if (review && changed.length) report.pending.push(...changed.map((p) => ({ site: site.id, date: p.date })));
     for (const p of pickups) for (const w of p.warnings) if (!acks.has(alertId(site.id, w))) haAlerts.push({ id: alertId(site.id, w), siteId: site.id, text: w, anchor: p.anchor, why: isNeedWarning(w) ? needLines(p, { multi })[0] : undefined });
     for (const w of shortages) if (!acks.has(alertId(site.id, w))) haAlerts.push({ id: alertId(site.id, w), siteId: site.id, text: w });
-    const inHours = hour >= general.sendFrom && hour < general.sendUntil;
     // Pendant une fermeture, les annonces partent quand même (la blanchisserie les lira à son retour)
     const canAnnounce = isLaundryDay(today, { ...rules, closures: [] }) && (inHours || force);
     const pending = canAnnounce ? duePickups(pickups, today).filter((p) => !p.announced && !p.skipped) : [];
@@ -886,6 +899,7 @@ export async function runPipeline(env, { now = new Date(), force = false, dryRun
       const why = needLines(p, { multi });
       if (why.length) for (const w of p.warnings) if (isNeedWarning(w) && warnings.includes(w)) report.details[`${site.name} : ${w}`] = [`Ramassage du ${formatDay(p.date)}.`, ...why];
     }
+    if (!dryRun && off) for (const p of changed) await remember(env, site.id, p, nowIso, registry.get(regKey(site.id, p.date)), { unsent: true });
     if (dryRun || noRecipient) continue;
 
     if (pending.length) {
@@ -896,7 +910,10 @@ export async function runPipeline(env, { now = new Date(), force = false, dryRun
       await notifyLaundry(env, general, site, renderPickups(corrections, { ...msgOpts, correction: true }), 'correctif');
       for (const p of corrections) await remember(env, site.id, p, nowIso, registry.get(regKey(site.id, p.date)));
     }
-    for (const p of silent) await remember(env, site.id, p, nowIso, registry.get(regKey(site.id, p.date)));
+    for (const p of silent) {
+      const before = registry.get(regKey(site.id, p.date));
+      await remember(env, site.id, p, nowIso, before, { unsent: before?.unsent });
+    }
     if (cancellations.length) {
       await notifyLaundry(env, general, site, renderPickupCancellation(cancellations, msgOpts), 'annulation');
       await forgetPickups(env, cancellations.map((d) => regKey(site.id, d)));

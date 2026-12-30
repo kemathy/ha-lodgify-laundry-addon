@@ -98,8 +98,8 @@ L'application tourne **toutes les heures**, sans que tu aies à intervenir.
 | Quoi | Quand |
 |---|---|
 | Annonce d'un ramassage | Les jours ouvrés de la blanchisserie, entre 9 h et 19 h (réglable), dès que le préavis est atteint. |
-| Correctif (linge ou date de retour modifiés) | Dans l'heure qui suit le changement, à toute heure. Si tu as choisi « Correctifs à valider » (Réglages), il attend dans « À faire » que tu l'envoies. |
-| Annulation (toutes les réservations du ramassage annulées) | Dans l'heure, à toute heure. |
+| Correctif (linge ou date de retour modifiés) | Dans l'heure qui suit le changement, dans la plage d'envoi (sinon à son ouverture). Si tu as choisi « Correctifs à valider » (Réglages), il attend dans « À faire » que tu l'envoies ; si tu as choisi « Désactivés », rien ne part. |
+| Annulation (toutes les réservations du ramassage annulées) | Dans l'heure, dans la plage d'envoi (sinon à son ouverture). |
 | Mail « ⚠️ point à vérifier » | Quand la liste des alertes change. |
 
 Exemple avec une blanchisserie ouverte du lundi au vendredi, un préavis de
@@ -202,6 +202,7 @@ Chaque statut a une couleur, une icône et un libellé :
 | À annoncer | le préavis est atteint : l'annonce part au prochain passage |
 | Annoncé | mail envoyé, rien n'a changé depuis |
 | Correctif en attente | le ramassage a changé depuis l'annonce |
+| Modifié, non signalé | il a changé depuis l'annonce, correctifs désactivés |
 | Annulation à envoyer | toutes ses réservations ont été annulées |
 | Géré à la main | aucun mail automatique pour ce ramassage |
 
@@ -226,7 +227,8 @@ date calculée est gardée et affichée (« prévu initialement le … », puce
 « Date modifiée » dans le Planning) ; **Revenir au …** la rétablit. La date ne
 peut pas précéder le dernier départ du lot ; un jour non ouvré de la
 blanchisserie est accepté mais signalé. Si le ramassage était déjà annoncé,
-l'annonce suit la nouvelle date et un **correctif** part à la blanchisserie.
+l'annonce suit la nouvelle date et un **correctif** part à la blanchisserie
+(sauf si les correctifs sont désactivés).
 Aussi accessible par **⋯ → Changer la date…** dans l'Agenda.
 
 Puis les **actions** :
@@ -257,7 +259,7 @@ bloc (variables `{date}`, `{linge}`, `{retour}`…), avec l'aperçu exact du mai
 
 **Enregistrer** applique les changements ; **Tout rétablir** les retire. Pour
 un ramassage déjà annoncé, toute modification crée un correctif (envoyé au
-prochain passage, ou à valider selon les Réglages).
+prochain passage, à valider ou désactivé selon les Réglages).
 
 Les ajustements sont rattachés aux réservations du ramassage : ils le suivent
 même si sa date change.
@@ -799,10 +801,10 @@ alertes, du ménage et de la laverie ne changent pas.
 | **Adresse d'expédition** | Adresse qui envoie les mails. Elle doit appartenir au domaine authentifié chez Brevo (partie 2). |
 | **Nom d'expéditeur** | Nom affiché dans la boîte de réception de la blanchisserie. |
 | **Alertes envoyées à** | Qui reçoit les mails « ⚠️ point à vérifier ». |
-| **Annonces à partir de / jusqu'à** | Plage horaire d'envoi des nouvelles annonces. Les correctifs et annulations partent à toute heure. |
+| **Plage d'envoi des messages** | Heures où partent les messages automatiques : annonces, correctifs et annulations à la blanchisserie, SMS de changement et d'annulation du ménage. En dehors, ils attendent l'ouverture. Le rappel de ménage de la veille part à l'heure choisie pour lui ; un ménage du jour prévu avant l'ouverture est signalé tout de suite. Les envois à la main, « Lancer un passage maintenant » et tes propres alertes ne sont pas limités. |
 | **Réservations provisoires** | Compter aussi les réservations au statut « tentative » dans Lodgify. |
 | **Tester Brevo** | **Vérifier la connexion** contrôle la clé API sans rien envoyer et affiche le compte, l'offre et les crédits restants, l'état de l'adresse d'expédition et l'authentification de son domaine. **Envoyer le test** envoie un vrai mail à l'adresse choisie (noté « test » dans le Journal) et affiche l'identifiant Brevo du message, ou l'erreur expliquée (clé refusée, adresse IP non autorisée, expéditeur refusé, Brevo injoignable…). Aussi dans la palette de commandes. |
-| **Correctifs** | *Envoyés automatiquement* au passage suivant (par défaut), ou *à valider* : ils attendent dans « À faire » jusqu'à ce que tu cliques sur « Envoyer le correctif ». Les annulations restent automatiques. |
+| **Correctifs** | *Envoyés automatiquement* au passage suivant (par défaut), ou *à valider* : ils attendent dans « À faire » jusqu'à ce que tu cliques sur « Envoyer le correctif », ou *désactivés* : rien ne part et rien n'est à valider ; le stock suit le changement et le ramassage indique « Modifié, non signalé » (un correctif reste possible depuis son menu ⋯). Les annonces et les annulations restent automatiques. |
 
 ### Home Assistant : notifications, boutons, événements, capteurs
 

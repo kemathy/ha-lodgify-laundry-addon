@@ -7,6 +7,8 @@ import {
   HA_NOTIFY,
   DEFAULT_BLOCKS,
   DEFAULT_MAIL,
+  CORRECTION_MODES,
+  windowText,
   FILL_ORDERS,
   INFANT_MODES,
   MAIL_FORMATS,
@@ -32,6 +34,8 @@ import {
   checkBrevo,
   sendTestMail,
   classifyChanges,
+  isUnsent,
+  pendingCorrections,
   applyInventory,
   correctStock,
   loadInventories,
@@ -147,6 +151,14 @@ function remedies(text, { plan = null, p = null } = {}) {
   return { help: '', actions: open() };
 }
 
+/** Repère les ramassages dont le correctif attend, ou qui ont changé sans être signalés. */
+function setPending(state) {
+  const { plans } = state;
+  state.pendingSet = new Set(plans.flatMap((pl) => pendingCorrections(state, pl).map((p) => `${pl.site.id}:${p.date}`)));
+  for (const pl of plans) for (const p of pl.pickups) p.unsent = isUnsent(state, pl, p);
+  return state;
+}
+
 /** Ce que l'utilisateur doit savoir ou faire, tous lieux confondus. */
 function actionItems(state, lastRun, acks = new Map()) {
   const { plans, today, config, registry } = state;
@@ -169,12 +181,12 @@ function actionItems(state, lastRun, acks = new Map()) {
     const { site } = plan;
     const tag = plans.length > 1 ? ` · ${site.name}` : '';
     if (!site.laundry.to.length && plan.pickups.length) out.push({ tone: 'bad', icon: 'alert', title: `Aucune adresse de blanchisserie${tag}`, text: 'Rien ne peut être envoyé.', actions: [{ label: 'Configurer le lieu', icon: 'map', href: '/lieux' }] });
-    const { corrections, cancellations } = classifyChanges(plan, registry);
-    for (const p of corrections) {
+    const { cancellations } = classifyChanges(plan, registry);
+    for (const p of pendingCorrections(state, plan)) {
       out.push({ tone: 'warn', icon: 'pencil', title: `Correctif à envoyer : ramassage du ${formatDay(p.date)}${tag}`,
-        text: review ? 'En attente de ta validation.' : 'Partira au prochain passage, ou maintenant.', drawer: q(plan, p), send: { site: site.id, anchor: p.anchor, label: 'Envoyer le correctif' } });
+        text: review ? 'En attente de ta validation.' : `Partira au prochain passage ${windowText(config.general)}, ou maintenant.`, drawer: q(plan, p), send: { site: site.id, anchor: p.anchor, label: 'Envoyer le correctif' } });
     }
-    for (const d of cancellations) out.push({ tone: 'bad', icon: 'x', title: `Annulation à envoyer : ramassage du ${formatDay(d)}${tag}`, text: 'Partira au prochain passage.' });
+    for (const d of cancellations) out.push({ tone: 'bad', icon: 'x', title: `Annulation à envoyer : ramassage du ${formatDay(d)}${tag}`, text: `Partira au prochain passage ${windowText(config.general)}.` });
     for (const p of plan.pickups.filter((x) => !x.announced && !x.skipped && x.departures.length && x.notifyBy <= today)) {
       out.push({ tone: 'warn', icon: 'clock', title: `Annonce à envoyer : ramassage du ${formatDay(p.date)}${tag}`,
         text: `${depCount(p)}part au prochain passage entre ${config.general.sendFrom} h et ${config.general.sendUntil} h, ou maintenant.`, drawer: q(plan, p), send: { site: site.id, anchor: p.anchor, label: 'Envoyer maintenant' } });
@@ -402,7 +414,7 @@ async function pageState(env, ctx) {
   await withTasks(env, state);
   const before = beforeArrival(state);
   const openItems = items.filter((a) => !a.acked);
-  state.pendingSet = new Set(plans.flatMap((pl) => classifyChanges(pl, registry).corrections.map((p) => `${pl.site.id}:${p.date}`)));
+  setPending(state);
   state.lotNotes = await loadNotes(env).catch(() => ({}));
   state.manualSms = state.manualSms ?? await loadManualSms(env, addDays(today, -60)).catch(() => []);
   state.stockAlerts = stockAlertsOf(state, 14);
@@ -491,7 +503,7 @@ async function pageLots(env, ctx) {
   if (state.error) return page(ctx, 'Linge', `${head}<div class="card t-bad">${esc(lodgifyErrorText(state.error.message))}</div>`);
   const { plans, registry, today, config } = state;
   await archiveLots(env, state).catch(() => {});
-  const pendingSet = new Set(plans.flatMap((pl) => classifyChanges(pl, registry).corrections.map((p) => `${pl.site.id}:${p.date}`)));
+  const { pendingSet } = setPending(state);
   const [notes, washes] = await Promise.all([loadNotes(env).catch(() => ({})), loadWashes(env).catch(() => ({}))]);
   const html = lotsHtml(state, plans, today, addDays(today, 60), pendingSet, config.items, { notes, washes, back: '/stock?vue=lots', doneDays: 60 });
   return page(ctx, 'Linge', `${head}${html}
@@ -640,7 +652,7 @@ async function pageConfigHub(env, ctx) {
     '/lieux': `${config.sites.length} lieu(x)`,
     '/logements': `${Object.values(config.properties).filter((p) => p.enabled).length} suivi(s)`,
     '/articles': `${config.items.length} article(s)`,
-    '/reglages': config.general.correctionMode === 'review' ? 'correctifs à valider' : 'correctifs automatiques',
+    '/reglages': CORRECTION_MODES[config.general.correctionMode],
   };
   return page(ctx, 'Configuration', `<div class="head"><div><h1>Configuration</h1><p class="sub">Tout ce qui se règle une fois, puis de temps en temps.</p></div></div>
     <div class="grid">${CONFIG_NAV.map((c) => `<a class="card" href="${c.href}" style="text-decoration:none;color:inherit;display:flex;gap:12px;align-items:flex-start;margin:0">
@@ -1190,7 +1202,9 @@ async function pageAdjust(env, ctx) {
   const { site, multi } = plan;
   const items = state.config.items;
   const o = p.override ?? {};
-  const pending = classifyChanges(plan, state.registry).corrections.includes(p);
+  const pending = pendingCorrections(state, plan).includes(p);
+  p.unsent = isUnsent(state, plan, p);
+  const off = state.config.general.correctionMode === 'off';
   const reg = state.registry.get(regKey(site.id, p.date));
   const qs = `site=${encodeURIComponent(site.id)}&anchor=${encodeURIComponent(p.anchor)}`;
   const back = ctx.url.searchParams.get('back') || '/';
@@ -1234,6 +1248,7 @@ async function pageAdjust(env, ctx) {
     picked && reg.pickedUpOn ? { label: 'Annuler la confirmation d’enlèvement', icon: 'undo', post: `/lot/enleve?${lotQs}`, fields: [['mode', 'annuler']] } : null,
     reg ? { label: 'Voir le lot (retour, lessives…)', icon: 'stock', href: `/lot?${lotQs}` } : null,
     { label: 'SMS…', icon: 'send', href: smsLink(`p:${site.id}:${p.anchor}`, '/planning') },
+    p.unsent && !pending && !p.skipped && site.laundry.to.length ? { label: 'Envoyer un correctif', icon: 'send', post: `/actions/envoyer?${qs}`, confirm: 'Envoyer ce correctif à la blanchisserie maintenant ?' } : null,
     { label: p.skipped ? 'Reprendre l’envoi auto' : 'Gérer à la main', icon: p.skipped ? 'undo' : 'hand', post: `/ramassage/manuel?${qs}` },
     next ? { label: `Fusionner avec le ${formatDay(next.date)}`, icon: 'merge', post: `/ramassage/fusionner?${qs}&with=${encodeURIComponent(next.anchor)}`, confirm: `Fusionner avec le ramassage du ${formatDay(next.date)} ?` } : null,
     p.mergeId ? { label: 'Séparer', icon: 'split', post: `/ramassage/separer?${qs}&merge=${encodeURIComponent(p.mergeId)}` } : null,
@@ -1262,7 +1277,7 @@ async function pageAdjust(env, ctx) {
       <input type="date" name="date" value="${esc(p.date)}" min="${esc([state.today, p.departures.reduce((m, s) => (s.departure > m ? s.departure : m), '')].sort().at(-1))}" style="width:auto" aria-label="Nouvelle date du ramassage">
       <button>${icon('clock', 16)}Changer la date</button>
       ${p.dateForced ? `<button name="date" value="" class="ghost">${icon('undo', 16)}Revenir au ${esc(formatDay(p.originalDate))}</button>` : ''}</form>
-    ${p.announced ? '<p class="mut small" style="margin:8px 0 0">Déjà annoncé : un correctif partira à la blanchisserie avec la nouvelle date.</p>' : ''}`, { id: 'date', open: ctx.url.hash === '#date' })}
+    ${p.announced ? `<p class="mut small" style="margin:8px 0 0">Déjà annoncé : ${off ? 'les correctifs sont désactivés, préviens la blanchisserie de la nouvelle date' : 'un correctif partira à la blanchisserie avec la nouvelle date'}.</p>` : ''}`, { id: 'date', open: ctx.url.hash === '#date' })}
   <form method="post" action="/ramassage?${qs}" class="adj${hasOv ? ' has-ov' : ''}" data-dirty-watch>
     <input type="hidden" name="back" value="${esc(back)}">
     ${fold('Linge à reprendre', changedN ? `${changedN} article${changedN > 1 ? 's' : ''} ajusté${changedN > 1 ? 's' : ''} à la main` : 'estimé d’après les voyageurs', `<p class="mut" style="margin:0 0 6px">Les lignes modifiées sont surlignées ; les autres suivent le calcul.</p>
@@ -1492,7 +1507,7 @@ async function pagePlanning2(env, ctx, state, view) {
   const { today, plans, config, registry } = state;
   const q = ctx.url.searchParams;
   await withCleaning(env, state);
-  state.pendingSet = new Set(plans.flatMap((pl) => classifyChanges(pl, registry).corrections.map((p) => `${pl.site.id}:${p.date}`)));
+  setPending(state);
   state.lotNotes = await loadNotes(env).catch(() => ({}));
   const offset = Math.max(-PAST_DAYS, Math.min(365, Number.parseInt(q.get('debut'), 10) || 0));
   const span = Math.max(7, Math.min(120, Number.parseInt(q.get('jours'), 10) || 14));
@@ -2001,17 +2016,21 @@ async function haCard(env, g, result) {
 async function pageSettings(env, ctx, result = null) {
   const { general: g } = await loadConfig(env);
   return page(ctx, 'Réglages', `<h1>Réglages généraux</h1>${brevoCard(g, result)}${await haCard(env, g, result)}
-    ${fold('Mails et correctifs', `${esc(g.mailFrom || 'expéditeur non renseigné')} · annonces de ${g.sendFrom} h à ${g.sendUntil} h · correctifs ${g.correctionMode === 'review' ? 'à valider' : 'automatiques'}`, `<form method="post" action="/reglages"><div class="fields">
+    ${fold('Mails et correctifs', `${esc(g.mailFrom || 'expéditeur non renseigné')} · messages de ${g.sendFrom} h à ${g.sendUntil} h · ${CORRECTION_MODES[g.correctionMode]}`, `<form method="post" action="/reglages"><div class="fields">
       <div><label>Adresse d’expédition (domaine authentifié chez Brevo)</label><input name="mailFrom" value="${esc(g.mailFrom)}" required></div>
       <div><label>Nom d’expéditeur</label><input name="mailFromName" value="${esc(g.mailFromName)}"></div>
       <div><label>Alertes (« point à vérifier ») envoyées à</label><input name="alertTo" value="${esc(g.alertTo.join(', '))}"></div>
-      <div><label>Annonces à partir de (heure)</label>${num('sendFrom', g.sendFrom, 'max="23"')}</div>
-      <div><label>Annonces jusqu’à (heure, exclue)</label>${num('sendUntil', g.sendUntil, 'max="24"')}</div>
     </div>
+    <h3 style="margin-top:18px">Plage d’envoi des messages</h3><p class="mut" style="margin:4px 0">Mails et SMS automatiques à la blanchisserie, et SMS de changement ou d’annulation du ménage. En dehors, ils attendent l’ouverture.</p>
+    <div class="fields"><div><label>À partir de (heure)</label>${num('sendFrom', g.sendFrom, 'max="23"')}</div>
+      <div><label>Jusqu’à (heure, exclue)</label>${num('sendUntil', g.sendUntil, 'max="24"')}</div></div>
+    <p class="mut small">Le rappel de ménage de la veille part à son heure (Ménage → Réglages). Tes envois à la main et les alertes qui te sont destinées ne sont pas limités.</p>
     <label class="inline" style="margin-top:12px"><input type="checkbox" name="includeTentative" ${g.includeTentative ? 'checked' : ''}> Compter aussi les réservations provisoires (tentative)</label>
     <h3 style="margin-top:18px">Correctifs</h3><p class="mut" style="margin:4px 0">Quand un ramassage déjà annoncé change (réservation, ajustement, fusion).</p>
-    <label class="inline"><input type="radio" name="correctionMode" value="auto" ${g.correctionMode !== 'review' ? 'checked' : ''}> Envoyés automatiquement au passage suivant</label><br>
-    <label class="inline"><input type="radio" name="correctionMode" value="review" ${g.correctionMode === 'review' ? 'checked' : ''}> À valider : ils attendent dans « À faire » jusqu’à ce que tu cliques sur « Envoyer le correctif » (les annulations restent automatiques)</label>
+    <label class="inline"><input type="radio" name="correctionMode" value="auto" ${g.correctionMode === 'auto' ? 'checked' : ''}> Envoyés automatiquement au passage suivant</label><br>
+    <label class="inline"><input type="radio" name="correctionMode" value="review" ${g.correctionMode === 'review' ? 'checked' : ''}> À valider : ils attendent dans « À faire » jusqu’à ce que tu cliques sur « Envoyer le correctif » </label><br>
+    <label class="inline"><input type="radio" name="correctionMode" value="off" ${g.correctionMode === 'off' ? 'checked' : ''}> Désactivés : rien ne part et rien n’est à valider. Le stock suit le changement, et le ramassage indique « Modifié, non signalé » : à toi de prévenir la blanchisserie si besoin</label>
+    <p class="mut small">Dans tous les cas, les annonces des nouveaux ramassages et les annulations restent automatiques.</p>
     <div class="actions"><button class="primary">Enregistrer</button></div></form>`, { id: 'mails' })}`);
 }
 
@@ -2068,14 +2087,16 @@ async function postBrevoTest(env, ctx, form) {
 
 async function postSettings(env, ctx, form) {
   const config = await loadConfig(env);
+  if (!(Number(form.get('sendUntil')) > Number(form.get('sendFrom')))) return redirect('/reglages', 'Plage d’envoi : la fin doit être après le début', 'err');
   config.general = {
+    ...config.general, // garder ce qui n'est pas dans ce formulaire (notifications Home Assistant)
     mailFrom: form.get('mailFrom'),
     mailFromName: form.get('mailFromName'),
     alertTo: emails(form.get('alertTo')),
     sendFrom: form.get('sendFrom'),
     sendUntil: form.get('sendUntil'),
     includeTentative: form.get('includeTentative') === 'on',
-    correctionMode: form.get('correctionMode') === 'review' ? 'review' : 'auto',
+    correctionMode: form.get('correctionMode'),
   };
   await saveConfig(env, config, { by: ctx.user, what: 'Réglages généraux', details: config.general });
   return redirect('/reglages', 'Réglages enregistrés');
