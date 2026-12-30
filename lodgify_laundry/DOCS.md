@@ -378,7 +378,8 @@ toujours avant la règle. Avec la formule gratuite de Todoist, l'échéance est 
 dans la description.
 
 Une tâche terminée ou redatée d'un côté l'est de l'autre. Ce qui est fait ici part
-aussitôt ; ce qui est fait dans Todoist est repris toutes les 10 minutes environ. Si la
+aussitôt ; ce qui est fait dans Todoist est repris quand tu ouvres Aujourd'hui, Planning ou
+Tâches (ou que tu reviens dans l'application), et toutes les 10 minutes. Si la
 date a changé des deux côtés, celle saisie ici l'emporte. Titre, note et échéance
 suivent toujours ce module. Une tâche supprimée dans Todoist reste à faire ici.
 Les autres tâches **planifiées** (date ou échéance) des projets et sections choisis

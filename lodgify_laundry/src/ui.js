@@ -2258,6 +2258,7 @@ async function handleUiRoute(request, env, _workerCtx, baseCtx) {
   ctx.partial = ctx.url.searchParams.get('partial') === '1';
   ctx.accent = await loadAccent(env);
   ctx.method = request.method;
+  ctx.todoist = Boolean(env.TODOIST_API_TOKEN);
   const route = `${request.method} ${ctx.url.pathname}`;
   const form = request.method === 'POST' ? await request.formData().catch(() => new FormData()) : null;
   if (form) await clearCalendarCache(env).catch(() => {});

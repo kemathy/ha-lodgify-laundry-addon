@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.2.1
+
+- **Todoist relu à l'ouverture** : ouvrir Aujourd'hui, Planning ou Tâches, ou revenir dans l'application, relit Todoist (au plus toutes les 30 secondes) et met la page à jour si quelque chose a changé. La relecture toutes les 10 minutes reste en place.
+
 ## 4.2.0
 
 - **Tâches Todoist dans l'application** : les tâches planifiées (date ou échéance) des projets ou sections choisis s'affichent dans l'onglet Tâches, et à leur jour dans Aujourd'hui et Planning. Tu peux les terminer ici ; toucher le titre les ouvre dans Todoist. Se désactive dans Logement → Todoist.

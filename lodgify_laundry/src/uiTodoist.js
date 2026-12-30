@@ -5,7 +5,7 @@ import { loadState } from './app.js';
 import { esc, formatDay } from './linen.js';
 import { TYPES, isOpen, loadTask, tasksFor } from './tasks.js';
 import {
-  DATE_RULES, MODES, closeOther, loadOthers, PRIORITIES, SENDS, destOf, discover, loadCatalog, loadLink, loadSettings, loadStatus, needsAttention, payloadFor, queueTask, resolveDest,
+  DATE_RULES, MODES, closeOther, freshen, loadOthers, PRIORITIES, SENDS, destOf, discover, loadCatalog, loadLink, loadSettings, loadStatus, needsAttention, payloadFor, queueTask, resolveDest,
   saveSettings, skipTask, syncTodoist, taskUrl, unsent,
 } from './todoist.js';
 import { icon, layout } from './uikit.js';
@@ -125,7 +125,7 @@ async function page(env, ctx) {
     <h2>Projets découverts</h2><div class="card"><p>${plural(catalog.projects.length, 'projet')}, ${plural(catalog.sections.length, 'section')} · lus le ${esc(when(catalog.at, env.TZ))}${others.length ? `<br>${plural(others.length, 'tâche planifiée affichée', 'tâches planifiées affichées')} dans l’onglet Tâches` : ''}</p>
       <div class="chipsrow"><form method="post" action="/todoist/decouvrir"><button>${icon('refresh', 16)}Redécouvrir</button></form>${s.dest ? `<form method="post" action="/todoist/maintenant"><button>Synchroniser maintenant</button></form>` : ''}</div>
       <p class="mut small">Un projet créé dans Todoist apparaît ici après une nouvelle découverte, faite aussi une fois par jour quand l’envoi est en service.</p></div>
-    <details class="fold"><summary><span class="fold-t"><b>Ce qui est synchronisé</b></span></summary><ul><li>Terminer une tâche d’un côté la termine de l’autre.</li><li>Une date changée dans Todoist est reprise ici, et l’inverse.</li><li>Le titre, la note et l’échéance suivent ce qui est écrit ici.</li><li>Une tâche supprimée dans Todoist reste à faire ici.</li><li>Les autres tâches planifiées des projets ou sections choisis sont affichées ici ; tu peux les terminer, le reste se modifie dans Todoist.</li><li>Les photos ne partent pas.</li></ul></details>`);
+    <details class="fold"><summary><span class="fold-t"><b>Ce qui est synchronisé</b></span></summary><ul><li>Ce que tu fais ici part aussitôt. Todoist est relu quand tu ouvres Aujourd’hui, Planning ou Tâches, et toutes les 10 minutes.</li><li>Terminer une tâche d’un côté la termine de l’autre.</li><li>Une date changée dans Todoist est reprise ici, et l’inverse.</li><li>Le titre, la note et l’échéance suivent ce qui est écrit ici.</li><li>Une tâche supprimée dans Todoist reste à faire ici.</li><li>Les autres tâches planifiées des projets ou sections choisis sont affichées ici ; tu peux les terminer, le reste se modifie dans Todoist.</li><li>Les photos ne partent pas.</li></ul></details>`);
 }
 
 async function post(env, form) {
@@ -147,6 +147,11 @@ async function post(env, form) {
 
 export async function todoistRoute(env, ctx, route, form) {
   if (route === 'GET /todoist') return page(env, ctx);
+  // Appelé par les pages Aujourd'hui, Planning et Tâches à leur ouverture
+  if (route === 'GET /todoist/relire') {
+    const changed = await freshen(env).catch(() => false);
+    return new Response(JSON.stringify({ changed }), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+  }
   if (!/^POST \/todoist(\/|$)/.test(route)) return null;
   if (!env.TODOIST_API_TOKEN) return redirect('/todoist', 'Renseigne d’abord le jeton', 'err');
   const id = String(form.get('id') ?? '');

@@ -207,8 +207,20 @@ async function send(env, commands) {
 /** Jour d'une date Todoist ; une heure en temps universel est ramenée au fuseau du module. */
 const dayOf = (d, tz = 'Europe/Paris') => (!d ? null : /Z$/.test(d) ? new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date(d)) : String(d).slice(0, 10));
 
+/** Relit en une fois les tâches encore actives, par lots. */
+async function activeTasks(env, ids) {
+  const found = new Map();
+  for (let i = 0; i < ids.length; i += 50) {
+    const page = await call(env, `/tasks?${new URLSearchParams({ ids: ids.slice(i, i + 50).join(','), limit: '200' })}`);
+    for (const t of page.results ?? []) found.set(String(t.id), t);
+  }
+  return found;
+}
+
 /** État d'une tâche dans Todoist : 'active', 'done' ou 'missing'. */
-async function remote(env, link) {
+async function remote(env, link, active) {
+  const known = active.get(link.todoistId);
+  if (known && !yes(known.checked) && !yes(known.is_deleted)) return { state: 'active', date: dayOf(known.due?.date, env.TZ) };
   try {
     const t = await call(env, `/tasks/${encodeURIComponent(link.todoistId)}`);
     if (yes(t.is_deleted)) return { state: 'missing' };
@@ -246,16 +258,31 @@ let chain = Promise.resolve();
 /** Un seul passage à la fois. */
 export function syncTodoist(env, opts = {}) {
   const run = chain.then(async () => {
-    try { return await pass(env, opts); } finally { await refreshOthers(env).catch((err) => console.error('Tâches Todoist :', err.message)); }
+    let out = null;
+    let others = false;
+    try { out = await pass(env, opts); } finally { others = await refreshOthers(env).catch((err) => { console.error('Tâches Todoist :', err.message); return false; }); }
+    // Quelque chose a-t-il changé pour les pages affichées ?
+    return { ...out, changed: others || Boolean(out.completed + out.gone + out.dated + out.created) };
   });
   chain = run.catch(() => {});
   return run;
 }
+/**
+ * Relecture à l'ouverture d'une page : au plus une toutes les 30 secondes.
+ * @returns true si l'affichage est à rafraîchir
+ */
+export async function freshen(env, now = Date.now()) {
+  if (!env.TODOIST_API_TOKEN || !(await loadSettings(env)).dest) return false;
+  if (now - (env.todoistFresh ?? 0) < 30_000) return false;
+  env.todoistFresh = now;
+  return (await syncTodoist(env)).changed;
+}
+
 /** Lance un passage sans faire attendre la page. */
 export const kick = (env) => { if (env.TODOIST_API_TOKEN) env.todoistRun = syncTodoist(env).catch((err) => console.error('Todoist :', err.message)); };
 
 async function pass(env, { now = new Date(), maxAgeMs } = {}) {
-  const out = { created: 0, updated: 0, closed: 0, completed: 0, gone: 0 };
+  const out = { created: 0, updated: 0, closed: 0, completed: 0, gone: 0, dated: 0 };
   const settings = await loadSettings(env);
   if (!env.TODOIST_API_TOKEN || settings.mode !== 'live' || !settings.dest) return out;
   try {
@@ -270,7 +297,10 @@ async function pass(env, { now = new Date(), maxAgeMs } = {}) {
     const ctx = { settings, catalog, state };
     const problems = [];
     const jobs = [];
-    for (let task of await tasksFor(env, state)) {
+    const all = await tasksFor(env, state);
+    const links = new Map(await Promise.all(all.map(async (t) => [t.id, await loadLink(env, t.id)])));
+    const active = await activeTasks(env, all.filter((t) => isOpen(t)).map((t) => links.get(t.id)).filter((l) => l?.state === 'sent' && !l.pending && !l.closed).map((l) => l.todoistId));
+    for (let task of all) {
       let link = await loadLink(env, task.id);
       const conf = settings.types[task.type];
       if (!link) {
@@ -297,7 +327,7 @@ async function pass(env, { now = new Date(), maxAgeMs } = {}) {
       } else if (isOpen(task)) {
         if (link.closed) link = { ...link, pending: { type: 'item_uncomplete', uuid: randomUUID(), args: { id: link.todoistId } } };
         else {
-          const r = await remote(env, link);
+          const r = await remote(env, link, active);
           // Terminée ou modifiée ici pendant l'appel : reprendre la version à jour
           task = await loadTask(env, task.id) ?? task;
           if (!isOpen(task)) continue;
@@ -318,6 +348,7 @@ async function pass(env, { now = new Date(), maxAgeMs } = {}) {
           const moved = task.date !== (link.sent.local ?? null);
           if (!moved && r.date !== link.sent.date) {
             task = await saveTask(env, { ...task, date: r.date }, { by: 'Todoist', what: r.date ? `Prévue le ${formatDay(r.date)}` : 'Date retirée' });
+            out.dated += 1;
             link = { ...link, sent: { ...link.sent, date: r.date, local: r.date } };
             await saveLink(env, task.id, link);
           }
@@ -380,7 +411,7 @@ const plain = (s) => String(s ?? '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').rep
 /** Relit les tâches des destinations choisies. Les listes incomplètes ne remplacent pas la précédente. */
 export async function refreshOthers(env) {
   const settings = await loadSettings(env);
-  if (!env.TODOIST_API_TOKEN || !settings.show || !settings.dest) { await env.STATE.delete(OTHERS_KEY); return; }
+  if (!env.TODOIST_API_TOKEN || !settings.show || !settings.dest) { await env.STATE.delete(OTHERS_KEY); return false; }
   const catalog = await loadCatalog(env);
   const dests = [...new Set([settings.dest, ...Object.values(settings.types).filter((t) => t.send !== 'never').map((t) => t.dest)].filter(Boolean))];
   const section = new Map((catalog?.sections ?? []).map((s) => [s.id, s.name]));
@@ -408,7 +439,10 @@ export async function refreshOthers(env) {
       if (!cursor) break;
     }
   }
-  await env.STATE.put(OTHERS_KEY, JSON.stringify({ at: new Date().toISOString(), undated, tasks: [...found.values()].filter((t) => t.date || t.deadline) }));
+  const tasks = [...found.values()].filter((t) => t.date || t.deadline).sort((a, b) => a.id.localeCompare(b.id));
+  const before = await env.STATE.get(OTHERS_KEY, 'json');
+  await env.STATE.put(OTHERS_KEY, JSON.stringify({ at: new Date().toISOString(), undated, tasks }));
+  return JSON.stringify(before?.tasks ?? []) !== JSON.stringify(tasks);
 }
 
 /** Tâches Todoist planifiées à montrer, sans celles qui viennent du module. */

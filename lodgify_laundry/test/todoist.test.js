@@ -45,7 +45,7 @@ function fakeTodoist() {
       return json({ sync_status, temp_id_mapping });
     }
     if (path === '/tasks/completed/by_completion_date') return json({ items: [...s.tasks.values()].filter((t) => t.checked), next_cursor: null });
-    if (path === '/tasks') return json({ results: [...s.tasks.values()].filter((t) => !t.checked && (url.searchParams.get('section_id') ? t.section_id === url.searchParams.get('section_id') : t.project_id === url.searchParams.get('project_id'))), next_cursor: null });
+    if (path === '/tasks') return json({ results: [...s.tasks.values()].filter((t) => !t.checked && (url.searchParams.get('ids') ? url.searchParams.get('ids').split(',').includes(t.id) : url.searchParams.get('section_id') ? t.section_id === url.searchParams.get('section_id') : t.project_id === url.searchParams.get('project_id'))), next_cursor: null });
     const t = s.tasks.get(path.split('/')[2]);
     return t && !t.checked ? json(t) : json({}, 404);
   };
@@ -305,6 +305,27 @@ describe('suivi', () => {
     vi.setSystemTime(new Date('2026-12-06T14:00:00Z')); await syncTodoist(env);
     expect(td.calls.filter((c) => c.startsWith('POST'))).toEqual([]);
     expect(only().deadline.date).toBe('2026-12-04');
+  });
+
+  it('relit Todoist à l’ouverture d’une page, au plus toutes les 30 secondes', async () => {
+    const ask = async () => (await req('/todoist/relire')).json();
+    expect(await html('/taches')).toContain('/todoist/relire');
+    await ask();
+    vi.setSystemTime(Date.now() + 31_000);
+    expect(await ask()).toEqual({ changed: false }); // rien de neuf : pas de rechargement
+    only().due = { date: '2026-12-11' };
+    expect(await ask()).toEqual({ changed: false }); // trop tôt
+    vi.setSystemTime(Date.now() + 31_000);
+    expect(await ask()).toEqual({ changed: true });
+    expect((await loadTask(env, t.id)).date).toBe('2026-12-11');
+    vi.setSystemTime(Date.now() + 31_000); td.fail = 503;
+    expect(await ask()).toEqual({ changed: false });
+  });
+
+  it('relit toutes les tâches suivies en un seul appel', async () => {
+    for (let i = 0; i < 5; i += 1) await add({ title: `Tâche ${i}` });
+    await syncTodoist(env); td.calls = []; await syncTodoist(env);
+    expect(td.calls).toHaveLength(2); // nos tâches, puis celles de la section
   });
 
   it('supprimée dans Todoist : détachée après trois absences, gardée ici', async () => {
