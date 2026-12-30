@@ -19,7 +19,7 @@ body{font-size:15px}h1{font-size:26px;line-height:32px;font-weight:700}h2{font-s
 .btn,button{border-color:var(--ll-line)}.btn.soft,button.soft{background:var(--ll-tint);color:var(--ll-accent-text);border-color:transparent}.btn.big,button.big{min-height:52px;width:100%;font-size:16px}
 button.link{border:0;background:none;padding:0;min-height:44px;color:var(--ll-accent-text)}
 input,select,textarea{border-color:var(--ll-field);background:var(--ll-card);font-size:16px}input[type=checkbox],input[type=radio]{width:22px;height:22px;flex:none}
-.filter.on,.seg a.on,.subnav a.on,.wkstrip a.today{background:var(--ll-tint);color:var(--ll-accent-text)}.seg a{display:inline-flex;align-items:center;gap:6px}.actions{align-items:center}.actions label{margin:0}
+.filter.on,.seg a.on,.wkstrip a.today{background:var(--ll-tint);color:var(--ll-accent-text)}.seg a{display:inline-flex;align-items:center;gap:6px}.actions{align-items:center}.actions label{margin:0}
 .vh{position:absolute;width:1px;height:1px;min-height:0;padding:0;opacity:0;overflow:hidden}
 :focus-visible{outline:2px solid var(--ll-accent);outline-offset:2px}.photo-l:focus-within{outline:2px solid var(--ll-accent);outline-offset:2px}
 /* Fil : couleur de la personne concernée, sauf alerte */
@@ -42,12 +42,13 @@ input,select,textarea{border-color:var(--ll-field);background:var(--ll-card);fon
 /* Tâches */
 .tk{display:flex;align-items:center;gap:12px;min-height:60px;border-bottom:1px solid var(--ll-line)}.tk form{margin:0}.tk-c{width:44px;min-height:44px;padding:0;border:0;background:none!important;color:transparent}.tk-c .ic{width:26px;height:26px;padding:4px;box-sizing:border-box;border:2px solid var(--ll-field);border-radius:50%}.tk-c:hover .ic,.tk-c.on .ic{color:var(--ll-on);background:var(--ll-accent);border-color:var(--ll-accent)}
 .tk-m{flex:1;min-width:0;padding:8px 0;color:inherit;text-decoration:none}.tk-m b{display:block;font-weight:600;overflow-wrap:anywhere}.tk-m small{color:var(--ll-muted);font-size:14px}.tk-m small.late,.tk-g.late h2{color:var(--t-bad-fg)}.tk.closed b{text-decoration:line-through;font-weight:400}.tk-g h2{margin:22px 0 0}
-.backl{display:inline-flex;align-items:center;min-height:44px;font-weight:600;text-decoration:none}.facts3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:14px 0}.fact3{background:var(--w-moi-bg);border-radius:18px;padding:12px}.fact3 span{display:block;font-size:13px;color:var(--ll-muted)}.fact3 b{font-weight:600;overflow-wrap:anywhere}.fact3.late{background:var(--t-bad-bg);color:var(--t-bad-fg)}
+.facts3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:14px 0}.fact3{background:var(--w-moi-bg);border-radius:18px;padding:12px}.fact3 span{display:block;font-size:13px;color:var(--ll-muted)}.fact3 b{font-weight:600;overflow-wrap:anywhere}.fact3.late{background:var(--t-bad-bg);color:var(--t-bad-fg)}
 .tk-acts{display:flex;gap:8px;margin:0 0 16px}.tk-acts form{margin:0}.tk-acts form:first-child{flex:1}.tk-acts form:first-child button{width:100%}.tk-acts button{min-height:48px}.chipsrow{display:flex;flex-wrap:wrap;gap:6px}.chipsrow form{margin:0}
 .photos{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:10px}.photos img{width:132px;height:132px;object-fit:cover;border-radius:16px;display:block}.photos form{margin:0}
 /* Couleur dominante */
 .sw{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin:0 0 14px}.sw label{margin:0;position:relative}.sw input[type=radio]{position:absolute;opacity:0}.sw span{display:flex;align-items:center;gap:8px;min-height:48px;padding:0 10px;border:2px solid var(--ll-line);border-radius:16px;color:var(--ll-text);font-size:14px;font-weight:600;cursor:pointer}.sw i{width:24px;height:24px;border-radius:50%;flex:none}.sw input:checked+span{border-color:var(--ll-accent);background:var(--ll-tint)}.sw input:focus-visible+span{outline:2px solid var(--ll-accent);outline-offset:2px}
 input[type=color]{width:64px;height:48px;padding:4px;border-radius:14px}
+.msub{margin:0 0 14px;max-width:100%}.msub a{min-height:44px;padding:6px 12px}
 /* Logement, rupture */
 .links{border-top:1px solid var(--ll-line)}.lk{display:flex;align-items:center;gap:12px;min-height:50px;border-bottom:1px solid var(--ll-line);color:inherit;text-decoration:none}.lk b{font-weight:600;flex:1}.lk span{color:var(--ll-muted);text-align:right}.lk .ic{color:var(--ll-accent-text)}
 .alertbox{background:var(--t-bad-bg);border-radius:22px;padding:16px 18px}.alertbox h1{font-size:23px;line-height:29px;color:var(--t-bad-fg)}.alertbox p{margin:4px 0 0}
